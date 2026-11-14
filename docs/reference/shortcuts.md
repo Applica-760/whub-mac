@@ -29,7 +29,9 @@
 
 Terminalは最後の1タブを閉じると新しいタブに置き換える。Terminalはコマンド実行中、AgentBookは常に閉じる前に確認する。Fileの未保存タブは保存・破棄・キャンセルを選べる。
 
-File／Terminalは同じ列内でドラッグして並べ替える。左右端では自動スクロールし、選択を維持する。Fileのプレビュータブは並べ替え確定時に通常タブになる。順序の保持は起動中のみ。中クリックでも閉じられる。
+Fileは同じ列内でドラッグして並べ替える。左右端では自動スクロールし、選択を維持する。Fileのプレビュータブは並べ替え確定時に通常タブになる。順序の保持は起動中のみ。中クリックでも閉じられる。
+
+Terminalは領域右下の丸いタブボタン、または⌘数字で切り替え、⌘Wで閉じる。ドラッグ並べ替え・中クリック・右クリックメニューには対応しない。
 
 実装：[whubApp.swift](../../whub/whubApp.swift)、[TabBarContainer.swift](../../whub/Components/Tab/TabBar/TabBarContainer.swift)、[EditorTabBarView.swift](../../whub/Features/Files/View/Editor/EditorTabBarView.swift)、[TerminalView.swift](../../whub/Features/Terminal/TerminalView.swift)、[AgentBookView.swift](../../whub/Features/AgentBook/View/AgentBookView.swift)、[AgentBookTabButton.swift](../../whub/Features/AgentBook/View/Controls/AgentBookTabButton.swift)
 

@@ -22,9 +22,10 @@ struct TerminalSplitView<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VSplitView {
+        TerminalPaneSplitView(showsBottom: showsTerminal, bottomMinimumHeight: 150) {
             content
-            if showsTerminal, let store = terminal {
+        } bottom: {
+            if let store = terminal {
                 TerminalView(store: store)
                     .frame(minHeight: 150)
                     .background(TabPaneFocusView(focus: store.panelFocus, activatesOnClick: false))
@@ -34,6 +35,49 @@ struct TerminalSplitView<Content: View>: View {
             if terminal == nil { terminal = TerminalStore(context: context) }
             if let terminal { showsTerminal = terminal.togglePanel(isVisible: showsTerminal) }
         })
+    }
+}
+
+private struct TerminalPaneSplitView<Top: View, Bottom: View>: NSViewControllerRepresentable {
+    let showsBottom: Bool
+    let bottomMinimumHeight: CGFloat
+    @ViewBuilder let top: Top
+    @ViewBuilder let bottom: Bottom
+
+    func makeNSViewController(context: Context) -> Controller { Controller() }
+
+    func updateNSViewController(_ controller: Controller, context: Context) {
+        controller.top.rootView = AnyView(top.environment(\.self, context.environment))
+        controller.bottom.rootView = AnyView(bottom.environment(\.self, context.environment))
+        controller.bottomItem.minimumThickness = bottomMinimumHeight
+        if showsBottom && !controller.splitViewItems.contains(controller.bottomItem) {
+            controller.addSplitViewItem(controller.bottomItem)
+        } else if !showsBottom && controller.splitViewItems.contains(controller.bottomItem) {
+            controller.removeSplitViewItem(controller.bottomItem)
+        }
+    }
+
+    final class Controller: NSSplitViewController {
+        let top = NSHostingController(rootView: AnyView(EmptyView()))
+        let bottom = NSHostingController(rootView: AnyView(EmptyView()))
+        lazy var bottomItem = NSSplitViewItem(viewController: bottom)
+
+        override func loadView() {
+            let split = SplitView()
+            split.isVertical = false
+            split.dividerStyle = .thin
+            splitView = split
+            view = split
+        }
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            addSplitViewItem(NSSplitViewItem(viewController: top))
+        }
+    }
+
+    final class SplitView: NSSplitView {
+        override func drawDivider(in rect: NSRect) {}
     }
 }
 
@@ -49,39 +93,57 @@ struct TerminalView: View {
 
     var body: some View {
         WidgetFrame {
-            LocalTerminalView(terminal: store.selectedSession.terminal)
-                .id(store.selectedSession.id)
-                .frame(maxWidth: .infinity, minHeight: 100)
-                .padding(6)
-                .background(Color(nsColor: .textBackgroundColor))
-        } header: {
-            TabBarContainer(
-                ids: store.sessions.map(\.id),
-                selection: store.selectedSessionID,
-                create: store.add,
-                select: { id in
-                    tabFocus.activate()
-                    store.select(id)
-                },
-                close: requestClose,
-                canClose: { _ in true },
-                move: store.move,
-                isShortcutTarget: { window in
-                    pendingCloseID == nil && tabFocus.contains(window)
+            VStack(spacing: 0) {
+                LocalTerminalView(terminal: store.selectedSession.terminal)
+                    .id(store.selectedSession.id)
+                    .frame(maxWidth: .infinity, minHeight: 100)
+                    .padding(6)
+                RoundTabButtons(tabs: store.sessions, selection: store.selectedSessionID) { session, number, isSelected in
+                    Button { select(session.id) } label: {
+                        Text("\(number)")
+                            .font(.system(size: isSelected ? 18 : 10, weight: .regular).monospacedDigit())
+                            .frame(width: isSelected ? 32 : 24, height: isSelected ? 32 : 24)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Term \(number)")
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .help("Term \(number)")
+                } overflow: { range in
+                    Menu {
+                        ForEach(Array(range), id: \.self) { index in
+                            Button("Term \(index + 1)") { select(store.sessions[index].id) }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis").font(.caption)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .frame(width: 16)
+                    .opacity(range.isEmpty ? 0 : 1)
+                    .allowsHitTesting(!range.isEmpty)
+                    .accessibilityHidden(range.isEmpty)
+                    .accessibilityLabel("隠れたターミナルを選択")
                 }
-            ) { id, isSelected, actions in
-                if let index = store.sessions.firstIndex(where: { $0.id == id }) {
-                    TabBar(
-                        title: "Term \(index + 1)",
-                        icon: Image(systemName: "terminal"),
-                        isSelected: isSelected,
-                        action: actions.select,
-                        closeAction: actions.close
-                    )
-                }
+                .frame(maxWidth: 232)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, 6)
+                .padding(.bottom, 6)
             }
+            .background(Color(nsColor: .textBackgroundColor))
         }
         .background(TabPaneFocusView(focus: tabFocus))
+        .modifier(CreateTab(create: store.add, isShortcutTarget: { window in
+            pendingCloseID == nil && tabFocus.contains(window)
+        }))
+        .background(TabBarShortcuts(
+            ids: store.sessions.map(\.id), selection: store.selectedSessionID,
+            select: select, close: requestClose, canClose: { _ in true },
+            isShortcutTarget: { window in
+                pendingCloseID == nil && tabFocus.contains(window)
+            }
+        ))
         .alert("実行中のコマンドがあります", isPresented: Binding(
             get: { pendingCloseID != nil },
             set: { if !$0 { pendingCloseID = nil } }
@@ -101,6 +163,12 @@ struct TerminalView: View {
         .onChange(of: isActive) { _, active in
             if active { focusTerminal(preservingOtherPane: true) }
         }
+    }
+
+    private func select(_ id: TerminalSession.ID) {
+        tabFocus.activate()
+        store.select(id)
+        focusTerminal()
     }
 
     private func focusTerminal(preservingOtherPane: Bool = false) {
