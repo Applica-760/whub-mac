@@ -36,7 +36,7 @@ struct AgentBookStoreTests {
         #expect(sounds == ["Glass", "Glass"])
         book.move(ids[3], before: ids[0])
         #expect(book.completedTabIDs == [ids[1], ids[3]])
-        let visible = AgentBookTabButton.visibleRange(count: book.tabs.count, selectedIndex: 6)
+        let visible = roundTabVisibleRange(count: book.tabs.count, selectedIndex: 6)
         #expect(visible.count == 5 && visible.contains(6))
         book.select(ids[1])
         #expect(book.completedTabIDs == [ids[3]])

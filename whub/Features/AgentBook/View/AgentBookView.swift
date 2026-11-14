@@ -60,13 +60,8 @@ struct AgentBookTabMenu: View {
     var isShortcutTarget: () -> Bool = { true }
 
     var body: some View {
-        ForEach(1...9, id: \.self) { number in
-            Button("AgentBook \(number)") {
-                guard isActive, isShortcutTarget(), store.tabs.indices.contains(number - 1) else { return }
-                store.select(store.tabs[number - 1].id)
-            }
-            .keyboardShortcut(KeyEquivalent(Character(String(number))), modifiers: .command)
-            .disabled(!isActive || !store.tabs.indices.contains(number - 1))
-        }
+        TabNumberMenu(ids: store.tabs.map(\.id), isActive: isActive,
+                      isShortcutTarget: isShortcutTarget,
+                      title: { "AgentBook \($0)" }, select: store.select)
     }
 }

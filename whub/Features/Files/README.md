@@ -83,8 +83,8 @@ EditorはWorkspaceの左ペインに表示する。他のFeatureへ切り替え�
 
 ## 共通部品の参照先
 
-- [TabBarContainer](../../Components/TabBarContainer.swift)：タブの選択・閉じる操作の受付、並べ替えなどの共通動作。
-- [TabBar](../../Components/TabBar.swift)：タブの見た目。
+- [TabBarContainer](../../Components/Tab/TabBar/TabBarContainer.swift)：タブの選択・閉じる操作の受付、並べ替えなどの共通動作。
+- [TabBar](../../Components/Tab/TabBar/TabBar.swift)：タブの見た目。
 - [WidgetFrame](../../Components/WidgetFrame.swift)：ヘッダーと本文を持つ領域の枠。
 
 ## 変更時に守る境界
