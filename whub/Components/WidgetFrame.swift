@@ -20,11 +20,6 @@ struct WidgetFrame<Content: View, Header: View>: View {
             content
                 .frame(maxWidth: .infinity)
                 .clipShape(shape)
-                .background {
-                    Color.clear
-                        .glassEffect(.regular, in: shape)
-                        .allowsHitTesting(false)
-                }
         }
         .padding(.horizontal, 4)
         .padding(.bottom, 8)

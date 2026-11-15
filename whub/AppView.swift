@@ -32,9 +32,12 @@ struct AppView: View {
             TerminalSplitView {
                 RetainedPageContainer(selection: selectedPage, focus: explorerFocus.content) { page in
                     page.content(context: context)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color(nsColor: .windowBackgroundColor))
                 }
                 .frame(minHeight: 100)
             }
+            .background(Color(nsColor: .windowBackgroundColor))
             .environmentObject(files.activeEditor)
             .background(TabPaneFocusView(focus: contentFocus, activatesOnClick: false))
             .inspector(isPresented: $showsAgentBook) {

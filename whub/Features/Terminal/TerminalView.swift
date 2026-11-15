@@ -27,7 +27,9 @@ struct TerminalSplitView<Content: View>: View {
         } bottom: {
             if let store = terminal {
                 TerminalView(store: store)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .frame(minHeight: 150)
+                    .background(Color(nsColor: .windowBackgroundColor))
                     .background(TabPaneFocusView(focus: store.panelFocus, activatesOnClick: false))
             }
         }
@@ -63,7 +65,7 @@ private struct TerminalPaneSplitView<Top: View, Bottom: View>: NSViewControllerR
         lazy var bottomItem = NSSplitViewItem(viewController: bottom)
 
         override func loadView() {
-            let split = SplitView()
+            let split = NSSplitView()
             split.isVertical = false
             split.dividerStyle = .thin
             splitView = split
@@ -76,9 +78,6 @@ private struct TerminalPaneSplitView<Top: View, Bottom: View>: NSViewControllerR
         }
     }
 
-    final class SplitView: NSSplitView {
-        override func drawDivider(in rect: NSRect) {}
-    }
 }
 
 struct TerminalView: View {
