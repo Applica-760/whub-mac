@@ -31,6 +31,7 @@ struct WhubApp: App {
         Group {
             WindowGroup {
                 AppView()
+                    .onExitCommand {}
                     .containerBackground(Color(nsColor: .windowBackgroundColor), for: .window)
                     .environmentObject(files)
                     .environmentObject(browser)

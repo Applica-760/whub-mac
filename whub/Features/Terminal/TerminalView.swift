@@ -54,7 +54,13 @@ private struct TerminalPaneSplitView<Top: View, Bottom: View>: NSViewControllerR
         controller.bottomItem.minimumThickness = bottomMinimumHeight
         if showsBottom && !controller.splitViewItems.contains(controller.bottomItem) {
             controller.addSplitViewItem(controller.bottomItem)
+            controller.splitView.layoutSubtreeIfNeeded()
+            controller.splitView.setPosition(
+                controller.splitView.bounds.height - controller.bottomHeight - controller.splitView.dividerThickness,
+                ofDividerAt: 0
+            )
         } else if !showsBottom && controller.splitViewItems.contains(controller.bottomItem) {
+            controller.bottomHeight = controller.bottom.view.frame.height
             controller.removeSplitViewItem(controller.bottomItem)
         }
     }
@@ -63,6 +69,7 @@ private struct TerminalPaneSplitView<Top: View, Bottom: View>: NSViewControllerR
         let top = NSHostingController(rootView: AnyView(EmptyView()))
         let bottom = NSHostingController(rootView: AnyView(EmptyView()))
         lazy var bottomItem = NSSplitViewItem(viewController: bottom)
+        var bottomHeight: CGFloat = 240
 
         override func loadView() {
             let split = NSSplitView()
@@ -128,7 +135,6 @@ struct TerminalView: View {
                 .frame(maxWidth: 232)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.horizontal, 6)
-                .padding(.bottom, 6)
             }
             .background(Color(nsColor: .textBackgroundColor))
         }
