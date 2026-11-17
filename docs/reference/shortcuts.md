@@ -7,6 +7,7 @@
 | ショートカット | 操作 |
 | --- | --- |
 | ⌃⌘F | フルスクリーン切り替え |
+| ⌘B | 左のExplorerを開閉 |
 | ⇧⌘A | AgentBookを開閉 |
 | ⌘I | 中央領域下部のTerminalを開閉 |
 | ⇧⌘H | 左ペインの前の機能へ移動（末尾へ循環） |
@@ -14,6 +15,8 @@
 | ⌘Q | 確認後、「終了」でアプリ終了 |
 
 中央のページ順は Editor → Browser → Overview。ToolbarとNavigateメニューもページを切り替える。Terminalは中央領域の下部で開閉する。
+
+左のExplorerはNavigationSplitViewの標準サイドバーを使用する。中央の作業領域・下部Terminal・右のAgentBookはAppView内のNSSplitViewControllerで管理し、AgentBookはSwiftUIのInspectorを使用しない。ページ切り替えにはRetainedPageContainerを使う。
 
 終了確認のEnterはキャンセル。アプリメニュー・Dockからの通常終了も同じ確認を使う。
 

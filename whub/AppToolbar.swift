@@ -1,11 +1,16 @@
 import SwiftUI
 
 struct AppToolbar: ToolbarContent {
-    @FocusedValue(\.toggleTerminal) private var toggleTerminal
+    @FocusedValue(\.featureActions) private var featureActions
     @Binding var selection: FeaturePage
+    @Binding var showsSidebar: Bool
     @Binding var showsAgentBook: Bool
 
     var body: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button("Toggle Sidebar", systemImage: "sidebar.left") { showsSidebar.toggle() }
+                .help("Toggle Sidebar (⌘B)")
+        }
         ToolbarItem(placement: .primaryAction) {
             Picker("ページ", selection: $selection) {
                 ForEach(FeaturePage.allCases, id: \.self) { page in
@@ -18,9 +23,9 @@ struct AppToolbar: ToolbarContent {
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
             Button("Term", systemImage: "terminal") {
-                toggleTerminal?()
+                featureActions?.toggleTerminal()
             }
-            .disabled(toggleTerminal == nil)
+            .disabled(featureActions == nil)
             .help("Toggle Terminal (⌘I)")
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)

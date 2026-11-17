@@ -5,6 +5,8 @@ struct FeatureActions: FocusedValueKey {
     typealias Value = Self
 
     let selection: Binding<FeaturePage>
+    let toggleSidebar: () -> Void
+    let toggleTerminal: () -> Void
     let toggleAgentBook: () -> Void
     let targetsAgentBook: () -> Bool
 
@@ -22,7 +24,6 @@ extension FocusedValues {
 
 struct AppCommands: Commands {
     @FocusedValue(\.featureActions) private var featureActions
-    @FocusedValue(\.toggleTerminal) private var toggleTerminal
     let files: FilesStore
     let agentBook: AgentBookStore
 
@@ -38,9 +39,10 @@ struct AppCommands: Commands {
         FilesCommands()
         CommandGroup(replacing: .sidebar) {
             Button("Toggle Sidebar") {
-                NSApp.sendAction(#selector(NSSplitViewController.toggleSidebar(_:)), to: nil, from: nil)
+                featureActions?.toggleSidebar()
             }
             .keyboardShortcut("b", modifiers: .command)
+            .disabled(featureActions == nil)
             Button("Toggle Full Screen") {
                 NSApp.sendAction(#selector(NSWindow.toggleFullScreen(_:)), to: nil, from: nil)
             }
@@ -51,9 +53,9 @@ struct AppCommands: Commands {
                 Button(destination.label) { featureActions?.selection.wrappedValue = destination }
             }
             Divider()
-            Button("Toggle Terminal") { toggleTerminal?() }
+            Button("Toggle Terminal") { featureActions?.toggleTerminal() }
                 .keyboardShortcut("i", modifiers: .command)
-                .disabled(toggleTerminal == nil)
+                .disabled(featureActions == nil)
             AgentBookTabMenu(store: agentBook, isActive: featureActions != nil,
                              isShortcutTarget: { featureActions?.targetsAgentBook() == true })
             Divider()

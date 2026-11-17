@@ -99,35 +99,36 @@ final class TerminalSession: Identifiable {
 
 @MainActor
 final class TerminalStore: ObservableObject {
-    @Published private(set) var sessions: [TerminalSession]
-    @Published private(set) var selectedSessionID: TerminalSession.ID
+    @Published private(set) var sessions: [TerminalSession] = []
+    @Published private(set) var selectedSessionID: TerminalSession.ID?
+    @Published private(set) var isPresented = false
     let panelFocus = TabPaneFocus()
     private let previousFocus = TabPaneFocus()
-    private let context: ModelContext
+    private var context: ModelContext?
     private let makeSession: @MainActor (String) -> TerminalSession
 
-    init(context: ModelContext, makeSession: @escaping @MainActor (String) -> TerminalSession = TerminalSession.init(currentDirectory:)) {
-        self.context = context
+    init(makeSession: @escaping @MainActor (String) -> TerminalSession = TerminalSession.init(currentDirectory:)) {
         self.makeSession = makeSession
-        let session = makeSession(Self.currentDirectory(in: context))
-        sessions = [session]
-        selectedSessionID = session.id
     }
 
-    var selectedSession: TerminalSession {
-        sessions.first { $0.id == selectedSessionID } ?? sessions[0]
+    var selectedSession: TerminalSession? {
+        sessions.first { $0.id == selectedSessionID } ?? sessions.first
     }
 
-    func togglePanel(isVisible: Bool, window: NSWindow? = nil) -> Bool {
+    func toggle(context: ModelContext, window: NSWindow? = nil) {
+        if sessions.isEmpty {
+            self.context = context
+            add()
+        }
         if let window = window ?? NSApp.keyWindow {
-            if isVisible {
+            if isPresented {
                 if panelFocus.contains(window) { previousFocus.activate() }
                 previousFocus.view = nil
             } else {
                 previousFocus.view = window.firstResponder as? NSView
             }
         }
-        return !isVisible
+        isPresented.toggle()
     }
 
     func add() {
@@ -161,8 +162,8 @@ final class TerminalStore: ObservableObject {
         selectedSessionID = id
     }
 
-    private static func currentDirectory(in context: ModelContext) -> String {
-        (try? HostStore(context: context).fetchHosts().first { $0 is LocalHost }?.basePath)
+    private static func currentDirectory(in context: ModelContext?) -> String {
+        context.flatMap { try? HostStore(context: $0).fetchHosts().first { $0 is LocalHost }?.basePath }
             ?? NSHomeDirectory()
     }
 }

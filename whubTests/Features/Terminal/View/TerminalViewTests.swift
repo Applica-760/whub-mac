@@ -20,10 +20,9 @@ struct TerminalViewTests {
     @Test func panelToggleRetainsSessionAndRestoresFocus() throws {
         let database = try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-        let store = TerminalStore(context: database.mainContext, makeSession: { _ in
+        let store = TerminalStore(makeSession: { _ in
             TerminalSession(terminal: TerminalInputProbe(frame: .zero))
         })
-        let session = store.selectedSession
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 400),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -37,14 +36,15 @@ struct TerminalViewTests {
         window.makeKeyAndOrderFront(nil)
         store.panelFocus.view = terminal
         #expect(window.makeFirstResponder(editor))
-        var visible = store.togglePanel(isVisible: false, window: window)
-        #expect(visible)
+        store.toggle(context: database.mainContext, window: window)
+        #expect(store.isPresented)
+        let session = try #require(store.selectedSession)
         #expect(window.makeFirstResponder(terminal))
-        visible = store.togglePanel(isVisible: visible, window: window)
-        #expect(!visible)
+        store.toggle(context: database.mainContext, window: window)
+        #expect(!store.isPresented)
         #expect(window.firstResponder === editor)
-        visible = store.togglePanel(isVisible: visible, window: window)
-        #expect(visible)
+        store.toggle(context: database.mainContext, window: window)
+        #expect(store.isPresented)
         #expect(store.selectedSession === session)
     }
 
@@ -79,9 +79,10 @@ struct TerminalViewTests {
     @Test func visibilityResumeKeepsFocusInOtherPane() async throws {
         let database = try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-        let store = TerminalStore(context: database.mainContext, makeSession: { _ in
+        let store = TerminalStore(makeSession: { _ in
             TerminalSession(terminal: TerminalInputProbe(frame: .zero))
         })
+        store.toggle(context: database.mainContext)
         let other = TerminalInputProbe(frame: .zero)
         func root(_ active: Bool) -> AnyView {
             AnyView(HStack {
@@ -97,7 +98,7 @@ struct TerminalViewTests {
         window.contentView = host
         try await waitForEditorTest {
             host.layoutSubtreeIfNeeded()
-            return window.firstResponder === store.selectedSession.terminal
+            return window.firstResponder === store.selectedSession?.terminal
         }
         host.rootView = root(false)
         host.layoutSubtreeIfNeeded()
@@ -112,10 +113,11 @@ struct TerminalViewTests {
         let database = try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         var creations = 0
-        let store = TerminalStore(context: database.mainContext, makeSession: { _ in
+        let store = TerminalStore(makeSession: { _ in
             creations += 1
             return TerminalSession(terminal: TerminalInputProbe(frame: .zero))
         })
+        store.toggle(context: database.mainContext)
         for _ in 1..<9 { store.add() }
         let sessions = store.sessions
         sessions[0].terminal.feed(text: "retained output")
@@ -165,17 +167,18 @@ struct TerminalViewTests {
         let database = try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         var created: [TerminalInputProbe] = []
-        let store = TerminalStore(context: database.mainContext, makeSession: { _ in
+        let store = TerminalStore(makeSession: { _ in
             let terminal = TerminalInputProbe(frame: .zero)
             created.append(terminal)
             return TerminalSession(terminal: terminal)
         })
+        store.toggle(context: database.mainContext)
         defer { store.sessions.forEach { $0.terminal.terminate() } }
-        let first = store.selectedSession
+        let first = try #require(store.selectedSession)
         let firstInput = try #require(first.terminal as? TerminalInputProbe)
         firstInput.insertText("draft", replacementRange: NSRange(location: NSNotFound, length: 0))
         if tabCount == 2 { store.add() }
-        let closing = store.selectedSession
+        let closing = try #require(store.selectedSession)
         let host = NSHostingView(rootView: TerminalView(store: store))
         let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 650),
                                    styleMask: [.titled], backing: .buffered, defer: false)
@@ -192,7 +195,7 @@ struct TerminalViewTests {
         try #require(store.selectedSessionID != closing.id)
         #expect(store.sessions.count == 1)
         #expect(!store.sessions.contains { $0 === closing })
-        let selected = store.selectedSession
+        let selected = try #require(store.selectedSession)
         let input = try #require(selected.terminal as? TerminalInputProbe)
         if tabCount == 1 {
             #expect(created.count == 2)
@@ -215,9 +218,10 @@ struct TerminalViewTests {
     @Test func createTargetsOnlyFocusedPaneWithTerminalAndAgentBookVisible() async throws {
         let database = try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-        let terminal = TerminalStore(context: database.mainContext, makeSession: { _ in
+        let terminal = TerminalStore(makeSession: { _ in
             TerminalSession(terminal: TerminalInputProbe(frame: .zero))
         })
+        terminal.toggle(context: database.mainContext)
         let book = AgentBookStore(context: database.mainContext,
             runtime: AgentRuntime(makeAdapter: { _ in TestAgentSession() }), notify: { _ in })
         defer { book.disconnect() }
@@ -236,13 +240,13 @@ struct TerminalViewTests {
         window.contentView = host
         try await waitForEditorTest {
             host.layoutSubtreeIfNeeded()
-            return terminal.selectedSession.terminal.window === window && book.selectedTab.store.isConnected
+            return terminal.selectedSession?.terminal.window === window && book.selectedTab.store.isConnected
         }
-        #expect(window.makeFirstResponder(terminal.selectedSession.terminal))
+        #expect(window.makeFirstResponder(terminal.selectedSession?.terminal))
         CreateTab.perform(in: window)
         try await waitForEditorTest {
             host.layoutSubtreeIfNeeded()
-            return terminal.sessions.count == 2 && window.firstResponder === terminal.selectedSession.terminal
+            return terminal.sessions.count == 2 && window.firstResponder === terminal.selectedSession?.terminal
         }
         #expect(book.tabs.count == 1)
 
@@ -269,11 +273,11 @@ struct TerminalViewTests {
         cancel.performClick(nil)
         try await waitForEditorTest { window.attachedSheet == nil }
 
-        #expect(window.makeFirstResponder(terminal.selectedSession.terminal))
+        #expect(window.makeFirstResponder(terminal.selectedSession?.terminal))
         CreateTab.perform(in: window)
         try await waitForEditorTest {
             host.layoutSubtreeIfNeeded()
-            return terminal.sessions.count == 3 && window.firstResponder === terminal.selectedSession.terminal
+            return terminal.sessions.count == 3 && window.firstResponder === terminal.selectedSession?.terminal
         }
         #expect(book.tabs.count == 2)
     }
@@ -289,12 +293,14 @@ struct TerminalViewTests {
         let selection = TerminalPageSelection()
         let makeStore = {
             creations += 1
-            return TerminalStore(context: database.mainContext, makeSession: { directory in
+            let store = TerminalStore(makeSession: { directory in
                 directories.append(directory)
                 let session = TerminalSession(terminal: TerminalInputProbe(frame: .zero))
                 sessions.append(session)
                 return session
             })
+            store.toggle(context: database.mainContext)
+            return store
         }
         let host = NSHostingView(rootView: TerminalOwnershipTestRoot(selection: selection, makeStore: makeStore))
         let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 650),
@@ -354,11 +360,16 @@ struct TerminalViewTests {
 
 private struct TerminalOwnershipTestRoot: View {
     @ObservedObject var selection: TerminalPageSelection
-    let makeStore: () -> TerminalStore
+    @StateObject private var store: TerminalStore
+
+    init(selection: TerminalPageSelection, makeStore: @escaping () -> TerminalStore) {
+        self.selection = selection
+        _store = StateObject(wrappedValue: makeStore())
+    }
 
     var body: some View {
         RetainedPageContainer(selection: selection.showsTerminal) { terminal in
-            if terminal { TerminalView(store: makeStore()) }
+            if terminal { TerminalView(store: store) }
             else {
                 TabBarContainer(ids: [0], selection: 0, select: { _ in }, close: { _ in },
                                 canClose: { _ in false }, move: { _, _ in },
