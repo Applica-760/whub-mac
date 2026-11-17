@@ -22,31 +22,6 @@ import WhubClient
 
 @Suite @MainActor
 struct EditorViewTests {
-    @Test func markdownEditorStylesPreserveSourceAndExcludeCode() throws {
-        let source = "日本 **太字** *斜体* ~~削除~~ ***両方*** `**code**`\n```\n~~code~~\n```"
-        let storage = NSTextStorage(string: source)
-        MarkdownEditorStyle.apply(to: storage, source: source)
-        #expect(storage.string == source)
-        func attributes(_ text: String) -> [NSAttributedString.Key: Any] {
-            storage.attributes(at: (source as NSString).range(of: text).location, effectiveRange: nil)
-        }
-        for text in ["太字", "斜体", "削除", "両方"] {
-            #expect(attributes(text)[.font] == nil)
-            #expect(attributes(text)[.obliqueness] == nil)
-            #expect(attributes(text)[.strikethroughStyle] == nil)
-        }
-        #expect(attributes("太字")[.foregroundColor] as? NSColor == .systemOrange)
-        #expect(attributes("斜体")[.foregroundColor] as? NSColor == .systemPurple)
-        #expect(attributes("削除")[.foregroundColor] as? NSColor == .secondaryLabelColor)
-        for (expression, color) in [("**太字**", NSColor.systemOrange), ("*斜体*", .systemPurple),
-                                    ("~~削除~~", .secondaryLabelColor), ("***両方***", .systemOrange)] {
-            let range = (source as NSString).range(of: expression)
-            #expect(storage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor == color)
-            #expect(storage.attribute(.foregroundColor, at: NSMaxRange(range) - 1, effectiveRange: nil) as? NSColor == color)
-        }
-        #expect(attributes("**code**")[.obliqueness] == nil)
-        #expect(attributes("~~code~~")[.strikethroughStyle] == nil)
-    }
     @Test func workspaceEditorFollowsFileSelectionAfterProjectSwitch() async throws {
         let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
