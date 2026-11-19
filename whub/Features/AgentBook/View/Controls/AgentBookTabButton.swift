@@ -152,7 +152,6 @@ private struct AgentBookStatusBadge: View {
     @Environment(\.retainedPageActivity) private var activity
     @State private var sessionActive = true
     @State private var featureActive = true
-    @State private var pulseDimmed = false
     @State private var arrivalScale: CGFloat = 1
     @State private var ringProgress: CGFloat = 1
 
@@ -168,7 +167,6 @@ private struct AgentBookStatusBadge: View {
                                        notificationDate: notificationDate)
         Circle().fill(color)
             .frame(width: 10, height: 10)
-            .opacity(pulseDimmed ? 0.35 : 1)
             .scaleEffect(arrivalScale)
             .overlay {
                 Circle().stroke(color, lineWidth: 1.5)
@@ -189,13 +187,7 @@ private struct AgentBookStatusBadge: View {
                 guard animation.enabled else { return }
                 await Task.yield()
                 guard !Task.isCancelled, activity?.isActive.value != false,
-                      featureActivity?.isActive.value != false else { return }
-                if animation.running {
-                    withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true)) {
-                        pulseDimmed = true
-                    }
-                    return
-                }
+                      featureActivity?.isActive.value != false, !animation.running else { return }
                 guard let date = animation.notificationDate else { return }
                 let remaining = 0.8 - Date().timeIntervalSince(date)
                 guard remaining > 0 else { return }
@@ -215,7 +207,6 @@ private struct AgentBookStatusBadge: View {
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
         withTransaction(transaction) {
-            pulseDimmed = false
             arrivalScale = 1
             ringProgress = 1
         }
