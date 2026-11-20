@@ -31,15 +31,17 @@ struct AppView: View {
             }, store: files.explorer, focus: explorerFocus)
             .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 640)
         } detail: {
-            AppLayout(showsBottom: terminal.isPresented, showsAgentBook: $showsAgentBook) {
+            AppLayout(showsBottom: terminal.isPresented) {
                 FeatureContentView(selection: selectedPage, explorerFocus: explorerFocus.content,
-                                contentFocus: contentFocus)
+                                   contentFocus: contentFocus)
             } bottom: {
                 TerminalView(store: terminal)
-            } agentBook: {
+            }
+            .inspector(isPresented: $showsAgentBook) {
                 AgentBookView(store: agentBook)
                     .environment(\.openEditor, { selectPage(.editor) })
                     .background(TabPaneFocusView(focus: agentBookFocus, activatesOnClick: false))
+                    .inspectorColumnWidth(min: 500, ideal: 600, max: 1200)
             }
             .toolbar {
                 AppToolbar(selection: selection, showsAgentBook: $showsAgentBook)
@@ -88,74 +90,20 @@ struct FeatureContentView: View {
     }
 }
 
-struct AppLayout<Content: View, Bottom: View, AgentBook: View>: NSViewControllerRepresentable {
+struct AppLayout<Content: View, Bottom: View>: NSViewControllerRepresentable {
     let showsBottom: Bool
-    @Binding var showsAgentBook: Bool
     @ViewBuilder let content: Content
     @ViewBuilder let bottom: Bottom
-    @ViewBuilder let agentBook: AgentBook
 
-    func makeNSViewController(context: Context) -> Controller {
-        let controller = Controller()
-        controller.agentBookItem.isCollapsed = !showsAgentBook
-        return controller
+    func makeNSViewController(context: Context) -> ContentController {
+        ContentController()
     }
 
-    func updateNSViewController(_ controller: Controller, context: Context) {
+    func updateNSViewController(_ controller: ContentController, context: Context) {
         let environment = context.environment
-        controller.content.top.rootView = AnyView(content.environment(\.self, environment))
-        controller.content.bottom.rootView = AnyView(bottom.environment(\.self, environment))
-        controller.content.setShowsBottom(showsBottom)
-        controller.agentBook.rootView = AnyView(agentBook
-            .environment(\.isRetainedPageActive, environment.isRetainedPageActive && showsAgentBook)
-            .environment(\.self, environment))
-        controller.visibilityChanged = { agentBook in
-            if showsAgentBook != agentBook { showsAgentBook = agentBook }
-        }
-        if controller.agentBookItem.isCollapsed == showsAgentBook {
-            controller.agentBookItem.animator().isCollapsed = !showsAgentBook
-        }
-    }
-
-    final class Controller: NSSplitViewController {
-        let content = ContentController()
-        let agentBook = NSHostingController(rootView: AnyView(EmptyView()))
-        lazy var agentBookItem = NSSplitViewItem(viewController: agentBook)
-        var visibilityChanged: ((Bool) -> Void)?
-        private var observations: [NSKeyValueObservation] = []
-        private var hasInitialWidths = false
-
-        override func viewDidLoad() {
-            super.viewDidLoad()
-            splitView.isVertical = true
-            splitView.dividerStyle = .thin
-            let contentItem = NSSplitViewItem(viewController: content)
-            contentItem.minimumThickness = 180
-            agentBookItem.minimumThickness = 500
-            agentBookItem.maximumThickness = 1200
-            agentBookItem.canCollapse = true
-            agentBookItem.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
-            agentBookItem.holdingPriority = .defaultHigh
-            addSplitViewItem(contentItem)
-            addSplitViewItem(agentBookItem)
-            observations = [agentBookItem].map { item in
-                item.observe(\.isCollapsed, options: [.new]) { [weak self] _, _ in
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self else { return }
-                        visibilityChanged?(!agentBookItem.isCollapsed)
-                    }
-                }
-            }
-        }
-
-        override func viewDidLayout() {
-            super.viewDidLayout()
-            guard !hasInitialWidths, view.window?.isVisible == true, splitView.bounds.width > 0 else { return }
-            hasInitialWidths = true
-            if !agentBookItem.isCollapsed {
-                splitView.setPosition(splitView.bounds.width - 600 - splitView.dividerThickness, ofDividerAt: 0)
-            }
-        }
+        controller.top.rootView = AnyView(content.environment(\.self, environment))
+        controller.bottom.rootView = AnyView(bottom.environment(\.self, environment))
+        controller.setShowsBottom(showsBottom)
     }
 
     final class ContentController: NSSplitViewController {
