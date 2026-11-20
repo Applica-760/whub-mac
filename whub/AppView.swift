@@ -32,15 +32,8 @@ struct AppView: View {
             .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 640)
         } detail: {
             AppLayout(showsBottom: terminal.isPresented, showsAgentBook: $showsAgentBook) {
-                RetainedPageContainer(selection: selectedPage, focus: explorerFocus.content) { page in
-                    page.content(context: context)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color(nsColor: .windowBackgroundColor))
-                }
-                .frame(minHeight: 100)
-                .background(Color(nsColor: .windowBackgroundColor))
-                .environmentObject(files.activeEditor)
-                .background(TabPaneFocusView(focus: contentFocus, activatesOnClick: false))
+                FeatureContentView(selection: selectedPage, explorerFocus: explorerFocus.content,
+                                contentFocus: contentFocus)
             } bottom: {
                 TerminalView(store: terminal)
             } agentBook: {
@@ -73,6 +66,25 @@ struct AppView: View {
     private func selectPage(_ next: FeaturePage) {
         contentFocus.activate()
         selectedPage = next
+    }
+}
+
+struct FeatureContentView: View {
+    let selection: FeaturePage
+    let explorerFocus: TabPaneFocus
+    let contentFocus: TabPaneFocus
+    @EnvironmentObject private var files: FilesStore
+
+    var body: some View {
+        RetainedPageContainer(selection: selection, focus: explorerFocus) { page in
+            page.content()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(nsColor: .windowBackgroundColor))
+        }
+        .frame(minHeight: 100)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .environmentObject(files.activeEditor)
+        .background(TabPaneFocusView(focus: contentFocus, activatesOnClick: false))
     }
 }
 
@@ -183,7 +195,7 @@ struct AppLayout<Content: View, Bottom: View, AgentBook: View>: NSViewController
 enum FeaturePage: CaseIterable, Hashable {
     case editor, browser, overview
 
-    @ViewBuilder func content(context: ModelContext) -> some View {
+    @ViewBuilder func content() -> some View {
         switch self {
         case .editor: EditorView()
         case .browser: BrowserView()
