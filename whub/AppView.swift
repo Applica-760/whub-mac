@@ -83,28 +83,15 @@ struct AppLayout<Content: View, Bottom: View>: NSViewControllerRepresentable {
     @ViewBuilder let content: Content
     @ViewBuilder let bottom: Bottom
 
-    func makeNSViewController(context: Context) -> Controller {
-        Controller()
+    func makeNSViewController(context: Context) -> ContentController {
+        ContentController()
     }
 
-    func updateNSViewController(_ controller: Controller, context: Context) {
+    func updateNSViewController(_ controller: ContentController, context: Context) {
         let environment = context.environment
-        controller.content.top.rootView = AnyView(content.environment(\.self, environment))
-        controller.content.bottom.rootView = AnyView(bottom.environment(\.self, environment))
-        controller.content.setShowsBottom(showsBottom)
-    }
-
-    final class Controller: NSSplitViewController {
-        let content = ContentController()
-
-        override func viewDidLoad() {
-            super.viewDidLoad()
-            splitView.isVertical = true
-            splitView.dividerStyle = .thin
-            let contentItem = NSSplitViewItem(viewController: content)
-            contentItem.minimumThickness = 180
-            addSplitViewItem(contentItem)
-        }
+        controller.top.rootView = AnyView(content.environment(\.self, environment))
+        controller.bottom.rootView = AnyView(bottom.environment(\.self, environment))
+        controller.setShowsBottom(showsBottom)
     }
 
     final class ContentController: NSSplitViewController {
