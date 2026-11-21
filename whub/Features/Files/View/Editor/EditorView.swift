@@ -92,7 +92,11 @@ struct EditorView: View {
                 currentEditor?.savePosition(includingUnfocused: true)
             }
         }
-        .onChange(of: ObjectIdentifier(store)) { _, _ in restoreEditorFocus() }
+        .onChange(of: ObjectIdentifier(store)) { _, _ in
+            if let window = tabFocus.view?.window, let responder = window.firstResponder as? NSView,
+               !responder.isHiddenOrHasHiddenAncestor, !tabFocus.contains(window) { return }
+            restoreEditorFocus()
+        }
         .onChange(of: currentDocumentID) { _, _ in
             guard let window = tabFocus.view?.window, tabFocus.contains(window) else { return }
             restoreEditorFocus()
