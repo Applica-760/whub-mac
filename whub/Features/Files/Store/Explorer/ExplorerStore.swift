@@ -83,7 +83,8 @@ final class ExplorerStore: ObservableObject {
     private var localChanges: AnyCancellable?
 
     var locations: [FileLocation] {
-        availableLocations(projects: projects, remote: remoteWorkspace.entries(for: remoteSources), basePath: localBasePath)
+        availableLocations(projects: projects, remote: remoteWorkspace.entries(for: remoteSources),
+                           remoteBases: Set(remoteSources.map(\.baseLocation)), basePath: localBasePath)
     }
     var treeBasePath: String? { basePath(projects: projects) }
 
@@ -208,15 +209,17 @@ final class ExplorerStore: ObservableObject {
 
     func refresh() { localTree.refresh() }
 
-    func availableLocations(projects: [Project], remote: [FileLocation], basePath: String?) -> [FileLocation] {
+    func availableLocations(projects: [Project], remote: [FileLocation], remoteBases: Set<FileLocation>, basePath: String?) -> [FileLocation] {
         let base = basePath.map { [FileLocation.local(URL(fileURLWithPath: $0))] } ?? []
-        return base + projects.filter { $0.host is LocalHost }.map { .local(URL(fileURLWithPath: $0.path)) }
-            + worktreeURLs.map(FileLocation.local) + remote
+        return base + remote.filter { remoteBases.contains($0) }
+            + projects.filter { $0.host is LocalHost }.map { .local(URL(fileURLWithPath: $0.path)) }
+            + worktreeURLs.map(FileLocation.local) + remote.filter { !remoteBases.contains($0) }
     }
 
     func validateSelection(projects: [Project], remote: [FileLocation], basePath: String?) {
         basePathURL = basePath.map { URL(fileURLWithPath: $0).standardizedFileURL }
-        let available = availableLocations(projects: projects, remote: remote, basePath: basePath)
+        let available = availableLocations(projects: projects, remote: remote,
+                                           remoteBases: Set(remoteSources.map(\.baseLocation)), basePath: basePath)
         if !available.contains(where: { $0 == selectedLocation }) {
             selectedLocation = projects.first { $0.host is LocalHost && $0.name == "whub-mac" }
                 .map { .local(URL(fileURLWithPath: $0.path)) } ?? available.first
