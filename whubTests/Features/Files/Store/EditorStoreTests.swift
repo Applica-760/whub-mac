@@ -645,7 +645,7 @@ struct EditorStoreTests {
         }
         let files = FilesStore()
         let connections = RemoteConnectionStore()
-        let selection = ExplorerPulldownSelection(
+        let selection = ExplorerWorkspaceSelection(
             locations: roots.map(FileLocation.local),
             selection: Binding(get: { files.explorer.selectedLocation }, set: { files.explorer.selectedLocation = $0 })
         )

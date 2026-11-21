@@ -3,7 +3,7 @@ import SwiftData
 import SwiftUI
 import WhubCore
 
-struct ExplorerPulldownView: View {
+struct ExplorerWorkspacePickerView: View {
     @ObservedObject var store: ExplorerStore
     var projects: [Project] = []
     var onOpenIssues: (URL) -> Void = { _ in }
@@ -29,8 +29,8 @@ struct ExplorerPulldownView: View {
             RemoteWorkspaceStatusView(store: store.remoteWorkspace, sources: store.remoteSources)
         }
         .focusedSceneValue(
-            \.explorerPulldownSelection,
-            ExplorerPulldownSelection(locations: store.locations, selection: $store.selectedLocation)
+            \.explorerWorkspaceSelection,
+            ExplorerWorkspaceSelection(locations: store.locations, selection: $store.selectedLocation)
         )
     }
 
@@ -102,7 +102,7 @@ struct ExplorerPulldownView: View {
     }
 }
 
-struct ExplorerPulldownSelection {
+struct ExplorerWorkspaceSelection {
     let locations: [FileLocation]
     @Binding var selection: FileLocation?
 
@@ -113,14 +113,14 @@ struct ExplorerPulldownSelection {
     }
 }
 
-private struct ExplorerPulldownSelectionKey: FocusedValueKey {
-    typealias Value = ExplorerPulldownSelection
+private struct ExplorerWorkspaceSelectionKey: FocusedValueKey {
+    typealias Value = ExplorerWorkspaceSelection
 }
 
 extension FocusedValues {
-    var explorerPulldownSelection: ExplorerPulldownSelection? {
-        get { self[ExplorerPulldownSelectionKey.self] }
-        set { self[ExplorerPulldownSelectionKey.self] = newValue }
+    var explorerWorkspaceSelection: ExplorerWorkspaceSelection? {
+        get { self[ExplorerWorkspaceSelectionKey.self] }
+        set { self[ExplorerWorkspaceSelectionKey.self] = newValue }
     }
 }
 

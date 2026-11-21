@@ -2,7 +2,7 @@ import SwiftUI
 
 struct FilesNavigationMenu: View {
     @ObservedObject var store: FilesStore
-    @FocusedValue(\.explorerPulldownSelection) private var explorerPulldownSelection
+    @FocusedValue(\.explorerWorkspaceSelection) private var explorerWorkspaceSelection
     @FocusedValue(\.toggleExplorerFocus) private var toggleExplorerFocus
     @FocusedValue(\.toggleExplorerDiff) private var toggleExplorerDiff
 
@@ -16,11 +16,11 @@ struct FilesNavigationMenu: View {
             .disabled(toggleExplorerFocus == nil || store.explorer.nameEdit != nil)
         Button("Reload Files") { store.refresh() }
             .keyboardShortcut("r", modifiers: [.command, .shift])
-        Button("Previous Project or Worktree") { explorerPulldownSelection?.move(by: -1) }
+        Button("Previous Project or Worktree") { explorerWorkspaceSelection?.move(by: -1) }
             .keyboardShortcut("k", modifiers: [.command, .shift])
-            .disabled(explorerPulldownSelection == nil)
-        Button("Next Project or Worktree") { explorerPulldownSelection?.move(by: 1) }
+            .disabled(explorerWorkspaceSelection == nil)
+        Button("Next Project or Worktree") { explorerWorkspaceSelection?.move(by: 1) }
             .keyboardShortcut("j", modifiers: [.command, .shift])
-            .disabled(explorerPulldownSelection == nil)
+            .disabled(explorerWorkspaceSelection == nil)
     }
 }
