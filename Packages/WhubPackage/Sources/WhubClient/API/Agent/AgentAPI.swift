@@ -41,9 +41,17 @@ public struct AgentAPI: Sendable {
                         cursor: Int = 0) async throws -> AgentTransferPage? {
         let query = [URLQueryItem(name: "snapshot", value: snapshotID.uuidString),
                      URLQueryItem(name: "after", value: String(revision))] + position(cursor)
-        let response = try await client.response(path(sessionID) + "/changes", query: query, expectedStatuses: [200, 204])
-        if response.status == 204 { return nil }
-        return try client.decode(AgentTransferPage.self, from: response.data)
+        var retriesRemaining = 2
+        while true {
+            do {
+                let response = try await client.response(path(sessionID) + "/changes", query: query, expectedStatuses: [200, 204])
+                if response.status == 204 { return nil }
+                return try client.decode(AgentTransferPage.self, from: response.data)
+            } catch let error as URLError where error.code == .timedOut && retriesRemaining > 0 {
+                retriesRemaining -= 1
+                try await Task.sleep(for: .milliseconds(500))
+            }
+        }
     }
 
     public func imagePage(sessionID: UUID, imageID: UUID, cursor: Int = 0) async throws -> AgentImagePage {
