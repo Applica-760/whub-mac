@@ -12,13 +12,13 @@ struct ExplorerWorkspacePickerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                picker
                 if let url = issueURL {
                     Button("Issues", systemImage: "dot.circle") { onOpenIssues(url) }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.plain)
                         .help("Open GitHub Issues")
                 }
+                picker
                 ExplorerLoadingView(store: store.remoteWorkspace, sources: store.remoteSources,
                                     treeLoading: store.remoteTree.states.values.contains(.loading))
             }
@@ -51,7 +51,8 @@ struct ExplorerWorkspacePickerView: View {
                             .opacity(location == store.selectedLocation ? 1 : 0.6)
                             .lineLimit(1)
                             .truncationMode(.tail)
-                            .padding(.horizontal, 6)
+                            .padding(.leading, 2)
+                            .padding(.trailing, 6)
                             .frame(maxWidth: .infinity, minHeight: 24, maxHeight: 24, alignment: .leading)
                             .contentShape(Rectangle())
                     }
