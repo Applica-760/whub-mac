@@ -128,8 +128,11 @@ struct AgentBookStoreTests {
         let fresh = AgentBookStore(context: context.mainContext, runtime: AgentRuntime(makeAdapter: { _ in TestAgentSession() }), notify: { _ in })
         defer { fresh.disconnect() }
         fresh.selectedTab.store.draft = [.text("draft")]
-        #expect(fresh.changeKind(.claudeCode, in: fresh.selectedTabID))
+        fresh.selectNextKind(in: fresh.selectedTabID)
+        #expect(fresh.selectedTab.store.agentKind == .claudeCode)
         #expect(fresh.selectedTab.store.draft == [.text("draft")])
+        fresh.selectNextKind(in: fresh.selectedTabID)
+        #expect(fresh.selectedTab.store.agentKind == .codex)
     }
 
     private func container() throws -> ModelContainer {

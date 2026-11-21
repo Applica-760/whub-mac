@@ -3,6 +3,7 @@ import Foundation
 enum ClaudeCodeMapping {
     static func input(_ input: [AgentInput], skills: [AgentSkill]) throws -> [[String: Any]] {
         var texts: [String] = []
+        var images: [[String: Any]] = []
         var selected: [AgentSkill] = []
         for item in input {
             switch item {
@@ -12,8 +13,10 @@ enum ClaudeCodeMapping {
                     throw AgentError(.invalidInput, "この接続で利用できるSkillを選び直してください。")
                 }
                 selected.append(skill)
-            case .image:
-                throw AgentError(.unsupported, "Claude Codeへの画像入力は未対応です。")
+            case .image(let image):
+                images.append(["type": "image", "source": [
+                    "type": "base64", "media_type": image.mediaType, "data": image.data.base64EncodedString()
+                ]])
             }
         }
         guard selected.count <= 1 else { throw AgentError(.invalidInput, "Claude Codeでは1回に1つのSkillだけ指定できます。") }
@@ -23,7 +26,8 @@ enum ClaudeCodeMapping {
             if let range = text.range(of: mention, options: .regularExpression) { text.removeSubrange(range) }
             text = "/" + skill.name + " " + text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        return [["type": "text", "text": text]]
+        if text.isEmpty && !images.isEmpty { return images }
+        return [["type": "text", "text": text]] + images
     }
 
     static func output(_ item: ClaudeCodeItem) -> AgentOutput {

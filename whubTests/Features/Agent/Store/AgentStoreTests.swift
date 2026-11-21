@@ -10,9 +10,12 @@
 
 import AppKit
 import Combine
+import Foundation
 import SwiftData
 import SwiftUI
+import Synchronization
 import Testing
+import WhubClient
 import WhubCore
 @testable import WhubAgent
 @testable import whub
@@ -185,4 +188,34 @@ struct AgentStoreTests {
             store.disconnect()
         }
     }
+}
+
+@MainActor
+@Test func remoteChangeRequestRetriesTimeoutTwice() async throws {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [AgentChangeTimeoutProtocol.self]
+    let session = URLSession(configuration: configuration)
+    defer { session.invalidateAndCancel() }
+    let api = try WhubClient(baseURL: #require(URL(string: "http://localhost")), session: session).agent
+    do {
+        _ = try await api.changes(sessionID: UUID(), snapshotID: UUID(), after: 0)
+        Issue.record("Expected the final timeout to propagate")
+    } catch let error as URLError {
+        #expect(error.code == .timedOut)
+    }
+    #expect(AgentChangeTimeoutProtocol.attempts.withLock { $0 } == 3)
+}
+
+private final class AgentChangeTimeoutProtocol: URLProtocol, @unchecked Sendable {
+    static let attempts = Mutex(0)
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.attempts.withLock { $0 += 1 }
+        client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
+    }
+
+    override func stopLoading() {}
 }

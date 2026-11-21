@@ -40,6 +40,14 @@ public enum Git {
         }
     }
 
+    public static func headTree(at directory: URL) async throws -> String? {
+        try await Task.detached(priority: .utility) {
+            let result = try run(["rev-parse", "--verify", "--quiet", "HEAD^{tree}"], at: directory)
+            guard result.status == 0 else { return nil }
+            return String(decoding: result.data, as: UTF8.self).trimmingCharacters(in: .newlines)
+        }.value
+    }
+
     public static func managementDirectories(at directory: URL) async throws -> Set<URL> {
         try await Task.detached(priority: .utility) {
             var directories: Set<URL> = []

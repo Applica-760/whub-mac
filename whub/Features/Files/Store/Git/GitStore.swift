@@ -7,6 +7,7 @@ import WhubCore
 @MainActor
 final class GitStore: ObservableObject {
     @Published private(set) var changes: [URL: GitChange] = [:]
+    @Published private(set) var headTree: String?
     @Published private(set) var rootURL: URL?
     @Published private(set) var errorMessage: String?
     @Published private(set) var diffChanges: [URL: GitChange] = [:]
@@ -16,6 +17,7 @@ final class GitStore: ObservableObject {
     private var diffEnabled = false
     private(set) var managementDirectories: Set<URL> = []
     var onManagementDirectoriesChange: (() -> Void)?
+    private var needsHeadTree = true
     private var requestID = 0
     private var refreshTask: Task<Void, Never>?
 
@@ -36,11 +38,17 @@ final class GitStore: ObservableObject {
     }
 
     func handleFileChanges(_ event: FileWatcher.Event, worktreeChanged: Bool, root: URL) {
-        guard case let .changed(changes) = event else { refresh(); return }
+        guard case let .changed(changes) = event else {
+            needsHeadTree = true
+            refresh()
+            return
+        }
         let roots = [root.standardizedFileURL.path, root.resolvingSymlinksInPath().path]
-        if worktreeChanged || Git.needsStatusRefresh(
+        let gitChanged = Git.needsStatusRefresh(
             changedPaths: changes.map(\.path), worktreeRoots: roots, managementDirectories: managementDirectories
-        ) { refresh() }
+        )
+        if gitChanged { needsHeadTree = true }
+        if worktreeChanged || gitChanged { refresh() }
     }
 
     func setRoot(_ url: URL?) {
@@ -54,6 +62,8 @@ final class GitStore: ObservableObject {
     func reset() {
         requestID += 1
         rootURL = nil
+        needsHeadTree = true
+        headTree = nil
         managementDirectories = []
         changes = [:]
         errorMessage = nil
@@ -102,6 +112,12 @@ final class GitStore: ObservableObject {
                 guard isCurrent() else { continue }
                 managementDirectories = directories
                 onManagementDirectoriesChange?()
+                if needsHeadTree {
+                    let tree = try await Git.headTree(at: url)
+                    guard isCurrent() else { continue }
+                    needsHeadTree = false
+                    if headTree != tree { headTree = tree }
+                }
                 let loaded = try await Git.changes(at: url)
                 guard isCurrent() else { continue }
                 changes = loaded

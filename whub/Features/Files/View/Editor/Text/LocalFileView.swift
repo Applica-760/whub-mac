@@ -96,6 +96,7 @@ struct LocalCodeEditorView: View {
         }
         .onDisappear { diffStore.setActive(false) }
         .task(id: CodeLoadID(fileURL: fileURL, refreshID: refreshID, diskRevision: state.diskRevision,
+                            headTree: gitStore.managesStatus(for: fileURL) ? gitStore.headTree : nil,
                             isActive: diffStore.isActive)) {
             guard activity?.isActive.value ?? isActive else { return }
             await diffStore.load(fileURL: fileURL, gitStore: gitStore)
@@ -119,5 +120,6 @@ private struct CodeLoadID: Equatable {
     let fileURL: URL
     let refreshID: Int
     let diskRevision: Int
+    let headTree: String?
     let isActive: Bool
 }

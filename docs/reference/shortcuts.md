@@ -99,4 +99,4 @@ Editorの表示中は、⌘Dで選択中のファイルと差分を切り替え�
 | ⇧⌘K | 前のProject / Worktreeへ移動 |
 | ⇧⌘J | 次のProject / Worktreeへ移動 |
 
-実装：[whubApp.swift](../../whub/whubApp.swift)、[ExplorerPulldownView.swift](../../whub/Features/Files/View/Explorer/Menu/ExplorerPulldownView.swift)、[ExplorerView.swift](../../whub/Features/Files/View/Explorer/ExplorerView.swift)
+実装：[whubApp.swift](../../whub/whubApp.swift)、[ExplorerWorkspacePickerView.swift](../../whub/Features/Files/View/Explorer/Menu/ExplorerWorkspacePickerView.swift)、[ExplorerView.swift](../../whub/Features/Files/View/Explorer/ExplorerView.swift)

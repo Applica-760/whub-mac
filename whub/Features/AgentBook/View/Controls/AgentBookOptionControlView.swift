@@ -1,17 +1,14 @@
 import SwiftUI
-import SwiftData
 import WhubAgent
 import WhubCore
 
 struct AgentBookOptionControlView: View {
     @ObservedObject var store: AgentStore
     let canChangeKind: Bool
-    let changeKind: (AgentKind) -> Void
-    let hosts: [WhubCore.Host]
+    let changeKind: () -> Void
     let hostsError: String?
     let canChangeHost: Bool
-    let changeHost: (WhubCore.Host) -> Void
-    let isHostConnected: (WhubCore.Host) -> Bool
+    let changeHost: () -> Void
     @Environment(\.isRetainedPageActive) private var isActive
 
     private var canChange: Bool {
@@ -28,49 +25,20 @@ struct AgentBookOptionControlView: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Menu {
-                if let hostsError {
-                    Text(hostsError)
-                } else if hosts.isEmpty {
-                    Text("登録されたホストはありません。")
-                }
-                ForEach(hosts, id: \.persistentModelID) { host in
-                    Button {
-                        if isActive && canChangeHost && isHostConnected(host) { changeHost(host) }
-                    } label: {
-                        if host.persistentModelID == store.target.host?.persistentModelID {
-                            Label(host.name, systemImage: "checkmark")
-                        } else {
-                            Text(host.name)
-                        }
-                    }
-                    .disabled(!isActive || !canChangeHost || !isHostConnected(host)
-                              || host.persistentModelID == store.target.host?.persistentModelID)
-                }
-            } label: {
+            Button(action: changeHost) {
                 Image(systemName: store.target.systemImage)
                     .font(.system(size: 18))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
+            .buttonStyle(.plain)
             .frame(width: 32, height: 32)
             .glassEffect(.regular, in: .circle)
-            .disabled(!isActive)
-            .accessibilityLabel("ホストを選択")
+            .disabled(!isActive || !canChangeHost)
+            .accessibilityLabel("次のホストに切り替え")
             .accessibilityValue(store.target.host?.name ?? "ローカル")
-            .help(store.target.host?.name ?? "ローカル")
+            .help(hostsError ?? store.target.host?.name ?? "ローカル")
 
-            Menu {
-                ForEach(AgentKind.allCases, id: \.self) { kind in
-                    Button {
-                        if isActive && canChangeKind && store.agentKind != kind { changeKind(kind) }
-                    } label: {
-                        Label(kind.displayName, image: kind.iconName)
-                    }
-                    .disabled(!isActive || !canChangeKind || store.agentKind == kind)
-                }
-            } label: {
+            Button(action: changeKind) {
                 Image(store.agentKind.iconName)
                     .renderingMode(.template)
                     .resizable()
@@ -78,11 +46,12 @@ struct AgentBookOptionControlView: View {
                     .frame(width: 22, height: 22)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
+            .buttonStyle(.plain)
             .frame(width: 32, height: 32)
             .glassEffect(.regular, in: .circle)
-            .accessibilityLabel("接続先を選択")
+            .disabled(!isActive || !canChangeKind)
+            .accessibilityLabel("次のエージェントに切り替え")
+            .accessibilityValue(store.agentKind.displayName)
             .help(store.agentKind.displayName)
 
             Menu {

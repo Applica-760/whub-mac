@@ -20,7 +20,6 @@ struct AppToolbar: ToolbarContent {
             Button("Term", systemImage: "terminal") {
                 featureActions?.toggleTerminal()
             }
-            .disabled(featureActions == nil)
             .help("Toggle Terminal (⌘I)")
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)

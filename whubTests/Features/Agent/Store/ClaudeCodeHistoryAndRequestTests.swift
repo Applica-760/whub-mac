@@ -163,6 +163,20 @@ struct ClaudeCodeHistoryAndRequestTests {
         }
     }
 
+    @Test func imageInputIsSentAsBase64Content() throws {
+        let image = try WhubAgent.AgentImageAttachment(data: Data([1, 2, 3]), mediaType: "image/png")
+        let payload = try ClaudeCodeMapping.input([.text("Describe this"), .image(image)], skills: [])
+        #expect(payload.count == 2)
+        #expect(payload.first?["text"] as? String == "Describe this")
+        #expect(payload.last?["type"] as? String == "image")
+        #expect(payload.last?["source"] as? [String: String] == [
+            "type": "base64", "media_type": "image/png", "data": "AQID"
+        ])
+        let imageOnly = try ClaudeCodeMapping.input([.image(image)], skills: [])
+        #expect(imageOnly.count == 1)
+        #expect(imageOnly.first?["type"] as? String == "image")
+    }
+
     private func user(_ id: String, parent: String?, _ content: Any) -> [String: Any] {
         ["type": "user", "uuid": id, "parentUuid": parent as Any, "message": ["role": "user", "content": content]]
     }

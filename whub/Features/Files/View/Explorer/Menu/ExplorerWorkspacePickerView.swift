@@ -3,7 +3,7 @@ import SwiftData
 import SwiftUI
 import WhubCore
 
-struct ExplorerPulldownView: View {
+struct ExplorerWorkspacePickerView: View {
     @ObservedObject var store: ExplorerStore
     var projects: [Project] = []
     var onOpenIssues: (URL) -> Void = { _ in }
@@ -12,13 +12,13 @@ struct ExplorerPulldownView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                picker
                 if let url = issueURL {
                     Button("Issues", systemImage: "dot.circle") { onOpenIssues(url) }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.plain)
                         .help("Open GitHub Issues")
                 }
+                picker
                 ExplorerLoadingView(store: store.remoteWorkspace, sources: store.remoteSources,
                                     treeLoading: store.remoteTree.states.values.contains(.loading))
             }
@@ -29,8 +29,8 @@ struct ExplorerPulldownView: View {
             RemoteWorkspaceStatusView(store: store.remoteWorkspace, sources: store.remoteSources)
         }
         .focusedSceneValue(
-            \.explorerPulldownSelection,
-            ExplorerPulldownSelection(locations: store.locations, selection: $store.selectedLocation)
+            \.explorerWorkspaceSelection,
+            ExplorerWorkspaceSelection(locations: store.locations, selection: $store.selectedLocation)
         )
     }
 
@@ -51,7 +51,8 @@ struct ExplorerPulldownView: View {
                             .opacity(location == store.selectedLocation ? 1 : 0.6)
                             .lineLimit(1)
                             .truncationMode(.tail)
-                            .padding(.horizontal, 6)
+                            .padding(.leading, 2)
+                            .padding(.trailing, 6)
                             .frame(maxWidth: .infinity, minHeight: 24, maxHeight: 24, alignment: .leading)
                             .contentShape(Rectangle())
                     }
@@ -102,7 +103,7 @@ struct ExplorerPulldownView: View {
     }
 }
 
-struct ExplorerPulldownSelection {
+struct ExplorerWorkspaceSelection {
     let locations: [FileLocation]
     @Binding var selection: FileLocation?
 
@@ -113,14 +114,14 @@ struct ExplorerPulldownSelection {
     }
 }
 
-private struct ExplorerPulldownSelectionKey: FocusedValueKey {
-    typealias Value = ExplorerPulldownSelection
+private struct ExplorerWorkspaceSelectionKey: FocusedValueKey {
+    typealias Value = ExplorerWorkspaceSelection
 }
 
 extension FocusedValues {
-    var explorerPulldownSelection: ExplorerPulldownSelection? {
-        get { self[ExplorerPulldownSelectionKey.self] }
-        set { self[ExplorerPulldownSelectionKey.self] = newValue }
+    var explorerWorkspaceSelection: ExplorerWorkspaceSelection? {
+        get { self[ExplorerWorkspaceSelectionKey.self] }
+        set { self[ExplorerWorkspaceSelectionKey.self] = newValue }
     }
 }
 
