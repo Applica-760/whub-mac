@@ -62,16 +62,16 @@ struct AgentBookTabView: View {
                         )
                         .fixedSize()
                         Spacer(minLength: 0)
+                        let nextHost = bookStore.nextHost(after: store.target.host, isConnected: isHostConnected)
                         AgentBookOptionControlView(
                             store: store, canChangeKind: bookStore.canChangeKind(in: tab.id),
-                            changeKind: { bookStore.changeKind($0, in: tab.id) },
-                            hosts: bookStore.hosts, hostsError: bookStore.hostsError,
-                            canChangeHost: bookStore.canChangeHost(in: tab.id),
-                            changeHost: { host in
-                                guard isHostConnected(host) else { return }
-                                bookStore.changeHost(host, in: tab.id, servers: servers)
-                            },
-                            isHostConnected: isHostConnected
+                            changeKind: { bookStore.selectNextKind(in: tab.id) },
+                            hostsError: bookStore.hostsError,
+                            canChangeHost: bookStore.canChangeHost(in: tab.id) && nextHost != nil,
+                            changeHost: {
+                                guard let nextHost, isHostConnected(nextHost) else { return }
+                                bookStore.changeHost(nextHost, in: tab.id, servers: servers)
+                            }
                         )
                         .fixedSize()
                     }

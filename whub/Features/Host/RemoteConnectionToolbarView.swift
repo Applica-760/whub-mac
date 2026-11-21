@@ -14,19 +14,13 @@ struct RemoteConnectionToolbar: ToolbarContent {
 struct RemoteConnectionToolbarView: View {
     @Query(sort: \WhubCore.Host.name) private var allHosts: [WhubCore.Host]
     @EnvironmentObject private var connections: RemoteConnectionStore
-    @State private var isPresented = false
-
-    private var hostMenu: HostMenu {
-        HostMenu(connections: connections)
-    }
-
     private var hosts: [RemoteHost] {
-        hostMenu.hosts(from: allHosts)
+        allHosts.compactMap { $0 as? RemoteHost }
     }
 
     var body: some View {
         Button {
-            isPresented.toggle()
+            Task { await Self.connectAll(allHosts, using: connections) }
         } label: {
             Image(systemName: "network")
                 .font(.system(size: 18))
@@ -42,89 +36,21 @@ struct RemoteConnectionToolbarView: View {
         .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel("リモート接続")
         .accessibilityValue(hosts.contains { connections.state(for: $0) == .connected } ? "接続済み" : "未接続")
-        .help("リモート接続")
-        .popover(isPresented: $isPresented, arrowEdge: .top) {
-            VStack(spacing: 4) {
-                ForEach(hosts) { host in
-                    hostRow(host)
-                }
-            }
-            .padding(8)
-            .frame(minWidth: 160)
-        }
+        .help("登録済みのリモートホストに接続")
     }
 
-    private func hostRow(_ host: RemoteHost) -> some View {
-        Button {
-            isPresented = false
-            Task { await hostMenu.perform(for: host) }
-        } label: {
-            HStack(spacing: 12) {
-                Text(host.name)
-                Spacer(minLength: 12)
-                if connections.state(for: host) == .connecting || connections.state(for: host) == .disconnecting {
-                    ProgressView().controlSize(.small)
-                } else {
-                    badge(connected: connections.state(for: host) == .connected)
-                }
-            }
-            .padding(8)
-            .contentShape(Rectangle())
+    static func connectAll(_ hosts: [WhubCore.Host], using connections: RemoteConnectionStore) async {
+        let attempts = hosts.compactMap { $0 as? RemoteHost }.map { host in
+            Task { await connections.connect(host) }
         }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
-        .disabled(!hostMenu.isEnabled(for: host))
-        .accessibilityLabel(hostMenu.title(for: host))
-        .accessibilityValue(hostMenu.status(for: host))
-        .help("\(hostMenu.title(for: host)) — \(hostMenu.status(for: host))")
+        for attempt in attempts {
+            await attempt.value
+        }
     }
 
     private func badge(connected: Bool) -> some View {
         Circle()
             .fill(connected ? Color.green : Color.red)
             .frame(width: 8, height: 8)
-    }
-}
-
-extension RemoteConnectionToolbarView {
-    @MainActor
-    struct HostMenu {
-        let connections: RemoteConnectionStore
-
-        func hosts(from hosts: [WhubCore.Host]) -> [RemoteHost] {
-            hosts.compactMap { $0 as? RemoteHost }
-        }
-
-        func title(for host: RemoteHost) -> String {
-            let action: String = switch connections.state(for: host) {
-            case .disconnected, .failed: "接続"
-            case .connecting: "キャンセル"
-            case .connected: "切断"
-            case .disconnecting: "切断中"
-            }
-            return "\(host.name)を\(action)"
-        }
-
-        func status(for host: RemoteHost) -> String {
-            switch connections.state(for: host) {
-            case .disconnected: "未接続"
-            case .connecting: "接続中…"
-            case .connected: "接続済み"
-            case .disconnecting: "切断中…"
-            case let .failed(message): message
-            }
-        }
-
-        func isEnabled(for host: RemoteHost) -> Bool {
-            connections.state(for: host) != .disconnecting
-        }
-
-        func perform(for host: RemoteHost) async {
-            switch connections.state(for: host) {
-            case .connecting, .connected: await connections.disconnect(host)
-            case .disconnected, .failed: await connections.connect(host)
-            case .disconnecting: break
-            }
-        }
     }
 }

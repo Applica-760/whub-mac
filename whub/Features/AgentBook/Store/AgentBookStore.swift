@@ -92,6 +92,23 @@ final class AgentBookStore: ObservableObject {
         pendingResumeSourceID != id && tabs.first(where: { $0.id == id })?.canChangeKind == true
     }
 
+    func nextHost(after current: WhubCore.Host?, isConnected: (WhubCore.Host) -> Bool) -> WhubCore.Host? {
+        let candidates = hosts.filter(isConnected)
+        let currentID = current?.persistentModelID
+        if let index = candidates.firstIndex(where: { $0.persistentModelID == currentID }) {
+            guard candidates.count > 1 else { return nil }
+            return candidates[(index + 1) % candidates.count]
+        }
+        return candidates.first
+    }
+
+    func selectNextKind(in id: AgentBookTabStore.ID) {
+        guard let tab = tabs.first(where: { $0.id == id }),
+              !availableKinds.isEmpty else { return }
+        let index = availableKinds.firstIndex(of: tab.store.agentKind) ?? -1
+        changeKind(availableKinds[(index + 1) % availableKinds.count], in: id)
+    }
+
     @discardableResult
     func changeHost(_ host: WhubCore.Host, in id: AgentBookTabStore.ID, servers: RemoteServerStore) -> Bool {
         guard canChangeHost(in: id), let index = tabs.firstIndex(where: { $0.id == id }),
