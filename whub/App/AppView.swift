@@ -20,8 +20,6 @@ struct AppView: View {
     @StateObject private var terminal = TerminalStore()
 
     var body: some View {
-        let selection = Binding(get: { selectedPage }, set: selectPage)
-
         NavigationSplitView(columnVisibility: $columnVisibility) {
             ExplorerView(onFileSelect: {
                 selectedPage = .editor
@@ -47,7 +45,21 @@ struct AppView: View {
                 AppToolbar(selection: selection, showsAgentBook: $showsAgentBook)
             }
         }
-        .focusedSceneValue(\.featureActions, FeatureActions(
+        .focusedSceneValue(\.featureActions, featureActions)
+        .navigationTitle("")
+        .environment(\.explorerFocusNavigation, explorerFocus)
+        .focusedSceneValue(\.toggleExplorerFocus, { explorerFocus.toggle(prefersEditor: selectedPage == .editor) })
+        .navigationSplitViewStyle(.balanced)
+        .frame(minWidth: 1000, minHeight: 550)
+        .modifier(WindowVisibility())
+    }
+
+    private var selection: Binding<FeaturePage> {
+        Binding(get: { selectedPage }, set: selectPage)
+    }
+
+    private var featureActions: FeatureActions {
+        FeatureActions(
             selection: selection,
             toggleSidebar: { columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly },
             toggleTerminal: { terminal.toggle(context: context) },
@@ -56,13 +68,7 @@ struct AppView: View {
                 guard let window = NSApp.keyWindow else { return false }
                 return agentBookFocus.contains(window)
             }
-        ))
-        .navigationTitle("")
-        .environment(\.explorerFocusNavigation, explorerFocus)
-        .focusedSceneValue(\.toggleExplorerFocus, { explorerFocus.toggle(prefersEditor: selectedPage == .editor) })
-        .navigationSplitViewStyle(.balanced)
-        .frame(minWidth: 1000, minHeight: 550)
-        .modifier(WindowVisibility())
+        )
     }
 
     private func selectPage(_ next: FeaturePage) {
