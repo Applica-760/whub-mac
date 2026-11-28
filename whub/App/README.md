@@ -1,4 +1,5 @@
 AppCommands：キーボードショートカットなどの定義
+AppLayout：画面の配置（下部パネル・inspector・toolbar）の定義
 AppToolBar：画面上部、ToolBarの定義
 AppView：一番親のView定義
 whubApp：アプリそのもののエントリーポイント、AppViewの呼び出し

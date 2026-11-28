@@ -21,27 +21,16 @@ struct AppView: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            ExplorerView(onFileSelect: {
-                selectedPage = .editor
-            }, onOpenIssues: { url in
-                browser.openIssues(url)
-                selectPage(.browser)
-            }, store: files.explorer, focus: explorerFocus)
-            .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 640)
+            explorer
         } detail: {
-            AppLayout(showsBottom: terminal.isPresented) {
+            AppLayout(showsBottom: terminal.isPresented, showsInspector: $showsAgentBook) {
                 FeatureContentView(selection: selectedPage, explorerFocus: explorerFocus.content,
                                    contentFocus: contentFocus)
             } bottom: {
                 TerminalView(store: terminal)
-            }
-            .inspector(isPresented: $showsAgentBook) {
-                AgentBookView(store: agentBook)
-                    .environment(\.openEditor, { selectPage(.editor) })
-                    .background(TabPaneFocusView(focus: agentBookFocus, activatesOnClick: false))
-                    .inspectorColumnWidth(min: 500, ideal: 600, max: 1200)
-            }
-            .toolbar {
+            } inspector: {
+                agentBookPanel
+            } toolbar: {
                 AppToolbar(selection: selection, showsAgentBook: $showsAgentBook)
             }
         }
@@ -71,58 +60,24 @@ struct AppView: View {
         )
     }
 
+    private var explorer: some View {
+        ExplorerView(onFileSelect: {
+            selectedPage = .editor
+        }, onOpenIssues: { url in
+            browser.openIssues(url)
+            selectPage(.browser)
+        }, store: files.explorer, focus: explorerFocus)
+        .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 640)
+    }
+
+    private var agentBookPanel: some View {
+        AgentBookView(store: agentBook)
+            .environment(\.openEditor, { selectPage(.editor) })
+            .background(TabPaneFocusView(focus: agentBookFocus, activatesOnClick: false))
+    }
+
     private func selectPage(_ next: FeaturePage) {
         contentFocus.activate()
         selectedPage = next
-    }
-}
-
-struct AppLayout<Content: View, Bottom: View>: NSViewControllerRepresentable {
-    let showsBottom: Bool
-    @ViewBuilder let content: Content
-    @ViewBuilder let bottom: Bottom
-
-    func makeNSViewController(context: Context) -> ContentController {
-        ContentController()
-    }
-
-    func updateNSViewController(_ controller: ContentController, context: Context) {
-        let environment = context.environment
-        controller.top.rootView = AnyView(content.environment(\.self, environment))
-        controller.bottom.rootView = AnyView(bottom.environment(\.self, environment))
-        controller.setShowsBottom(showsBottom)
-    }
-
-    final class ContentController: NSSplitViewController {
-        let top = NSHostingController(rootView: AnyView(EmptyView()))
-        let bottom = NSHostingController(rootView: AnyView(EmptyView()))
-        lazy var bottomItem = NSSplitViewItem(viewController: bottom)
-        var bottomHeight: CGFloat = 240
-
-        override func loadView() {
-            let split = NSSplitView()
-            split.isVertical = false
-            split.dividerStyle = .thin
-            splitView = split
-            view = split
-        }
-
-        override func viewDidLoad() {
-            super.viewDidLoad()
-            bottomItem.minimumThickness = 150
-            addSplitViewItem(NSSplitViewItem(viewController: top))
-        }
-
-        func setShowsBottom(_ shows: Bool) {
-            let isShown = splitViewItems.contains(bottomItem)
-            if shows && !isShown {
-                addSplitViewItem(bottomItem)
-                splitView.layoutSubtreeIfNeeded()
-                splitView.setPosition(splitView.bounds.height - bottomHeight - splitView.dividerThickness, ofDividerAt: 0)
-            } else if !shows && isShown {
-                bottomHeight = bottom.view.frame.height
-                removeSplitViewItem(bottomItem)
-            }
-        }
     }
 }
