@@ -6,17 +6,21 @@ import WhubCore
 struct ExplorerWorkspacePickerView: View {
     @ObservedObject var store: ExplorerStore
     var projects: [Project] = []
-    var onOpenIssues: (URL) -> Void = { _ in }
+    @EnvironmentObject private var browser: BrowserStore
+    @EnvironmentObject private var pages: FeaturePageStore
     @State private var scrollSelection: FileLocation?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 if let url = issueURL {
-                    Button("Issues", systemImage: "dot.circle") { onOpenIssues(url) }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.plain)
-                        .help("Open GitHub Issues")
+                    Button("Issues", systemImage: "dot.circle") {
+                        browser.openIssues(url)
+                        pages.open(.browser)
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .help("Open GitHub Issues")
                 }
                 picker
                 ExplorerLoadingView(store: store.remoteWorkspace, sources: store.remoteSources,

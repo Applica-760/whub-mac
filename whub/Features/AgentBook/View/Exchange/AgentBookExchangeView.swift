@@ -12,7 +12,7 @@ struct AgentBookExchangeView: View {
     let pageCountChanged: (Int) -> Void
     let focus: AgentBookFocus
     var featureActivity: RetainedPageActivity? = nil
-    @Environment(\.openEditor) private var openEditor
+    @EnvironmentObject private var pages: FeaturePageStore
     @EnvironmentObject private var files: FilesStore
     @EnvironmentObject private var connections: RemoteConnectionStore
     @EnvironmentObject private var servers: RemoteServerStore
@@ -53,7 +53,7 @@ struct AgentBookExchangeView: View {
             hosts = [host]
         }
         files.open(location, hosts: hosts, connections: connections, servers: servers, root: root)
-        openEditor()
+        pages.open(.editor)
         return true
     }
 
