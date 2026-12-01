@@ -1,0 +1,53 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import whub
+
+@Suite @MainActor
+struct AppLayoutTests {
+    @Test func keepsDetailVisibleWhenWideColumnsShrink() async throws {
+        let wideFrame = NSRect(x: 0, y: 0, width: 2560, height: 1440)
+        let window = NSWindow(contentRect: wideFrame, styleMask: [.titled, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentViewController = NSHostingController(rootView:
+            AppLayout(columnVisibility: .constant(.all), showsBottom: false, showsInspector: .constant(true)) {
+                Color.blue
+            } sidebar: {
+                Color.green
+            } bottom: {
+                Color.yellow
+            } inspector: {
+                Color.red
+            } toolbar: {
+                ToolbarItem { Button("Test") {} }
+            }
+            .frame(minWidth: 1000, minHeight: 550)
+        )
+        window.setFrame(wideFrame, display: false)
+        let content = try #require(window.contentView)
+        try await waitForEditorTest {
+            window.layoutIfNeeded()
+            return tabTestViews(in: content, of: NSSplitView.self).count == 3
+        }
+        let splits = tabTestViews(in: content, of: NSSplitView.self)
+        let sidebar = try #require(splits.first?.arrangedSubviews.first)
+        let inspector = try #require(splits.dropFirst().first?.arrangedSubviews.last)
+        let detail = try #require(splits.last)
+        splits[1].setPosition(600, ofDividerAt: 0)
+        splits[0].setPosition(640, ofDividerAt: 0)
+        window.layoutIfNeeded()
+        try #require(sidebar.frame.width == 640)
+        try #require(inspector.frame.width == 1200)
+
+        for width in [1356, 1000, 2560] {
+            window.setFrame(NSRect(x: 0, y: 0, width: width, height: 1440), display: false)
+            try await waitForEditorTest {
+                window.layoutIfNeeded()
+                return sidebar.frame.width + detail.frame.width + inspector.frame.width == CGFloat(width)
+            }
+            #expect(detail.frame.width >= 200)
+        }
+    }
+}
