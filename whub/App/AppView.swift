@@ -14,28 +14,25 @@ struct AppView: View {
     @StateObject private var terminal = TerminalStore()
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
+        AppLayout(columnVisibility: $columnVisibility, showsBottom: terminal.isPresented,
+                  showsInspector: $showsAgentBook) {
+            FeatureContentView(selection: pages.page, explorerFocus: explorerFocus.content,
+                               contentFocus: pages.contentFocus)
+        } sidebar: {
             ExplorerView(store: files.explorer, focus: explorerFocus)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 640)
-        } detail: {
-            AppLayout(showsBottom: terminal.isPresented, showsInspector: $showsAgentBook) {
-                FeatureContentView(selection: pages.page, explorerFocus: explorerFocus.content,
-                                   contentFocus: pages.contentFocus)
-            } bottom: {
-                TerminalView(store: terminal)
-            } inspector: {
-                AgentBookView(store: agentBook)
-                    .background(TabPaneFocusView(focus: agentBookFocus, activatesOnClick: false))
-            } toolbar: {
-                AppToolbar(selection: selection, showsAgentBook: $showsAgentBook)
-            }
+        } bottom: {
+            TerminalView(store: terminal)
+        } inspector: {
+            AgentBookView(store: agentBook)
+                .background(TabPaneFocusView(focus: agentBookFocus, activatesOnClick: false))
+        } toolbar: {
+            AppToolbar(selection: selection, showsAgentBook: $showsAgentBook)
         }
         .environmentObject(pages)
         .focusedSceneValue(\.featureActions, featureActions)
         .navigationTitle("")
         .environment(\.explorerFocusNavigation, explorerFocus)
         .focusedSceneValue(\.toggleExplorerFocus, { explorerFocus.toggle(prefersEditor: pages.page == .editor) })
-        .navigationSplitViewStyle(.balanced)
         .frame(minWidth: 1000, minHeight: 550)
         .modifier(WindowVisibility())
     }

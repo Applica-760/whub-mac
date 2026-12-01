@@ -1,23 +1,31 @@
 import AppKit
 import SwiftUI
 
-struct AppLayout<Content: View, Bottom: View, Inspector: View, Toolbar: ToolbarContent>: View {
+struct AppLayout<Content: View, Sidebar: View, Bottom: View, Inspector: View, Toolbar: ToolbarContent>: View {
+    @Binding var columnVisibility: NavigationSplitViewVisibility
     let showsBottom: Bool
     @Binding var showsInspector: Bool
     @ViewBuilder let content: Content
+    @ViewBuilder let sidebar: Sidebar
     @ViewBuilder let bottom: Bottom
     @ViewBuilder let inspector: Inspector
     @ToolbarContentBuilder let toolbar: Toolbar
 
     var body: some View {
-        BottomSplit(showsBottom: showsBottom, content: content, bottom: bottom)
-            .inspector(isPresented: $showsInspector) {
-                inspector
-                    .inspectorColumnWidth(min: 500, ideal: 600, max: 1200)
-            }
-            .toolbar {
-                toolbar
-            }
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 640)
+        } detail: {
+            BottomSplit(showsBottom: showsBottom, content: content, bottom: bottom)
+                .inspector(isPresented: $showsInspector) {
+                    inspector
+                        .inspectorColumnWidth(min: 500, ideal: 600, max: 1200)
+                }
+                .toolbar {
+                    toolbar
+                }
+        }
+        .navigationSplitViewStyle(.balanced)
     }
 
     private struct BottomSplit: NSViewControllerRepresentable {
