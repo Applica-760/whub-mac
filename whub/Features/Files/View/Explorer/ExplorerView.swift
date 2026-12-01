@@ -5,8 +5,6 @@ import WhubCore
 import WhubGit
 
 struct ExplorerView: View {
-    let onFileSelect: () -> Void
-    var onOpenIssues: (URL) -> Void = { _ in }
     @Query(sort: \Project.name) private var projects: [Project]
     @Query(sort: \WhubCore.Host.name) private var hosts: [WhubCore.Host]
     @Environment(\.modelContext) private var context
@@ -14,12 +12,13 @@ struct ExplorerView: View {
     @EnvironmentObject private var servers: RemoteServerStore
     @EnvironmentObject private var files: FilesStore
     @EnvironmentObject private var gitStore: GitStore
+    @EnvironmentObject private var pages: FeaturePageStore
     @ObservedObject var store: ExplorerStore
     let focus: ExplorerFocusNavigation
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ExplorerWorkspacePickerView(store: store, projects: projects, onOpenIssues: onOpenIssues)
+            ExplorerWorkspacePickerView(store: store, projects: projects)
             if store.showsDiff, let root = store.selectedLocation, case .remote = root,
                let remoteGit = files.git.remoteGit(for: root, hosts: hosts.compactMap { $0 as? RemoteHost },
                                                connections: connections, servers: servers) {
@@ -63,11 +62,11 @@ struct ExplorerView: View {
             store: store, gitStore: gitStore, editor: files.activeEditor, remoteChanges: remoteChanges, focus: focus,
             onOpenTemporaryTab: { location in
                 files.openTemporaryTab(location, hosts: hosts, connections: connections, servers: servers)
-                onFileSelect()
+                pages.page = .editor
             },
             onFileOpen: { location in
                 files.open(location, hosts: hosts, connections: connections, servers: servers)
-                onFileSelect()
+                pages.page = .editor
             },
             onShowDiff: { openDiff($0, temporary: false) }, onAction: performAction, onCommitName: commitName,
             onMove: move
@@ -125,7 +124,7 @@ struct ExplorerView: View {
 
     private func showMarkdownPreview(_ location: FileLocation) {
         files.openMarkdownPreview(location, hosts: hosts, connections: connections, servers: servers)
-        onFileSelect()
+        pages.page = .editor
     }
 
     private func setShowsDiff(_ value: Bool) {
@@ -137,7 +136,7 @@ struct ExplorerView: View {
 
     private func openDiff(_ location: FileLocation, temporary: Bool) {
         files.openDiff(location, temporary: temporary)
-        onFileSelect()
+        pages.page = .editor
     }
 }
 

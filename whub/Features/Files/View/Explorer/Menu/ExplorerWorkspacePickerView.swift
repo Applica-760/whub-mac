@@ -6,7 +6,8 @@ import WhubCore
 struct ExplorerWorkspacePickerView: View {
     @ObservedObject var store: ExplorerStore
     var projects: [Project] = []
-    var onOpenIssues: (URL) -> Void = { _ in }
+    @EnvironmentObject private var browser: BrowserStore
+    @EnvironmentObject private var pages: FeaturePageStore
     @State private var scrollSelection: FileLocation?
 
     var body: some View {
@@ -14,7 +15,10 @@ struct ExplorerWorkspacePickerView: View {
             HStack {
                 let url = issueURL
                 Button("Issues", systemImage: "dot.circle") {
-                    if let url { onOpenIssues(url) }
+                    if let url {
+                        browser.openIssues(url)
+                        pages.open(.browser)
+                    }
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain)
