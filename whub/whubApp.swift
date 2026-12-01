@@ -50,7 +50,6 @@ struct WhubApp: App {
                         files.checkForExternalChanges()
                     }
             }
-            .windowResizability(.contentMinSize)
             .commands {
                 AppCommands(files: files, agentBook: agentBook)
             }

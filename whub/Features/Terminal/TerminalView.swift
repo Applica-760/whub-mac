@@ -83,7 +83,6 @@ struct TerminalView: View {
                 if active { focusTerminal(preservingOtherPane: true) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .frame(minHeight: 150)
             .background(Color(nsColor: .windowBackgroundColor))
             .background(TabPaneFocusView(focus: store.panelFocus, activatesOnClick: false))
         }

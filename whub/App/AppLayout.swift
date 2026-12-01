@@ -12,20 +12,28 @@ struct AppLayout<Content: View, Sidebar: View, Bottom: View, Inspector: View, To
     @ToolbarContentBuilder let toolbar: Toolbar
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 640)
-        } detail: {
-            BottomSplit(showsBottom: showsBottom, content: content, bottom: bottom)
-                .inspector(isPresented: $showsInspector) {
-                    inspector
-                        .inspectorColumnWidth(min: 500, ideal: 600, max: 1200)
-                }
-                .toolbar {
-                    toolbar
-                }
+        GeometryReader { geometry in
+            let sidebarMin: CGFloat = 200
+            let inspectorMin: CGFloat = 500
+            let extraWidth = geometry.size.width - 200 - sidebarMin - inspectorMin
+            let sidebarMax = min(640, sidebarMin + extraWidth / 2)
+            let inspectorMax = min(1200, inspectorMin + extraWidth - (sidebarMax - sidebarMin))
+
+            NavigationSplitView(columnVisibility: $columnVisibility) {
+                sidebar
+                    .navigationSplitViewColumnWidth(min: sidebarMin, ideal: 240, max: sidebarMax)
+            } detail: {
+                BottomSplit(showsBottom: showsBottom, content: content, bottom: bottom)
+                    .inspector(isPresented: $showsInspector) {
+                        inspector
+                            .inspectorColumnWidth(min: inspectorMin, ideal: min(600, inspectorMax), max: inspectorMax)
+                    }
+                    .toolbar {
+                        toolbar
+                    }
+            }
+            .navigationSplitViewStyle(.balanced)
         }
-        .navigationSplitViewStyle(.balanced)
     }
 
     private struct BottomSplit: NSViewControllerRepresentable {
