@@ -13,15 +13,20 @@ struct ExplorerWorkspacePickerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                if let url = issueURL {
-                    Button("Issues", systemImage: "dot.circle") {
+                let url = issueURL
+                Button("Issues", systemImage: "dot.circle") {
+                    if let url {
                         browser.openIssues(url)
                         pages.open(.browser)
                     }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.plain)
-                    .help("Open GitHub Issues")
                 }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.plain)
+                .help("Open GitHub Issues")
+                .opacity(url == nil ? 0 : 1)
+                .allowsHitTesting(url != nil)
+                .disabled(url == nil)
+                .accessibilityHidden(url == nil)
                 picker
                 ExplorerLoadingView(store: store.remoteWorkspace, sources: store.remoteSources,
                                     treeLoading: store.remoteTree.states.values.contains(.loading))
@@ -88,7 +93,7 @@ struct ExplorerWorkspacePickerView: View {
             return store.projects.first { $0.path == url.path }?.name ?? location.name
         case let .remote(hostID, _):
             guard let source = store.remoteSources.first(where: { $0.hostID == hostID }) else { return location.name }
-            return "\(location == source.baseLocation ? "BasePath" : location.name) · \(source.hostName)"
+            return location == source.baseLocation ? "BasePath · \(source.hostName)" : location.name
         }
     }
 

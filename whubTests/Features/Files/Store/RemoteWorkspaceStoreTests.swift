@@ -47,9 +47,11 @@ struct RemoteWorkspaceStoreTests {
         let explorer = ExplorerStore()
         let localHost = try HostStore(context: fixture.container.mainContext).addLocal(name: "local", basePath: "/same")
         let project = try ProjectStore(context: fixture.container.mainContext).add(name: "local-app", gitURL: nil, host: localHost)
-        let locations = explorer.availableLocations(projects: [project], remote: rows, basePath: localHost.basePath)
-        #expect(locations == [.local(URL(fileURLWithPath: localHost.basePath)), .local(URL(fileURLWithPath: project.path))] + rows)
-        explorer.selectedLocation = locations[1]
+        let locations = explorer.availableLocations(projects: [project], remote: rows,
+                                                    remoteBases: Set(sources.map(\.baseLocation)), basePath: localHost.basePath)
+        #expect(locations == [.local(URL(fileURLWithPath: localHost.basePath)), rows[0], rows[5], .local(URL(fileURLWithPath: project.path))]
+            + Array(rows[1..<5]) + Array(rows[6...]))
+        explorer.selectedLocation = locations[0]
         let navigation = ExplorerWorkspaceSelection(locations: locations, selection: Binding(
             get: { explorer.selectedLocation }, set: { explorer.selectedLocation = $0 }
         ))
