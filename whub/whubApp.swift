@@ -3,7 +3,9 @@ import SwiftData
 import SwiftUI
 import WhubCore
 
+#if !DEBUG
 @main
+#endif
 struct WhubApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var files = FilesStore()
