@@ -10,6 +10,10 @@ import Foundation
 import Testing
 @testable import WhubCore
 
+// # SSH接続の要求仕様
+//
+// ・SSH接続のライフサイクルを管理する
+// ・一度作成したコネクションを、外部（一般公開ではなく、このプロジェクト内で必要な場所）のパッケージやアプリケーションにも提供する
 @Suite @MainActor
 struct RemoteConnectionStoreTests {
     private func host(_ name: String = "test") -> RemoteHost {

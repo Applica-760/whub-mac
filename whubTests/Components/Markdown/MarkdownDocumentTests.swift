@@ -7,8 +7,40 @@ import SwiftUI
 import Testing
 @testable import whub
 
+// # Markdownの要求仕様
+//
+// ## 機能要件
+//
+// ### コードブロックの操作
+//
+// #### MD-F-006：コードブロックにコピーボタンを表示する
+// - 前提：コードブロックを含むMarkdownがある
+// - 操作：Markdownを表示する
+// - 期待結果：コードブロックに対応するコピーボタンが表示される
+// - 対応テスト：なし（実アプリのコピーボタン表示を検証するUIテストは削除済み）。
+//
+// ## 非機能要件
+//
+// 現時点で独立した要件は定義していない。
+//
+// ## 設計上の保証
+//
+// 現時点で独立した項目は定義していない。
 @Suite @MainActor
 struct MarkdownDocumentTests {
+    // ### 描画
+    //
+    // #### MD-F-003：インラインコードを描画する
+    // - 前提：文章中にインラインコードを含むMarkdownがある
+    // - 操作：Markdownを表示する
+    // - 期待結果：インラインコードが文章中で通常の本文と区別できる見た目で描画される
+    // - 対応テスト：`whubTests/Components/Markdown/MarkdownDocumentTests.swift / MarkdownDocumentTests.inlineCodeAndFormulaRenderWithinParagraph()`（ライト／ダークの表示Viewで、前後の本文とコードの文字列、コード範囲のフォント・背景による区別、正の描画領域を検証。画面上の視認性の目視確認は含まない）
+    //
+    // #### MD-F-004：インライン数式を描画する
+    // - 前提：文章中にインライン数式を含むMarkdownがある
+    // - 操作：Markdownを表示する
+    // - 期待結果：文章中に数式として描画される
+    // - 対応テスト：`whubTests/Components/Markdown/MarkdownDocumentTests.swift / MarkdownDocumentTests.inlineCodeAndFormulaRenderWithinParagraph()`（ライト／ダークの表示Viewで、本文中の数式が正のサイズを持つ画像として配置され、前後の本文と同じ行にあることを検証。数式全構文と目視の網羅は含まない）
     @Test(arguments: [ColorScheme.light, .dark])
     func inlineCodeAndFormulaRenderWithinParagraph(colorScheme: ColorScheme) async throws {
         let host = NSHostingView(rootView: MarkdownView(source: "Before `let value = 1` and $x^2$ after")

@@ -123,6 +123,13 @@ struct EditorStoreTests {
         #expect(files.activeEditor.tabs.isEmpty)
     }
 
+    // ### プレビュー
+    //
+    // #### MD-F-005：FileEditorからプレビューを表示する
+    // - 前提：FileEditorでMarkdownファイルを開いている
+    // - 操作：プレビューを表示するオプションを選ぶ
+    // - 期待結果：対象ファイルのMarkdownプレビューが表示される
+    // - 対応テスト：`whubTests/Features/Files/Store/EditorStoreTests.swift / EditorStoreTests.markdownPreviewReusesDocumentsAndTracksEachOpenFile()`（Storeの文書再利用・未保存内容保持・ファイル別表示状態を検証。実アプリのボタン操作とライト／ダーク表示のUIテストは削除済み）
     @Test func markdownPreviewReusesDocumentsAndTracksEachOpenFile() async throws {
         let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("DerivedData/EditorTests/" + UUID().uuidString)

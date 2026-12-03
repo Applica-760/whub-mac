@@ -8,6 +8,23 @@ import SwiftUI
 import Testing
 @testable import whub
 
+// ### 非表示タブの保持
+//
+// #### TAB-F-006：タブを切り替えても既存の状態を保持する
+// - 前提：対象Featureのタブに表示内容・入力内容・セッション等の状態がある
+// - 操作：別のタブを選択して元のタブを非表示にし、その後戻る
+// - 期待結果：非表示中も状態を保持し、戻るとその状態を引き続き利用できる。切替だけを理由にViewやセッションを作り直したり、既存内容を読み込み直したりしない
+// - 対応テスト：`whubTests/Components/RetainedPageContainerTests.swift / RetainedPageContainerTests.sessionViewsSurviveSwitchesAndClosedTabsAreRemoved()`、`whubTests/Features/Files/View/EditorViewTests.swift / EditorViewTests.tabShortcutsPreserveEditorStateAndCloseSelectedTabs()`、`whubTests/Features/Terminal/View/TerminalViewTests.swift / TerminalViewTests.numberKeysSwitchTerminalFocusAndRetainSessions()`、`whubTests/Features/AgentBook/View/AgentBookViewTests.swift / AgentBookViewTests.numberShortcutsSwitchInputAndRetainAgentSessions()`（共通部品のView・入力・カーソル保持に加え、FileEditorの同じ文書・入力Viewと未保存編集、Terminalの同じセッション・View・出力、AgentBookの同じタブ・入力View・下書き・接続回数を検証。実シェルと外部Agentサービスの接続は含まない）
+//
+// 「いちいち再描画しない」は、この再利用を指す。状態変化に必要な描画更新は許容する。
+//
+// ## 非機能要件
+//
+// 現時点で独立した要件は定義していない。
+//
+// ## 設計上の保証
+//
+// TAB-F-006には、状態保持を実現するためのView・セッションの再利用も含む。詳細と対応テストは同項目を参照。
 @Suite(.serialized) @MainActor
 struct RetainedPageContainerTests {
     // Window notifications must reach retained children without a SwiftUI update.
