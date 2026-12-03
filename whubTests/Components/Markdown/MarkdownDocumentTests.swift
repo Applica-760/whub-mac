@@ -1,6 +1,5 @@
 // テスト一覧:
 // - inlineCodeAndFormulaRenderWithinParagraph(): [MD-F-003] [MD-F-004]
-// - markdownRendersTableAndCodeBlock(): [MD-F-001] [MD-F-002]
 
 import AppKit
 import Foundation
