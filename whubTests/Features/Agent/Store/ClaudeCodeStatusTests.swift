@@ -1,7 +1,3 @@
-// テスト一覧:
-// - showsSessionValuesAndRemainingLimitsWithoutPeerAddress(): [CC-F-015]
-// - failuresAndUnavailableLimitsAreShownExplicitly(): [CC-F-015]
-
 import Foundation
 import Testing
 @testable import WhubAgent

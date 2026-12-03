@@ -1,7 +1,3 @@
-// テスト一覧:
-// - sessionViewsSurviveSwitchesAndClosedTabsAreRemoved(): [TAB-F-006]
-// - hiddenFeatureDeactivatesItsRetainedSession(): 要求IDなし。Feature非表示時の非アクティブ化と、再表示時の同じViewの再利用・アクティブ化を検証する。
-
 import AppKit
 import Combine
 import SwiftUI

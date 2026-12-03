@@ -1,15 +1,3 @@
-// テスト一覧:
-// - workspaceEditorFollowsFileSelectionAfterProjectSwitch(): Workspaceの切替後のEditor表示とフォーカス範囲を検証する。
-// - tabShortcutsPreserveEditorStateAndCloseSelectedTabs(): [TAB-F-001] [TAB-F-002] [TAB-F-006] [TAB-F-007] [TAB-F-008]
-// - fileEditorRestoresFocusAndPositionAfterFeatureSwitch(): Feature切替後の入力フォーカス・選択・スクロール位置を復元する。
-// - fileEditorFocusFollowsProjectSwitchAndPreservesPosition(): Project切替後の入力フォーカスと位置を復元する。
-// - editorPositionsAreSeparateAndClampAfterShorterContent(): 文書・Editor別の位置保持と短縮時の範囲補正。
-// - findBarPreservesUnsavedText(): 検索バーの開閉で未保存本文を保持する。
-// - editorClipsTextOutsideRulerAfterScrollingAndResizing(): 本文領域と行番号を分離し、幅と桁数の変化に追従する。
-// - alignedDiffPreservesWholeFilesAndOriginalCopyText(): 差分の行揃えと元のコピー文字列を保持する。
-// - diffRendererIsReadOnlyAlignedAndScrollsTogether(): 差分表示の読取専用・行揃え・スクロール同期。
-// - localSaveCommandPreservesEncodingAndWatcherUpdatesDocument(): 保存コマンドの文字コード保持と外部更新の反映。
-
 import AppKit
 import SwiftData
 import SwiftUI

@@ -1,20 +1,3 @@
-// テスト一覧:
-// - numberShortcutsSwitchInputAndRetainAgentSessions(): [TAB-F-001] [TAB-F-005] [TAB-F-006]
-// - commandWConfirmsCloseAndFocusesRemainingAgentTab(): [TAB-F-007] [TAB-F-011]
-// - tailUpdateDoesNotLayOutUnchangedFrontPages(): 末尾更新で変更のない前方ページを再配置しない。
-// - incrementalLayoutMatchesFreshLayoutAcrossEditsAndResize(): 差分更新と初回レイアウトの結果が一致する。
-// - fixedPromptAreaKeepsAdditionalInputsAndAnswerOnOnePage(): 追加入力と回答を同じページに保持する。
-// - imagesAndCodeRemainOrderedAcrossPagesAndAnswerUpdates(): 画像とコードの順序を更新後も保持する。
-// - textReplacementKeepsReadingFocusAndSelection(): 本文更新で閲覧フォーカスと選択を保持する。
-// - shrinkingPagesDoesNotStealInputFocus(): ページ縮小時に入力フォーカスを奪わない。
-// - copyingSelectionRestoresCodeAndFormulaSources(): 選択範囲のコピーでコードと数式の元テキストを復元する。
-// - nativeInputAcceptsPNGAndTIFFAndSendsTypedDraft(): 画像貼付けと入力した下書きの送信。
-// - inputGrowthKeepsBookSize(): Input growth retains the Book viewport and space for bottom controls.
-// - inputScrollsAfterFifteenDisplayLines(): Input height is capped while long drafts remain scrollable.
-// - completionTokenRequiresCommandPositionAndHandlesUnicode(): 補完トークンの位置判定とUnicode対応。
-// - approvalKeysRespectIMERepeatsWindowAndBookActivity(): 承認キーのIME・リピート・Window・アクティブ状態判定。
-// - readingKeysMovePagesAndReturnToDraftWithoutConsumingEditorKeys(): 閲覧キーのページ移動と入力への復帰。
-
 import AppKit
 import Combine
 import SwiftData

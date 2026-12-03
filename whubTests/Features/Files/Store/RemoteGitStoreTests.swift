@@ -1,14 +1,3 @@
-// テスト一覧:
-// - RemoteGitStoreTests.unchangedUsageDoesNotPublish(connected:)
-// - RemoteGitStoreTests.refreshesChangesAndVisibleDiffOnNotification(): [RGITSTORE-F-001]
-// - RemoteGitStoreTests.stopsWhileDisconnectedAndReloadsOnReconnect(): [RGITSTORE-F-002]
-// - RemoteGitStoreTests.discardsResultFromPreviousConnection(): [RGITSTORE-F-003]
-// - RemoteGitStoreTests.retriesServerFailureOnlyWhileConnected(): [RGITSTORE-F-004]
-// - RemoteGitStoreTests.watchLimitRequiresManualRetry(): [RGITSTORE-F-005]
-// - RemoteGitStoreTests.sharesWatchBetweenListAndDiff()
-// - RemoteGitStoreTests.convertsChangesForRemoteFiles()
-// - RemoteGitStoreTests.lineMarkersFollowBaselineAndUnsavedContent()
-
 import Combine
 import Foundation
 import SwiftData

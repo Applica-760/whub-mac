@@ -1,6 +1,3 @@
-// テスト一覧:
-// - optionsAddDefaultEffortBeforeSupportedLevels(): [CC-F-014]
-
 import Testing
 @testable import WhubAgent
 

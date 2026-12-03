@@ -1,13 +1,3 @@
-// テスト一覧:
-// - additionalInputsPreserveTypedContentAndOutputPosition(): 追加入力の内容と出力位置を保持する。
-// - failedOrCompletedSteeringDoesNotAppendInput(): 失敗・完了後の追加入力を記録しない。
-// - concurrentSteeringAndStoppingAreBlocked(): 追加入力の重複と停止中の送信を拒否する。
-// - outputsReplaceByIDAndRequestsResolveIndependently(): 回答処理中・回答済みの再送を拒否し、要求を個別に解決する。
-// - interruptionRestoresSubmittedInputButKeepsNewDraft(): 中断時に送信内容を復元し、新しい下書きを保持する。
-// - streamEndingFailsActiveWorkAndPreservesFinishedWork(): ストリーム終了で作業中は失敗、完了・中断済みは保持する。
-// - explicitSessionCloseInterruptsActiveWork(): 明示的なセッション終了は作業を中断する。
-// - resumeUsesOriginalDirectoryAndRejectsRunningSnapshot(): 元ディレクトリで履歴を再開し、実行中の履歴を拒否する。
-
 import AppKit
 import Combine
 import Foundation

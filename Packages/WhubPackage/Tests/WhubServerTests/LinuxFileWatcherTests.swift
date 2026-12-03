@@ -1,8 +1,3 @@
-// テスト一覧:
-// - LinuxFileWatcherTests.detectsFileChangesInAllRoots(): [GITWATCH-F-001]
-// - LinuxFileWatcherTests.detectsChangesInNewDirectories(): [GITWATCH-F-002]
-// - LinuxFileWatcherTests.doesNotReportFileReads(): [GITWATCH-F-003]
-
 #if os(Linux)
 import Foundation
 import Testing

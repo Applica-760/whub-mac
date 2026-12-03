@@ -1,6 +1,3 @@
-// テスト一覧:
-// - inlineCodeAndFormulaRenderWithinParagraph(): [MD-F-003] [MD-F-004]
-
 import AppKit
 import Foundation
 import SwiftUI

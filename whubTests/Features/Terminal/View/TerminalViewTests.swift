@@ -1,9 +1,3 @@
-// テスト一覧:
-// - numberKeysSwitchTerminalFocusAndRetainSessions(): [TAB-F-001] [TAB-F-003] [TAB-F-006]
-// - commandWClosesSelectedTerminalTabAndFocusesReplacement(): [TAB-F-007] [TAB-F-010]
-// - createTargetsOnlyFocusedPaneWithTerminalAndAgentBookVisible(): 同時表示したペインの作成先と確認中の抑止。
-// - ownedStoreRetainsSessionsAndReadsBasePathForNewTabs(): Store保持、BasePath再取得、非表示・他ウィンドウでの操作抑止、作成不可のタブ画面から戻った後の作成を検証。
-
 import AppKit
 import Combine
 import MetalKit

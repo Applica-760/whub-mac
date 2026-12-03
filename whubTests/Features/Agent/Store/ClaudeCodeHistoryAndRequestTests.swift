@@ -1,13 +1,3 @@
-// テスト一覧:
-// - conversationRecoversParallelToolResults(): [CC-F-005]
-// - conversationFollowsLastBranchInFile(): [CC-F-006]
-// - exchangesKeepSkillsAndSkipLocalCommands(): [CC-F-007]
-// - interruptedExchangeMarksUnfinishedTools(): [CC-F-008]
-// - historyInputConvertsImagesAndRejectsUnknownTypes(): [CC-F-009]
-// - historyEntryUsesNewestNamesAndSkipsUnnamedSessions(): [CC-F-004]
-// - questionsAndApprovalsKeepProtocolSpecificResponses(): [CC-F-012]
-// - skillInputIsSentAsSlashCommand(): [CC-F-013]
-
 import Foundation
 import Testing
 @testable import WhubAgent

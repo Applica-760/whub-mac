@@ -1,19 +1,3 @@
-// テスト一覧:
-// - GitAPITests.listsSavedChangesAgainstHEAD(): [GITAPI-F-001]
-// - GitAPITests.returnsBeforeAndAfterForChangedAndDeletedFiles(): [GITAPI-F-002]
-// - GitAPITests.reportsUnsupportedBinaryContent(): [GITAPI-F-003]
-// - GitAPITests.rejectsInvalidPaths(): [GITAPI-F-004]
-// - GitAPITests.reportsNonRepository(): [GITAPI-F-005]
-// - GitAPITests.notifiesAndReleasesWatch(): [GITWATCH-F-004]
-// - GitAPITests.ignoresUntrackedDirectoriesButWatchesTrackedFiles(): [GITWATCH-F-005]
-// - GitAPITests.batchesIgnoreRules(): [GITWATCH-F-005]
-// - GitAPITests.rechecksIgnoreRules(): [GITWATCH-F-006]
-// - GitAPITests.reportsWatchErrors(): [GITWATCH-F-007]
-// - GitAPITests.clientReadsChangesAndDiff()
-// - GitAPITests.clientContinuesWaitingForChanges()
-// - GitAPITests.clientReportsWatchFailure()
-// - GitAPITests.clientReceivesWatchUpdates()
-
 import Foundation
 import Hummingbird
 import HummingbirdTesting
@@ -31,6 +15,11 @@ import Darwin
 // # リモート Git 差分取得
 //
 // WhubServer は WhubGit を利用し、HEAD と保存済み作業ツリーを比較する。
+//
+// ## GITWATCH-F-005：Gitの無視対象を監視から除外する
+// - Gitのignore設定で無視され、追跡済みファイルを含まないディレクトリは監視しない。
+// - Gitの管理ディレクトリと、indexまたはHEADにあるファイルは監視を維持する。
+// - 対応テスト：Packages/WhubPackage/Tests/WhubServerTests/GitAPITests.swift / GitAPITests.ignoresUntrackedDirectoriesButWatchesTrackedFiles()、GitAPITests.batchesIgnoreRules()
 @Suite struct GitAPITests {
     @Test func clientReportsWatchFailure() async throws {
         let router = Router<BasicRequestContext>()
@@ -167,10 +156,6 @@ import Darwin
         await store.shutdown()
     }
 
-    // ## GITWATCH-F-005：Gitの無視対象を監視から除外する
-    // - Gitのignore設定で無視され、追跡済みファイルを含まないディレクトリは監視しない。
-    // - Gitの管理ディレクトリと、indexまたはHEADにあるファイルは監視を維持する。
-    // - 対応テスト：Packages/WhubPackage/Tests/WhubServerTests/GitAPITests.swift / GitAPITests.ignoresUntrackedDirectoriesButWatchesTrackedFiles()
     @Test func ignoresUntrackedDirectoriesButWatchesTrackedFiles() async throws {
         let fixture = try await GitFixture()
         defer { fixture.remove() }

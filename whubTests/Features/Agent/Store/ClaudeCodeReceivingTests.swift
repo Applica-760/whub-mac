@@ -1,7 +1,3 @@
-// テスト一覧:
-// - streamedTextIsReplacedByCompletedAssistant(): [CC-F-001]
-// - toolResultCompletesMatchingToolUse(): [CC-F-002]
-
 import Testing
 @testable import WhubAgent
 
