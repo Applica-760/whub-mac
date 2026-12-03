@@ -1,5 +1,7 @@
 import XCTest
 
+// MD-F-012：コードブロックのコピーボタンを押すと、コードがクリップボードに入る
+// 未作成：要求の文言は未合意
 final class MarkdownUITests: XCTestCase {
     // MD-F-006：コードブロックにコピーボタンを表示する
     @MainActor

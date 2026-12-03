@@ -4,9 +4,19 @@ import SwiftUI
 import Testing
 @testable import whub
 
+// MD-F-007：内容・表示幅・ライト／ダークが変わって再描画しても、選択範囲とスクロール位置を保つ
+// 未作成：要求の文言は未合意
+// MD-F-008：本文を範囲選択してコピーすると、コードと数式は元のMarkdown記法でコピーされる
+// 未作成：要求の文言は未合意。利用側の AgentBookViewTests.copyingSelectionRestoresCodeAndFormulaSources() だけが確認している
+// MD-F-009：コードブロックの長い行は折り返さず、横スクロールで表示する
+// 未作成：要求の文言は未合意
+// MD-F-010：見出し・リスト・引用・区切り線を描画する
+// 未作成：要求の文言は未合意
+// MD-F-011：内容・表示幅・ライト／ダークが変わると、表示がそれに追従する
+// 未作成：要求の文言は未合意
 @Suite @MainActor
 struct MarkdownDocumentTests {
-    // MD-F-003：インラインコードを本文と区別できる見た目で描画する
+    // MD-F-003：インラインコードを、SF Monoのフォントファミリーと、secondaryLabelColorの不透明度16%の背景色で描画する
     // MD-F-004：インライン数式を本文と同じ行に描画する
     @Test(arguments: [ColorScheme.light, .dark])
     func inlineCodeAndFormulaRenderWithinParagraph(colorScheme: ColorScheme) async throws {
@@ -22,14 +32,18 @@ struct MarkdownDocumentTests {
         let text = try #require(textView(in: host))
         let storage = try #require(text.textStorage)
         let codeRange = (storage.string as NSString).range(of: "let value = 1")
-        let beforeFont = try #require(storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
         let afterIndex = NSMaxRange(codeRange)
-        let afterFont = try #require(storage.attribute(.font, at: afterIndex, effectiveRange: nil) as? NSFont)
         #expect(storage.attribute(.backgroundColor, at: 0, effectiveRange: nil) == nil)
         #expect(storage.attribute(.backgroundColor, at: afterIndex, effectiveRange: nil) == nil)
+        let codeFamily = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular).familyName
+        var codeBackground: NSColor?
+        NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+            codeBackground = NSColor.secondaryLabelColor.withAlphaComponent(0.16).usingColorSpace(.sRGB)
+        }
+        try #require(codeBackground != nil)
         storage.enumerateAttributes(in: codeRange) { attributes, _, _ in
-            #expect((attributes[.font] as? NSFont).map { $0 != beforeFont && $0 != afterFont } == true)
-            #expect((attributes[.backgroundColor] as? NSColor).map { $0.alphaComponent > 0 } == true)
+            #expect((attributes[.font] as? NSFont)?.familyName == codeFamily)
+            #expect((attributes[.backgroundColor] as? NSColor)?.usingColorSpace(.sRGB) == codeBackground)
         }
         let manager = try #require(text.layoutManager)
         let container = try #require(text.textContainer)
