@@ -18,9 +18,13 @@ import Testing
 struct MarkdownDocumentTests {
     // MD-F-003：インラインコードを、SF Monoのフォントファミリーと、secondaryLabelColorの不透明度16%の背景色で描画する
     // MD-F-004：インライン数式を本文と同じ行に描画する
+    // 未検証：数式の画像の中身、数式の大きさと縦位置
     @Test(arguments: [ColorScheme.light, .dark])
     func inlineCodeAndFormulaRenderWithinParagraph(colorScheme: ColorScheme) async throws {
-        let host = NSHostingView(rootView: MarkdownView(source: "Before `let value = 1` and $x^2$ after")
+        let source = "Before `let value = 1` and $x^2$ after"
+        let formulas = MarkdownDocument(source: source).blocks.flatMap { $0.text.runs.compactMap { $0[MarkdownFormulaAttribute.self] } }
+        #expect(formulas == [MarkdownFormula(source: "$x^2$", latex: "x^2", display: false)])
+        let host = NSHostingView(rootView: MarkdownView(source: source)
             .environment(\.colorScheme, colorScheme))
         host.frame = NSRect(x: 0, y: 0, width: 600, height: 200)
 
@@ -33,6 +37,7 @@ struct MarkdownDocumentTests {
         let storage = try #require(text.textStorage)
         let codeRange = (storage.string as NSString).range(of: "let value = 1")
         let afterIndex = NSMaxRange(codeRange)
+        // MD-F-003 基準：コードの前後の本文には背景色を付けない
         #expect(storage.attribute(.backgroundColor, at: 0, effectiveRange: nil) == nil)
         #expect(storage.attribute(.backgroundColor, at: afterIndex, effectiveRange: nil) == nil)
         let codeFamily = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular).familyName
@@ -42,7 +47,9 @@ struct MarkdownDocumentTests {
         }
         try #require(codeBackground != nil)
         storage.enumerateAttributes(in: codeRange) { attributes, _, _ in
+            // MD-F-003 基準：コード全体の書体はSF Mono
             #expect((attributes[.font] as? NSFont)?.familyName == codeFamily)
+            // MD-F-003 基準：コード全体の背景色は、ライト／ダークそれぞれのsecondaryLabelColorの不透明度16%
             #expect((attributes[.backgroundColor] as? NSColor)?.usingColorSpace(.sRGB) == codeBackground)
         }
         let manager = try #require(text.layoutManager)
@@ -53,12 +60,14 @@ struct MarkdownDocumentTests {
         #expect(bounds.width > 0 && bounds.height > 0)
         let formulaRange = (storage.string as NSString).range(of: "\u{FFFC}")
         try #require(formulaRange.location != NSNotFound)
+        #expect(storage.attribute(.markdownFormulaSource, at: formulaRange.location, effectiveRange: nil) as? String == "$x^2$")
         let attachment = try #require(storage.attribute(.attachment, at: formulaRange.location, effectiveRange: nil) as? NSTextAttachment)
         let image = try #require(attachment.image)
         #expect(image.size.width > 0 && image.size.height > 0)
         let formulaGlyphs = manager.glyphRange(forCharacterRange: formulaRange, actualCharacterRange: nil)
         let formulaBounds = manager.boundingRect(forGlyphRange: formulaGlyphs, in: container)
         #expect(formulaBounds.width > 0 && formulaBounds.height > 0)
+        // MD-F-004 基準：数式は前の文字に続けて、本文と同じ行に並ぶ
         #expect(formulaBounds.minX > bounds.maxX)
         #expect(formulaBounds.intersects(NSRect(x: formulaBounds.minX, y: bounds.minY, width: formulaBounds.width, height: bounds.height)))
         withExtendedLifetime(host) {}
