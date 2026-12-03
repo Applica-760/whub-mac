@@ -12,7 +12,7 @@ struct ClaudeCodeReceivingTests {
     // - 前提：Claude Codeが応答を生成している
     // - 操作：部分応答の後に、確定した応答を受信する
     // - 期待結果：同じ本文が1つだけ表示され、確定した内容になる
-    // - 対応テスト：`whubTests/Features/Agent/Store/ClaudeCodeReceivingTests.swift / ClaudeCodeReceivingTests.streamedTextIsReplacedByCompletedAssistant()`（1つのテキストブロックの置き換えと回答の推定を検証）
+    // - 対応テスト：`ClaudeCodeReceivingTests.streamedTextIsReplacedByCompletedAssistant()`（1つのテキストブロックの置き換えと回答の推定を検証）
     @Test func streamedTextIsReplacedByCompletedAssistant() throws {
         var turn = ClaudeCodeTurn()
 
@@ -32,7 +32,7 @@ struct ClaudeCodeReceivingTests {
     // - 前提：1つの応答で複数のツールが呼び出されている
     // - 操作：各ツールの結果を、呼び出しと異なる順序で受信する
     // - 期待結果：結果がそれぞれの呼び出しに表示され、エラーの結果は失敗として表示される
-    // - 対応テスト：`whubTests/Features/Agent/Store/ClaudeCodeReceivingTests.swift / ClaudeCodeReceivingTests.toolResultCompletesMatchingToolUse()`
+    // - 対応テスト：`ClaudeCodeReceivingTests.toolResultCompletesMatchingToolUse()`
     @Test func toolResultCompletesMatchingToolUse() {
         var turn = ClaudeCodeTurn()
         _ = turn.complete(["id": "m1", "content": [

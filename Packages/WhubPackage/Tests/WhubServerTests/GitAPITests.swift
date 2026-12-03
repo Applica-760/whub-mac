@@ -19,7 +19,7 @@ import Darwin
 // ## GITWATCH-F-005：Gitの無視対象を監視から除外する
 // - Gitのignore設定で無視され、追跡済みファイルを含まないディレクトリは監視しない。
 // - Gitの管理ディレクトリと、indexまたはHEADにあるファイルは監視を維持する。
-// - 対応テスト：Packages/WhubPackage/Tests/WhubServerTests/GitAPITests.swift / GitAPITests.ignoresUntrackedDirectoriesButWatchesTrackedFiles()、GitAPITests.batchesIgnoreRules()
+// - 対応テスト：GitAPITests.ignoresUntrackedDirectoriesButWatchesTrackedFiles()、GitAPITests.batchesIgnoreRules()
 @Suite struct GitAPITests {
     @Test func clientReportsWatchFailure() async throws {
         let router = Router<BasicRequestContext>()
@@ -117,7 +117,7 @@ import Darwin
     // - inotifyの監視登録がENOSPCで失敗した場合は、開始時・監視中とも503と`watch_limit_reached`を返す。
     // - その他の監視失敗は503と`watch_failed`、期限切れの監視IDは410と`watch_expired`を返す。
     // - 応答本文は共通の`error.code`と`error.message`を持つJSONとする。
-    // - 対応テスト：Packages/WhubPackage/Tests/WhubServerTests/GitAPITests.swift / GitAPITests.reportsWatchErrors()
+    // - 対応テスト：GitAPITests.reportsWatchErrors()
     @Test func reportsWatchErrors() async throws {
         let limit = LinuxFileWatcher.SystemError(operation: "inotify_add_watch", code: ENOSPC)
         let failure = LinuxFileWatcher.SystemError(operation: "poll", code: EIO)
@@ -197,7 +197,7 @@ import Darwin
 
     // ## GITWATCH-F-006：ignore設定の変更を反映する
     // - `.gitignore`、Gitのindex、HEAD、設定、info/excludeの変更時に監視を再構築する。
-    // - 対応テスト：Packages/WhubPackage/Tests/WhubServerTests/GitAPITests.swift / GitAPITests.rechecksIgnoreRules()
+    // - 対応テスト：GitAPITests.rechecksIgnoreRules()
     @Test func rechecksIgnoreRules() async throws {
         let fixture = try await GitFixture()
         defer { fixture.remove() }
@@ -220,7 +220,7 @@ import Darwin
     // - GET `/git/watches/<id>?after=<revision>` は更新番号が進むと番号を返し、5秒間変更がなければ204を返す。
     // - DELETE `/git/watches/<id>` は購読を解除する。存在しない監視IDは410を返す。
     // - 同じrootの購読は監視を共有する。60秒間利用されない購読は期限切れとなる。
-    // - 対応テスト：Packages/WhubPackage/Tests/WhubServerTests/GitAPITests.swift / GitAPITests.notifiesAndReleasesWatch()
+    // - 対応テスト：GitAPITests.notifiesAndReleasesWatch()
     @Test func notifiesAndReleasesWatch() async throws {
         let fixture = try await GitFixture()
         defer { fixture.remove() }
@@ -250,7 +250,7 @@ import Darwin
     // - 前提：Git リポジトリに保存済みの変更ファイルと未追跡ファイルがある
     // - 操作：変更ファイル一覧を要求する
     // - 期待結果：変更ファイルの相対パスと変更種別が返り、保存済みの内容が HEAD と同じファイルは含まれない
-    // - 対応テスト：Packages/WhubPackage/Tests/WhubServerTests/GitAPITests.swift / GitAPITests.listsSavedChangesAgainstHEAD()
+    // - 対応テスト：GitAPITests.listsSavedChangesAgainstHEAD()
     @Test func listsSavedChangesAgainstHEAD() async throws {
         let fixture = try await GitFixture()
         defer { fixture.remove() }
@@ -277,7 +277,7 @@ import Darwin
     // - 前提：HEAD から内容が変更または削除されたテキストファイルがある
     // - 操作：ファイルの差分を要求する
     // - 期待結果：変更種別と HEAD の内容、保存済みの内容が返る。削除後の内容は空文字になる
-    // - 対応テスト：Packages/WhubPackage/Tests/WhubServerTests/GitAPITests.swift / GitAPITests.returnsBeforeAndAfterForChangedAndDeletedFiles()
+    // - 対応テスト：GitAPITests.returnsBeforeAndAfterForChangedAndDeletedFiles()
     @Test func returnsBeforeAndAfterForChangedAndDeletedFiles() async throws {
         let fixture = try await GitFixture()
         defer { fixture.remove() }
@@ -307,7 +307,7 @@ import Darwin
     // - 前提：未追跡のバイナリファイルがある
     // - 操作：ファイルの差分を要求する
     // - 期待結果：変更種別とバイナリが非対応である理由が返る
-    // - 対応テスト：Packages/WhubPackage/Tests/WhubServerTests/GitAPITests.swift / GitAPITests.reportsUnsupportedBinaryContent()
+    // - 対応テスト：GitAPITests.reportsUnsupportedBinaryContent()
     @Test func reportsUnsupportedBinaryContent() async throws {
         let fixture = try await GitFixture()
         defer { fixture.remove() }
@@ -327,7 +327,7 @@ import Darwin
     // - 前提：相対パスがルート外を指す、または要求のパスが不正である
     // - 操作：変更一覧またはファイル差分を要求する
     // - 期待結果：要求は不正なリクエストとして拒否される
-    // - 対応テスト：Packages/WhubPackage/Tests/WhubServerTests/GitAPITests.swift / GitAPITests.rejectsInvalidPaths()
+    // - 対応テスト：GitAPITests.rejectsInvalidPaths()
     @Test func rejectsInvalidPaths() async throws {
         let fixture = try await GitFixture()
         defer { fixture.remove() }
@@ -345,7 +345,7 @@ import Darwin
     // - 前提：指定したディレクトリが Git リポジトリ内にない
     // - 操作：変更ファイル一覧を要求する
     // - 期待結果：リポジトリでないことを示すエラーが返る
-    // - 対応テスト：Packages/WhubPackage/Tests/WhubServerTests/GitAPITests.swift / GitAPITests.reportsNonRepository()
+    // - 対応テスト：GitAPITests.reportsNonRepository()
     @Test func reportsNonRepository() async throws {
         let fixture = try await GitFixture()
         defer { fixture.remove() }

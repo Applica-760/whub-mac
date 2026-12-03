@@ -97,7 +97,7 @@ struct RemoteGitStoreTests {
     // - 前提：Hostが接続され、変更一覧とファイル差分を表示している。
     // - 操作：リモートから変更通知が届く。
     // - 期待結果：変更一覧と表示中の差分を再取得し、最新の結果を保持する。
-    // - 対応テスト：`whubTests/Features/Files/Store/RemoteGitStoreTests.swift / RemoteGitStoreTests.refreshesChangesAndVisibleDiffOnNotification()`
+    // - 対応テスト：`RemoteGitStoreTests.refreshesChangesAndVisibleDiffOnNotification()`
     @Test func refreshesChangesAndVisibleDiffOnNotification() async throws {
         let fixture = try RemoteGitFixture()
         defer { fixture.store.stop() }
@@ -116,7 +116,7 @@ struct RemoteGitStoreTests {
     // - 前提：Hostが接続され、リモートGitを監視している。
     // - 操作：Hostを切断し、再び接続する。
     // - 期待結果：切断中は監視と取得を行わず、再接続後に監視を開始して差分を再取得する。
-    // - 対応テスト：`whubTests/Features/Files/Store/RemoteGitStoreTests.swift / RemoteGitStoreTests.stopsWhileDisconnectedAndReloadsOnReconnect()`
+    // - 対応テスト：`RemoteGitStoreTests.stopsWhileDisconnectedAndReloadsOnReconnect()`
     @Test func stopsWhileDisconnectedAndReloadsOnReconnect() async throws {
         let fixture = try RemoteGitFixture()
         defer { fixture.store.stop() }
@@ -141,7 +141,7 @@ struct RemoteGitStoreTests {
     // - 前提：差分取得が進行中である。
     // - 操作：Hostを切断して再接続した後、古い取得を完了させる。
     // - 期待結果：古い結果を破棄し、現在の接続で取得した結果だけを保持する。
-    // - 対応テスト：`whubTests/Features/Files/Store/RemoteGitStoreTests.swift / RemoteGitStoreTests.discardsResultFromPreviousConnection()`
+    // - 対応テスト：`RemoteGitStoreTests.discardsResultFromPreviousConnection()`
     @Test func discardsResultFromPreviousConnection() async throws {
         let fixture = try RemoteGitFixture()
         defer { fixture.store.stop() }
@@ -165,7 +165,7 @@ struct RemoteGitStoreTests {
     // - 前提：Hostが接続され、リモートGitを監視している。
     // - 操作：Serverが停止し、その後復帰する。
     // - 期待結果：10秒間隔で再試行し、復帰後に監視と取得を再開する。Host切断後は再試行を停止する。
-    // - 対応テスト：`whubTests/Features/Files/Store/RemoteGitStoreTests.swift / RemoteGitStoreTests.retriesServerFailureOnlyWhileConnected()`
+    // - 対応テスト：`RemoteGitStoreTests.retriesServerFailureOnlyWhileConnected()`
     @Test func retriesServerFailureOnlyWhileConnected() async throws {
         let fixture = try RemoteGitFixture(retryInterval: .milliseconds(100))
         defer { fixture.store.stop() }
@@ -191,7 +191,7 @@ struct RemoteGitStoreTests {
     // - 前提：監視の開始時または実行中に、Serverが監視枠不足を返す。
     // - 操作：エラーの解消後、手動で再試行する。
     // - 期待結果：自動再試行は行わず、手動再試行で監視と取得を再開する。
-    // - 対応テスト：`whubTests/Features/Files/Store/RemoteGitStoreTests.swift / RemoteGitStoreTests.watchLimitRequiresManualRetry()`
+    // - 対応テスト：`RemoteGitStoreTests.watchLimitRequiresManualRetry()`
     @Test func watchLimitRequiresManualRetry() async throws {
         let fixture = try RemoteGitFixture(retryInterval: .milliseconds(100))
         defer { fixture.store.stop() }

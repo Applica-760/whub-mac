@@ -27,7 +27,7 @@ struct ClaudeCodeHistoryAndRequestTests {
     // - 前提：並列にツールを呼び出した会話がある
     // - 操作：会話を再開する
     // - 期待結果：すべてのツールの結果が表示される
-    // - 対応テスト：`whubTests/Features/Agent/Store/ClaudeCodeHistoryAndRequestTests.swift / ClaudeCodeHistoryAndRequestTests.conversationRecoversParallelToolResults()`（会話の経路の組み立てを検証）
+    // - 対応テスト：`ClaudeCodeHistoryAndRequestTests.conversationRecoversParallelToolResults()`（会話の経路の組み立てを検証）
     @Test func conversationRecoversParallelToolResults() {
         let records = [
             user("u1", parent: nil, "run"),
@@ -47,7 +47,7 @@ struct ClaudeCodeHistoryAndRequestTests {
     // - 前提：途中から巻き戻して続けた会話がある
     // - 操作：会話を再開する
     // - 期待結果：最後に続けた枝のやり取りが表示され、破棄した枝は表示されない
-    // - 対応テスト：`whubTests/Features/Agent/Store/ClaudeCodeHistoryAndRequestTests.swift / ClaudeCodeHistoryAndRequestTests.conversationFollowsLastBranchInFile()`
+    // - 対応テスト：`ClaudeCodeHistoryAndRequestTests.conversationFollowsLastBranchInFile()`
     @Test func conversationFollowsLastBranchInFile() {
         let records = [
             user("u1", parent: nil, "first"),
@@ -68,7 +68,7 @@ struct ClaudeCodeHistoryAndRequestTests {
     // - 前提：Skillの実行と`/model`などのCLI内のコマンドを含む会話がある
     // - 操作：会話を再開する
     // - 期待結果：Skillの実行は入力として表示され、CLI内のコマンドとその出力は表示されない
-    // - 対応テスト：`whubTests/Features/Agent/Store/ClaudeCodeHistoryAndRequestTests.swift / ClaudeCodeHistoryAndRequestTests.exchangesKeepSkillsAndSkipLocalCommands()`
+    // - 対応テスト：`ClaudeCodeHistoryAndRequestTests.exchangesKeepSkillsAndSkipLocalCommands()`
     @Test func exchangesKeepSkillsAndSkipLocalCommands() throws {
         var caveat = user("c", parent: nil, "<local-command-caveat>Caveat</local-command-caveat>")
         caveat["isMeta"] = true
@@ -96,7 +96,7 @@ struct ClaudeCodeHistoryAndRequestTests {
     // - 前提：ツールの実行中に中断した会話がある
     // - 操作：会話を再開する
     // - 期待結果：そのやり取りと、結果のないツールが中断として表示される
-    // - 対応テスト：`whubTests/Features/Agent/Store/ClaudeCodeHistoryAndRequestTests.swift / ClaudeCodeHistoryAndRequestTests.interruptedExchangeMarksUnfinishedTools()`
+    // - 対応テスト：`ClaudeCodeHistoryAndRequestTests.interruptedExchangeMarksUnfinishedTools()`
     @Test func interruptedExchangeMarksUnfinishedTools() throws {
         let records = [
             user("u1", parent: nil, "count"),
@@ -120,7 +120,7 @@ struct ClaudeCodeHistoryAndRequestTests {
     // - 前提：画像、または未対応の種類の入力を含む会話がある
     // - 操作：会話を再開する
     // - 期待結果：画像は入力として表示される。未対応の入力を含む会話は、入力を欠落させずにエラーになる
-    // - 対応テスト：`whubTests/Features/Agent/Store/ClaudeCodeHistoryAndRequestTests.swift / ClaudeCodeHistoryAndRequestTests.historyInputConvertsImagesAndRejectsUnknownTypes()`
+    // - 対応テスト：`ClaudeCodeHistoryAndRequestTests.historyInputConvertsImagesAndRejectsUnknownTypes()`
     @Test func historyInputConvertsImagesAndRejectsUnknownTypes() throws {
         let png = Data([0x89, 0x50, 0x4E, 0x47])
         let image = user("u1", parent: nil, [
@@ -144,7 +144,7 @@ struct ClaudeCodeHistoryAndRequestTests {
     // - 前提：会話に、利用者が付けた名前と自動生成された名前がある
     // - 操作：会話の一覧を表示する
     // - 期待結果：利用者が付けた名前が表示される。名前も最後のプロンプトもない会話は表示されない
-    // - 対応テスト：`whubTests/Features/Agent/Store/ClaudeCodeHistoryAndRequestTests.swift / ClaudeCodeHistoryAndRequestTests.historyEntryUsesNewestNamesAndSkipsUnnamedSessions()`
+    // - 対応テスト：`ClaudeCodeHistoryAndRequestTests.historyEntryUsesNewestNamesAndSkipsUnnamedSessions()`
     @Test func historyEntryUsesNewestNamesAndSkipsUnnamedSessions() throws {
         let date = Date(timeIntervalSince1970: 0)
         let head: [[String: Any]] = [["type": "ai-title", "aiTitle": "Old"], ["type": "last-prompt", "lastPrompt": "first"]]
@@ -168,7 +168,7 @@ struct ClaudeCodeHistoryAndRequestTests {
     // - 前提：Claude Codeから承認の要求、または複数選択の質問が届いている
     // - 操作：承認・拒否する、または複数の選択肢を選んで回答する
     // - 期待結果：回答がClaude Codeに届き、要求は回答済みになる。未回答の質問がある場合は送信できない
-    // - 対応テスト：`whubTests/Features/Agent/Store/ClaudeCodeHistoryAndRequestTests.swift / ClaudeCodeHistoryAndRequestTests.questionsAndApprovalsKeepProtocolSpecificResponses()`（回答の送信形式への変換を検証）
+    // - 対応テスト：`ClaudeCodeHistoryAndRequestTests.questionsAndApprovalsKeepProtocolSpecificResponses()`（回答の送信形式への変換を検証）
     @Test func questionsAndApprovalsKeepProtocolSpecificResponses() throws {
         let questionInput: [String: Any] = ["questions": [["question": "Which?", "header": "Pick", "multiSelect": true,
             "options": [["label": "A", "description": "a"], ["label": "B", "description": "b"]]]]]
@@ -198,7 +198,7 @@ struct ClaudeCodeHistoryAndRequestTests {
     // - 前提：利用できるSkillの一覧を取得している
     // - 操作：Skillを1つ指定して送信する
     // - 期待結果：Skillが実行される。Skillを2つ以上指定した場合と、利用できないSkillを指定した場合は送信できない
-    // - 対応テスト：`whubTests/Features/Agent/Store/ClaudeCodeHistoryAndRequestTests.swift / ClaudeCodeHistoryAndRequestTests.skillInputIsSentAsSlashCommand()`（送信形式への変換を検証）
+    // - 対応テスト：`ClaudeCodeHistoryAndRequestTests.skillInputIsSentAsSlashCommand()`（送信形式への変換を検証）
     @Test func skillInputIsSentAsSlashCommand() throws {
         let review = AgentSkill(id: "review", name: "review", description: "")
         let simplify = AgentSkill(id: "simplify", name: "simplify", description: "")

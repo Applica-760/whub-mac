@@ -16,7 +16,7 @@ import WhubClient
 // - 前提：対象Featureがアクティブで、指定番号のタブがある
 // - 操作：Cmd＋1〜9のいずれかを押す
 // - 期待結果：表示順で該当する番号のタブが選択される
-// - 対応テスト：`whubTests/Features/Files/View/EditorViewTests.swift / EditorViewTests.tabShortcutsPreserveEditorStateAndCloseSelectedTabs()`、`whubTests/Features/Terminal/View/TerminalViewTests.swift / TerminalViewTests.numberKeysSwitchTerminalFocusAndRetainSessions()`、`whubTests/Features/AgentBook/View/AgentBookViewTests.swift / AgentBookViewTests.numberShortcutsSwitchInputAndRetainAgentSessions()`（各FeatureのCmd＋1〜9と表示順に対応する選択を検証。AgentBookは実際のメニュー内容Viewへキーイベントを送り、アプリ全体のメニューバーへの接続は含めない）
+// - 対応テスト：`EditorViewTests.tabShortcutsPreserveEditorStateAndCloseSelectedTabs()`、`TerminalViewTests.numberKeysSwitchTerminalFocusAndRetainSessions()`、`AgentBookViewTests.numberShortcutsSwitchInputAndRetainAgentSessions()`（各FeatureのCmd＋1〜9と表示順に対応する選択を検証。AgentBookは実際のメニュー内容Viewへキーイベントを送り、アプリ全体のメニューバーへの接続は含めない）
 //
 // ### CmdWで閉じる
 //
@@ -24,13 +24,13 @@ import WhubClient
 // - 前提：対象Featureにタブが2枚以上あり、そのうち1枚を選択している
 // - 操作：CmdWを押す
 // - 期待結果：選択中のタブが閉じ、残ったタブが選択される。他のタブの状態は保持する
-// - 対応テスト：`whubTests/Features/Files/View/EditorViewTests.swift / EditorViewTests.tabShortcutsPreserveEditorStateAndCloseSelectedTabs()`、`whubTests/Features/Terminal/View/TerminalViewTests.swift / TerminalViewTests.commandWClosesSelectedTerminalTabAndFocusesReplacement()`、`whubTests/Features/AgentBook/View/AgentBookViewTests.swift / AgentBookViewTests.commandWConfirmsCloseAndFocusesRemainingAgentTab()`（各FeatureでCmdWによる選択中タブの除去、残ったタブの選択と状態保持を検証。AgentBookでは既存の確認ダイアログを承認する。FileEditorは閉じる対象に未保存変更がない場合）
+// - 対応テスト：`EditorViewTests.tabShortcutsPreserveEditorStateAndCloseSelectedTabs()`、`TerminalViewTests.commandWClosesSelectedTerminalTabAndFocusesReplacement()`、`AgentBookViewTests.commandWConfirmsCloseAndFocusesRemainingAgentTab()`（各FeatureでCmdWによる選択中タブの除去、残ったタブの選択と状態保持を検証。AgentBookでは既存の確認ダイアログを承認する。FileEditorは閉じる対象に未保存変更がない場合）
 //
 // #### TAB-F-008：FileEditorの最後のタブを閉じる
 // - 前提：FileEditorタブが1枚ある
 // - 操作：CmdWを押す
 // - 期待結果：そのタブが閉じ、FileEditorのタブが0枚になる
-// - 対応テスト：`whubTests/Features/Files/View/EditorViewTests.swift / EditorViewTests.tabShortcutsPreserveEditorStateAndCloseSelectedTabs()`、`whubTests/Features/Files/Store/EditorStoreTests.swift / EditorStoreTests.localEditingAndTabs()`（ViewのCmdWとStoreのcloseそれぞれで最後のタブが0枚になることを検証。保存済みファイルを使用し、未保存変更の確認ダイアログは含まない）
+// - 対応テスト：`EditorViewTests.tabShortcutsPreserveEditorStateAndCloseSelectedTabs()`、`EditorStoreTests.localEditingAndTabs()`（ViewのCmdWとStoreのcloseそれぞれで最後のタブが0枚になることを検証。保存済みファイルを使用し、未保存変更の確認ダイアログは含まない）
 @Suite @MainActor
 struct EditorViewTests {
     @Test func workspaceEditorFollowsFileSelectionAfterProjectSwitch() async throws {
@@ -93,7 +93,7 @@ struct EditorViewTests {
     // - 前提：複数のFileEditorタブがあり、切替先に編集可能な本文がある
     // - 操作：別のタブを選択する
     // - 期待結果：切替先の本文に入力フォーカスが移り、そのカーソル位置から編集できる
-    // - 対応テスト：`whubTests/Features/Files/View/EditorViewTests.swift / EditorViewTests.tabShortcutsPreserveEditorStateAndCloseSelectedTabs()`（同一FileEditor内のタブをキー操作で切り替え、切替先の入力フォーカス・カーソル位置・文字入力を検証）
+    // - 対応テスト：`EditorViewTests.tabShortcutsPreserveEditorStateAndCloseSelectedTabs()`（同一FileEditor内のタブをキー操作で切り替え、切替先の入力フォーカス・カーソル位置・文字入力を検証）
     @Test func tabShortcutsPreserveEditorStateAndCloseSelectedTabs() async throws {
         let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

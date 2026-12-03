@@ -6,7 +6,7 @@ import Testing
 // - 前提：Claude Codeに接続している
 // - 操作：`/status`を入力する
 // - 期待結果：バージョン・作業フォルダ・effort・残りの制限などが表示され、接続先アドレスは表示されない。取得できない項目は取得できないと表示される
-// - 対応テスト：`whubTests/Features/Agent/Store/ClaudeCodeStatusTests.swift / ClaudeCodeStatusTests.showsSessionValuesAndRemainingLimitsWithoutPeerAddress()`、`ClaudeCodeStatusTests.failuresAndUnavailableLimitsAreShownExplicitly()`
+// - 対応テスト：`ClaudeCodeStatusTests.showsSessionValuesAndRemainingLimitsWithoutPeerAddress()`、`ClaudeCodeStatusTests.failuresAndUnavailableLimitsAreShownExplicitly()`
 @Suite @MainActor
 struct ClaudeCodeStatusTests {
     @Test func showsSessionValuesAndRemainingLimitsWithoutPeerAddress() {
