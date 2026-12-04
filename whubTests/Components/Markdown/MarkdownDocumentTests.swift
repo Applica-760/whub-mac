@@ -73,6 +73,10 @@ struct MarkdownDocumentTests {
         withExtendedLifetime(host) {}
     }
 
+    // MD-F-001：Markdownの表を行と列のある表として描画する
+    // MD-F-002：コードを本文から独立したブロックとして描画する
+    // 未検証：表の罫線と見出し行の背景、列の中央揃えと右揃え
+    // 未検証：コードの書体とブロックの背景、本文内で確保した領域とコードの表示位置の一致
     @Test(arguments: [ColorScheme.light, .dark])
     func markdownRendersTableAndCodeBlock(colorScheme: ColorScheme) async throws {
         let source = """
@@ -112,6 +116,7 @@ struct MarkdownDocumentTests {
         let manager = try #require(text.layoutManager)
         let container = try #require(text.textContainer)
         manager.ensureLayout(for: container)
+        // MD-F-001 基準：見出し行を含め、すべてのセルの文字に描画領域がある
         let rows = try cells.map { row in
             try row.map { cell in
                 let range = (text.string as NSString).range(of: cell)
@@ -122,10 +127,12 @@ struct MarkdownDocumentTests {
                 return bounds
             }
         }
+        // MD-F-001 基準：同じ行のセルは上端が揃い、重ならずに左から右に並ぶ
         for row in rows {
             #expect(abs(row[0].minY - row[1].minY) < 1)
             #expect(row[0].maxX < row[1].minX)
         }
+        // MD-F-001 基準：同じ列のセルは左端が揃い、各行は重ならずに上から下へ並ぶ
         for index in 1..<rows.count {
             for column in 0..<2 {
                 #expect(abs(rows[index][column].minX - rows[0][column].minX) < 1)
@@ -133,12 +140,14 @@ struct MarkdownDocumentTests {
             }
         }
         #expect(text.string == expectedText)
+        // MD-F-002 基準：コードは本文と別の表示領域に、末尾の改行まで保持して表示される
         let code = try #require(textViews(in: host).first { $0 !== text })
         #expect(code.string == "let x = 1\n")
         #expect(!code.isHiddenOrHasHiddenAncestor)
         let codeBounds = code.convert(code.bounds, to: text)
         #expect(codeBounds.width > 0 && codeBounds.height > 0)
         let lastRowBottom = try #require(rows.last?.map(\.maxY).max()) + text.textContainerOrigin.y
+        // MD-F-002 基準：表の後に書いたコードブロックは表の下に表示される
         #expect(codeBounds.minY > lastRowBottom)
         withExtendedLifetime(host) {}
     }
