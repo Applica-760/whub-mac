@@ -1,9 +1,3 @@
-// テスト一覧:
-// - numberKeysSwitchTerminalFocusAndRetainSessions(): [TAB-F-001] [TAB-F-003] [TAB-F-006]
-// - commandWClosesSelectedTerminalTabAndFocusesReplacement(): [TAB-F-007] [TAB-F-010]
-// - createTargetsOnlyFocusedPaneWithTerminalAndAgentBookVisible(): 同時表示したペインの作成先と確認中の抑止。
-// - ownedStoreRetainsSessionsAndReadsBasePathForNewTabs(): Store保持、BasePath再取得、非表示・他ウィンドウでの操作抑止、作成不可のタブ画面から戻った後の作成を検証。
-
 import AppKit
 import Combine
 import MetalKit
@@ -109,6 +103,11 @@ struct TerminalViewTests {
         #expect(window.firstResponder === other)
     }
 
+    // #### TAB-F-003：Terminalの切替先へ入力フォーカスを移す
+    // - 前提：複数のTerminalタブがある
+    // - 操作：別のタブを選択する
+    // - 期待結果：切替先のTerminalへ入力フォーカスが移り、文字を入力できる
+    // - 対応テスト：`TerminalViewTests.numberKeysSwitchTerminalFocusAndRetainSessions()`（同一Terminal内でタブを切り替え、切替先の入力フォーカスと文字入力を検証。子プロセスを起動しないTerminalを使用）
     @Test func numberKeysSwitchTerminalFocusAndRetainSessions() async throws {
         let database = try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
@@ -162,6 +161,11 @@ struct TerminalViewTests {
         #expect((sessions[8].terminal as? TerminalInputProbe)?.received == "8")
     }
 
+    // #### TAB-F-010：Terminalの最後のタブを新規タブに置き換える
+    // - 前提：Terminalタブが1枚ある
+    // - 操作：CmdWを押す
+    // - 期待結果：元のタブが閉じ、新しいTerminalセッションのタブ1枚に置き換わる。新規タブへ入力フォーカスが移る
+    // - 対応テスト：`TerminalViewTests.commandWClosesSelectedTerminalTabAndFocusesReplacement()`（表示ViewへCmdWを送信し、元のタブの除去、新しいセッション・Terminal Viewを持つ1枚への置換、入力フォーカスと文字入力を検証。テストでは子プロセスを起動しないTerminalを注入するため、実シェルの起動・終了と実行中コマンドの終了確認ダイアログは未検証）
     @Test(arguments: [1, 2])
     func commandWClosesSelectedTerminalTabAndFocusesReplacement(tabCount: Int) async throws {
         let database = try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,

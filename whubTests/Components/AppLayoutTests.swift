@@ -3,6 +3,14 @@ import SwiftUI
 import Testing
 @testable import whub
 
+// # ツールバーの要求仕様
+//
+// 元の仕様には現行のツールバーと異なる記述がある。このスイートではレイアウトを検証する。
+//
+// ・AgentBookのタブボタンとリンクしたUIが表示され、それぞれのボタンをクリックしたら対応するセッションの画面に移動できる
+// ・Hostと接続できるボタンがあり、ホストを選択すると接続を試行する。SSH接続を確立して、他の機能もその経路を転用する
+// ・Featureに移動できるボタン群がある
+// ・設定ボタンから、設定画面のViewが起動する
 @Suite @MainActor
 struct AppLayoutTests {
     @Test func keepsDetailVisibleWhenWideColumnsShrink() async throws {

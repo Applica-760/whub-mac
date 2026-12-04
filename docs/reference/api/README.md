@@ -26,7 +26,7 @@
 | GET | `/git/watches/{id}` | 変更待機。query：取得済みrevisionの`after` | 200：revision。5秒間変化なしは204 |
 | DELETE | `/git/watches/{id}` | 監視解除 | 204：成功 |
 
-監視はLinuxで動作する。詳細は[差分取得](../../specifications/WhubServer/git-diff.md)・[変更監視](../../specifications/WhubServer/git-watch.md)を参照。
+監視はLinuxで動作する。差分取得と変更監視の要求は、[Git APIテスト](../../../Packages/WhubPackage/Tests/WhubServerTests/GitAPITests.swift)と[Linuxのファイル監視テスト](../../../Packages/WhubPackage/Tests/WhubServerTests/LinuxFileWatcherTests.swift)を参照。
 
 ## Agent
 

@@ -1,28 +1,3 @@
-// テスト一覧:
-// - markdownPreviewReusesDocumentsAndTracksEachOpenFile(): [MD-F-005]
-// - fileEncodingPreservesLineEndingsAndBOM(): 改行形式とBOMを保持する。
-// - fileEncodingAcceptsEmptyUTF8AndRejectsInvalidBytes(): 空UTF-8の受理と不正バイトの拒否。
-// - remoteImageRetainsPreviewAcrossFailureAndReconnect(): 画像取得・再読込・切断時の表示を確認する。
-// - remoteImageRejectsInvalidData(): 不正な画像の取得失敗を確認する。
-// - remoteSaveKeepsNewerEditsAndPreventsDuplicateSaves(): リモート保存中の新しい編集を保持し、重複保存を防ぐ。
-// - remoteConflictAndFailedClosePreserveDraft(): リモート競合と閉鎖失敗時の下書き保持。
-// - remoteLostSaveResponseIsReconciledBeforeRetry(): 応答不明の保存結果を再試行前に照合する。
-// - remoteUndoAfterUnconfirmedSaveStillProtectsTab(): 保存結果不明のままUndoしてもタブを保護する。
-// - remoteDirtyTemporaryTabAndReconnectKeepDraft(): 未保存の一時タブと再接続時の下書き保持。
-// - remoteTracksByteChangesInCanonicallyEquivalentText(): 正規化で同値の文字列でもバイト差を検出する。
-// - remoteSavePreservesBOMLineEndingsAndCloseWaitsForSuccess(): リモート保存のBOM・改行保持と成功後の閉鎖。
-// - remoteReadsAndEdits(): リモート読込・編集・タブ操作。
-// - lateResultAfterTemporaryTabReplacement(): 一時タブ置換後の遅い読込結果を無視する。
-// - failureAndInvalidRoot(): 読込失敗と不正なルートの扱い。
-// - refreshAndFailureRetainEditableFile(): 再読込と失敗時に編集可能な文書を保持する。
-// - reconnectDiscardsOldSessionResult(): 再接続後に旧セッションの結果を無視する。
-// - refreshAndCloseDiscardPendingResult(): 再読込・閉鎖後に保留中の結果を無視する。
-// - localConflictPreservesEditsAndAdoptsLatest(): ローカル競合時に編集を保護し、最新内容を取り込む。
-// - workspaceSwitchPreservesLocalTabsAndUnsavedContents(): Workspace切替でローカルタブと未保存内容を保持する。
-// - remoteWorkspacesKeepSeparateTabsAndPendingReads(): Workspace別にリモートタブと保留読込を分離する。
-// - localEditingAndTabs(): [TAB-F-008]
-// - remoteDiffTemporaryTabCanBeOpenedAndClosed(): リモート差分タブの操作。
-
 import AppKit
 import SwiftData
 import SwiftUI
@@ -123,6 +98,8 @@ struct EditorStoreTests {
         #expect(files.activeEditor.tabs.isEmpty)
     }
 
+    // MD-F-005：FileEditorでプレビューを選ぶと、対象ファイルのMarkdownプレビューを表示する
+    // 未検証：ボタン操作から画面に表示されるまで
     @Test func markdownPreviewReusesDocumentsAndTracksEachOpenFile() async throws {
         let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("DerivedData/EditorTests/" + UUID().uuidString)

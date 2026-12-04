@@ -1,20 +1,3 @@
-// テスト一覧:
-// - numberShortcutsSwitchInputAndRetainAgentSessions(): [TAB-F-001] [TAB-F-005] [TAB-F-006]
-// - commandWConfirmsCloseAndFocusesRemainingAgentTab(): [TAB-F-007] [TAB-F-011]
-// - tailUpdateDoesNotLayOutUnchangedFrontPages(): 末尾更新で変更のない前方ページを再配置しない。
-// - incrementalLayoutMatchesFreshLayoutAcrossEditsAndResize(): 差分更新と初回レイアウトの結果が一致する。
-// - fixedPromptAreaKeepsAdditionalInputsAndAnswerOnOnePage(): 追加入力と回答を同じページに保持する。
-// - imagesAndCodeRemainOrderedAcrossPagesAndAnswerUpdates(): 画像とコードの順序を更新後も保持する。
-// - textReplacementKeepsReadingFocusAndSelection(): 本文更新で閲覧フォーカスと選択を保持する。
-// - shrinkingPagesDoesNotStealInputFocus(): ページ縮小時に入力フォーカスを奪わない。
-// - copyingSelectionRestoresCodeAndFormulaSources(): 選択範囲のコピーでコードと数式の元テキストを復元する。
-// - nativeInputAcceptsPNGAndTIFFAndSendsTypedDraft(): 画像貼付けと入力した下書きの送信。
-// - inputGrowthKeepsBookSize(): Input growth retains the Book viewport and space for bottom controls.
-// - inputScrollsAfterFifteenDisplayLines(): Input height is capped while long drafts remain scrollable.
-// - completionTokenRequiresCommandPositionAndHandlesUnicode(): 補完トークンの位置判定とUnicode対応。
-// - approvalKeysRespectIMERepeatsWindowAndBookActivity(): 承認キーのIME・リピート・Window・アクティブ状態判定。
-// - readingKeysMovePagesAndReturnToDraftWithoutConsumingEditorKeys(): 閲覧キーのページ移動と入力への復帰。
-
 import AppKit
 import Combine
 import SwiftData
@@ -24,6 +7,11 @@ import WhubCore
 @testable import WhubAgent
 @testable import whub
 
+// #### TAB-F-011：AgentBookの最後のタブを新規タブに置き換える
+// - 前提：AgentBookタブが1枚ある
+// - 操作：CmdWを押す
+// - 期待結果：元のタブが閉じ、新しい会話のタブ1枚に置き換わる。新規タブの入力欄へフォーカスが移る
+// - 対応テスト：`AgentBookViewTests.commandWConfirmsCloseAndFocusesRemainingAgentTab()`、`AgentBookStoreTests.newConversationReplacesOnlyItsOwnStateAndLastTabRemains()`（CmdW後の既存確認ダイアログを承認し、新規会話1枚への置換・入力欄フォーカス・文字入力を検証。Store単独でも最後のタブの置換を検証。接続はテスト用Adapter）
 @Suite(.serialized) @MainActor
 struct AgentBookViewTests {
     @Test func textLinkUsesAgentBookHandler() throws {
@@ -47,6 +35,11 @@ struct AgentBookViewTests {
         #expect(path(try #require(URL(string: "mailto:test@example.com")), "/work") == nil)
     }
 
+    // #### TAB-F-005：AgentBookの切替先の入力欄へフォーカスを移す
+    // - 前提：複数のAgentBookタブがある
+    // - 操作：別のタブを選択する
+    // - 期待結果：切替先の入力欄へフォーカスが移り、文字を入力できる
+    // - 対応テスト：`AgentBookViewTests.numberShortcutsSwitchInputAndRetainAgentSessions()`（切替先の入力欄へのフォーカスと文字入力を検証。接続はテスト用Adapter）
     @Test func numberShortcutsSwitchInputAndRetainAgentSessions() async throws {
         let database = try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))

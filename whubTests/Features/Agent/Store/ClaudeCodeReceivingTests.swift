@@ -1,12 +1,18 @@
-// テスト一覧:
-// - streamedTextIsReplacedByCompletedAssistant(): [CC-F-001]
-// - toolResultCompletesMatchingToolUse(): [CC-F-002]
-
 import Testing
 @testable import WhubAgent
 
+// # Claude Codeの要求仕様
+//
+// ## 機能要件
+//
+// ### 受信
 @Suite @MainActor
 struct ClaudeCodeReceivingTests {
+    // #### CC-F-001：部分応答を確定した応答で置き換える
+    // - 前提：Claude Codeが応答を生成している
+    // - 操作：部分応答の後に、確定した応答を受信する
+    // - 期待結果：同じ本文が1つだけ表示され、確定した内容になる
+    // - 対応テスト：`ClaudeCodeReceivingTests.streamedTextIsReplacedByCompletedAssistant()`（1つのテキストブロックの置き換えと回答の推定を検証）
     @Test func streamedTextIsReplacedByCompletedAssistant() throws {
         var turn = ClaudeCodeTurn()
 
@@ -22,6 +28,11 @@ struct ClaudeCodeReceivingTests {
         #expect(item.status == .completed && item.isAnswer)
     }
 
+    // #### CC-F-002：ツールの結果を対応する呼び出しに表示する
+    // - 前提：1つの応答で複数のツールが呼び出されている
+    // - 操作：各ツールの結果を、呼び出しと異なる順序で受信する
+    // - 期待結果：結果がそれぞれの呼び出しに表示され、エラーの結果は失敗として表示される
+    // - 対応テスト：`ClaudeCodeReceivingTests.toolResultCompletesMatchingToolUse()`
     @Test func toolResultCompletesMatchingToolUse() {
         var turn = ClaudeCodeTurn()
         _ = turn.complete(["id": "m1", "content": [

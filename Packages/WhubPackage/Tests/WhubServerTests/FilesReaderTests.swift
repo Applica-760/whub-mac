@@ -1,7 +1,3 @@
-// テスト一覧:
-// - readsImageWithinLimit(): バイト列とサイズ上限を確認
-// - rejectsUnsafeImageTargets(): パスとファイル種別の検証を確認
-
 import Foundation
 import Testing
 @testable import WhubServer
