@@ -283,7 +283,7 @@ struct ExplorerViewTests {
         #expect(!remote.items.contains { $0.title == "Show Preview" })
     }
 
-    @Test func explorerKeysMoveSelectionOpenAndLeaveTextEditingAlone() throws {
+    @Test func explorerKeysMoveSelectionOpenAndLeaveTextEditingAlone() {
         final class Rows: NSObject, NSTableViewDataSource {
             func numberOfRows(in tableView: NSTableView) -> Int { 4 }
         }
@@ -299,29 +299,32 @@ struct ExplorerViewTests {
         table.reloadData()
         #expect(window.makeFirstResponder(table))
         var opened = 0
-        func send(_ key: String, code: UInt16 = 0, modifiers: NSEvent.ModifierFlags = []) throws -> Bool {
-            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero,
+        func send(_ key: String, code: UInt16 = 0, modifiers: NSEvent.ModifierFlags = []) -> Bool {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero,
                 modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,
-                context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+                context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code) else {
+                Issue.record("Could not create a key-down event for \(key.debugDescription)")
+                return false
+            }
             return table.handleExplorerNavigation(event, canSelect: { $0 != 1 }, open: { opened += 1 })
         }
-        #expect(try send("j"))
+        #expect(send("j"))
         #expect(table.selectedRow == 0)
-        #expect(try send("j"))
+        #expect(send("j"))
         #expect(table.selectedRow == 2)
-        #expect(try send("k"))
+        #expect(send("k"))
         #expect(table.selectedRow == 0)
-        #expect(try send("k"))
+        #expect(send("k"))
         #expect(table.selectedRow == 0)
-        #expect(try send("\r", code: 36))
+        #expect(send("\r", code: 36))
         #expect(opened == 1)
         #expect(window.firstResponder === table)
-        #expect(try !send("j", modifiers: .command))
+        #expect(!send("j", modifiers: .command))
         let input = NSTextView(frame: .zero)
         window.contentView?.addSubview(input)
         #expect(window.makeFirstResponder(input))
-        #expect(try !send("j"))
-        #expect(try !send("\r", code: 36))
+        #expect(!send("j"))
+        #expect(!send("\r", code: 36))
         #expect(opened == 1)
     }
 

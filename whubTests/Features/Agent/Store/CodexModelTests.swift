@@ -13,7 +13,7 @@ struct CodexAgentModelTests {
                                        ["reasoningEffort": "high", "description": "More reasoning"]]]
     }
 
-    private func session(_ request: @escaping (String, [String: Any], String) async throws -> [String: Any]) async throws -> CodexAdapter {
+    private func session(_ request: @escaping @MainActor (String, [String: Any], String) async throws -> [String: Any]) async throws -> CodexAdapter {
         let session = CodexAdapter(request: request)
         try await session.connect(directory: FileManager.default.currentDirectoryPath)
         return session
