@@ -73,7 +73,8 @@ final class MarkdownScrollView: NSScrollView {
         if source != renderedSource || width != renderedWidth || colorScheme != renderedScheme {
             let selection = text.selectedRanges
             let origin = contentView.bounds.origin
-            let document = MarkdownBlockRenderer(document: MarkdownDocument(source: source), width: width, colorScheme: colorScheme)
+            let document = MarkdownBlockRenderer(document: MarkdownDocument(source: source), width: width,
+                                                 colorScheme: colorScheme, drawsQuoteBorder: false)
             let output = NSMutableAttributedString(attributedString: document.text)
             for code in document.codes {
                 if let attachment = output.attribute(.attachment, at: code.range.location, effectiveRange: nil) as? NSTextAttachment {

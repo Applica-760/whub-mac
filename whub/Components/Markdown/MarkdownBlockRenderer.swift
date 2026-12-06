@@ -17,15 +17,20 @@ struct MarkdownBlockRenderer {
         let start: Int
     }
 
-    init(document: MarkdownDocument, width: CGFloat, colorScheme: ColorScheme) {
+    init(document: MarkdownDocument, width: CGFloat, colorScheme: ColorScheme, drawsQuoteBorder: Bool = true) {
         let output = NSMutableAttributedString(string: "")
         var codes: [Code] = []
         var quotes: [Quote] = []
         var afterTable = false
         let renderer = MarkdownInlineRenderer(weight: .regular, colorScheme: colorScheme)
         var separator = NSColor.separatorColor
+        var quoteColor: NSColor?
         NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
             separator = NSColor.separatorColor.usingColorSpace(.deviceRGB) ?? .separatorColor
+            if drawsQuoteBorder {
+                let ruleColor = MarkdownQuoteView.ruleColor
+                quoteColor = ruleColor.usingColorSpace(.sRGB) ?? ruleColor
+            }
         }
 
         func paragraph(_ text: NSAttributedString, indent: CGFloat = 0,
@@ -66,6 +71,7 @@ struct MarkdownBlockRenderer {
                 quote.setContentWidth(100, type: .percentageValueType)
                 quote.setWidth(MarkdownQuoteView.ruleWidth, type: .absoluteValueType, for: .border, edge: .minX)
                 quote.setWidth(MarkdownQuoteView.textPadding, type: .absoluteValueType, for: .padding, edge: .minX)
+                quote.setBorderColor(quoteColor)
                 let start = output.length
                 for child in block.children { render(child, indent: indent, decorations: decorations + [quote]) }
                 if output.length > start { quotes.append(Quote(block: quote, start: start)) }
