@@ -4,10 +4,6 @@ import SwiftUI
 import Testing
 @testable import whub
 
-// MD-F-007：内容・表示幅・ライト／ダークが変わって再描画しても、選択範囲とスクロール位置を保つ
-// 未作成：要求の文言は未合意
-// MD-F-010：見出し・リスト・引用・区切り線を描画する
-// 未作成：要求の文言は未合意
 // MD-F-011：内容・表示幅・ライト／ダークが変わると、表示がそれに追従する
 // 未作成：要求の文言は未合意
 @Suite @MainActor
@@ -145,6 +141,113 @@ struct MarkdownViewTests {
         let lastRowBottom = try #require(rows.last?.map(\.maxY).max()) + text.textContainerOrigin.y
         // MD-F-002 基準：表の後に書いたコードブロックは表の下に表示される
         #expect(codeBounds.minY > lastRowBottom)
+        withExtendedLifetime(host) {}
+    }
+
+    // MD-F-007：内容や表示幅が変わって再描画しても、選択範囲とスクロール位置を保つ
+    @Test func redrawPreservesSelectionAndScrollPosition() async throws {
+        let source = (1...32).map { "Paragraph \($0)" }.joined(separator: "\n\n")
+        let host = NSHostingView(rootView: MarkdownView(source: source))
+        host.frame = NSRect(x: 0, y: 0, width: 600, height: 180)
+        try await waitForEditorTest {
+            host.layoutSubtreeIfNeeded()
+            return textView(in: host)?.string.contains("Paragraph 32") == true
+        }
+
+        let text = try #require(textView(in: host))
+        let scroll = try #require(text.enclosingScrollView)
+        let selection = (text.string as NSString).range(of: "Paragraph 20")
+        try #require(selection.location != NSNotFound)
+        text.setSelectedRange(selection)
+        text.scrollRangeToVisible(selection)
+        let visible = scroll.documentVisibleRect
+        try #require(visible.minY > 1)
+
+        let appended = String(repeating: "More text ", count: 40) + "in the final paragraph."
+        host.rootView = MarkdownView(source: source + "\n\n" + appended)
+        try await waitForEditorTest {
+            host.layoutSubtreeIfNeeded()
+            return textView(in: host)?.string.contains(appended) == true
+        }
+        let afterContent = try #require(textView(in: host))
+        let contentScroll = try #require(afterContent.enclosingScrollView)
+        // MD-F-007 基準：末尾に本文が追加されても、選択範囲と縦スクロール位置を保つ
+        #expect(afterContent.selectedRange() == selection)
+        #expect(abs(contentScroll.documentVisibleRect.minY - visible.minY) < 1)
+
+        let heightBeforeResize = afterContent.frame.height
+        host.frame.size.width = 420
+        try await waitForEditorTest {
+            host.layoutSubtreeIfNeeded()
+            guard let height = textView(in: host)?.frame.height else { return false }
+            return height > heightBeforeResize
+        }
+        let afterResize = try #require(textView(in: host))
+        let resizedScroll = try #require(afterResize.enclosingScrollView)
+        // MD-F-007 基準：表示幅を狭めても、選択範囲と縦スクロール位置を保つ
+        #expect(afterResize.selectedRange() == selection)
+        #expect(abs(resizedScroll.documentVisibleRect.minY - visible.minY) < 1)
+        withExtendedLifetime(host) {}
+    }
+
+    // MD-F-010：見出し・リスト・引用・区切り線を描画する
+    @Test(arguments: [ColorScheme.light, .dark])
+    func rendersHeadingsListsQuotesAndRules(colorScheme: ColorScheme) async throws {
+        let source = """
+        # Heading
+
+        Body text
+
+        - Bullet item
+
+        1. First step
+        2. Second step
+
+        > Quoted text
+
+        ---
+
+        After rule
+        """
+        let host = NSHostingView(rootView: MarkdownView(source: source).environment(\.colorScheme, colorScheme))
+        host.frame = NSRect(x: 0, y: 0, width: 600, height: 360)
+        try await waitForEditorTest {
+            host.layoutSubtreeIfNeeded()
+            return textView(in: host)?.string.contains("After rule") == true
+        }
+
+        let storage = try #require(textView(in: host)?.textStorage)
+        let rendered = storage.string as NSString
+        func location(of label: String) throws -> Int {
+            let index = rendered.range(of: label).location
+            try #require(index != NSNotFound, "Missing rendered text: \(label)")
+            return index
+        }
+
+        let heading = try location(of: "Heading")
+        let body = try location(of: "Body text")
+        let headingFont = try #require(storage.attribute(.font, at: heading, effectiveRange: nil) as? NSFont)
+        let bodyFont = try #require(storage.attribute(.font, at: body, effectiveRange: nil) as? NSFont)
+        // MD-F-010 基準：見出しは本文より大きい書体で描画される
+        #expect(headingFont.pointSize > bodyFont.pointSize)
+
+        let lines = storage.string.split(separator: "\n")
+        // MD-F-010 基準：箇条書きには印、番号付きリストには順番を示す番号が付く
+        #expect(lines.contains { $0.hasPrefix("•") && $0.hasSuffix("Bullet item") })
+        #expect(lines.contains { $0.hasPrefix("1.") && $0.hasSuffix("First step") })
+        #expect(lines.contains { $0.hasPrefix("2.") && $0.hasSuffix("Second step") })
+
+        let quote = try location(of: "Quoted text")
+        let quoteStyle = try #require(storage.attribute(.paragraphStyle, at: quote, effectiveRange: nil) as? NSParagraphStyle)
+        // MD-F-010 基準：引用の左側に線がある
+        #expect(quoteStyle.textBlocks.contains { $0.width(for: .border, rectEdge: .minXEdge) > 0 })
+
+        let afterRule = try location(of: "After rule")
+        let quoteEnd = NSMaxRange(rendered.paragraphRange(for: NSRange(location: quote, length: 0)))
+        try #require(afterRule > quoteEnd)
+        let ruleStyle = try #require(storage.attribute(.paragraphStyle, at: quoteEnd, effectiveRange: nil) as? NSParagraphStyle)
+        // MD-F-010 基準：引用と次の本文の間に横線がある
+        #expect(ruleStyle.textBlocks.contains { $0.width(for: .border, rectEdge: .maxYEdge) > 0 })
         withExtendedLifetime(host) {}
     }
 
