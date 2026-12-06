@@ -41,6 +41,23 @@
 		D9133CA43077887B0039C5F5 /* whubUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = whubUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		4FB25A6F94C54DE6BCBE41B1 /* Exceptions for "whubUITests" folder in "whub" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Components/Markdown/MarkdownUITestApp.swift,
+			);
+			target = C8244D843052F9300038A6AF /* whub */;
+		};
+		4FB25A6F94C54DE6BCBE41B2 /* Exceptions for "whubUITests" folder in "whubUITests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Components/Markdown/MarkdownUITestApp.swift,
+			);
+			target = D9133CA33077887B0039C5F5 /* whubUITests */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		C8244D873052F9300038A6AF /* whub */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
@@ -54,6 +71,10 @@
 		};
 		D9133CA53077887B0039C5F5 /* whubUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				4FB25A6F94C54DE6BCBE41B1 /* Exceptions for "whubUITests" folder in "whub" target */,
+				4FB25A6F94C54DE6BCBE41B2 /* Exceptions for "whubUITests" folder in "whubUITests" target */,
+			);
 			path = whubUITests;
 			sourceTree = "<group>";
 		};

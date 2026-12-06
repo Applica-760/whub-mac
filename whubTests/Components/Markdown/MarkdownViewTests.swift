@@ -6,16 +6,12 @@ import Testing
 
 // MD-F-007：内容・表示幅・ライト／ダークが変わって再描画しても、選択範囲とスクロール位置を保つ
 // 未作成：要求の文言は未合意
-// MD-F-008：本文を範囲選択してコピーすると、コードと数式は元のMarkdown記法でコピーされる
-// 未作成：要求の文言は未合意。利用側の AgentBookViewTests.copyingSelectionRestoresCodeAndFormulaSources() だけが確認している
-// MD-F-009：コードブロックの長い行は折り返さず、横スクロールで表示する
-// 未作成：要求の文言は未合意
 // MD-F-010：見出し・リスト・引用・区切り線を描画する
 // 未作成：要求の文言は未合意
 // MD-F-011：内容・表示幅・ライト／ダークが変わると、表示がそれに追従する
 // 未作成：要求の文言は未合意
 @Suite @MainActor
-struct MarkdownDocumentTests {
+struct MarkdownViewTests {
     // MD-F-003：インラインコードを、SF Monoのフォントファミリーと、secondaryLabelColorの不透明度16%の背景色で描画する
     // MD-F-004：インライン数式を本文と同じ行に描画する
     // 未検証：数式の画像の中身、数式の大きさと縦位置
@@ -154,10 +150,5 @@ struct MarkdownDocumentTests {
 
     private func textView(in view: NSView) -> NSTextView? {
         textViews(in: view).first
-    }
-
-    private func textViews(in view: NSView) -> [NSTextView] {
-        let current = (view as? NSTextView).map { [$0] } ?? []
-        return current + view.subviews.flatMap { textViews(in: $0) }
     }
 }
