@@ -4,8 +4,6 @@ import SwiftUI
 import Testing
 @testable import whub
 
-// MD-F-011：内容・表示幅・ライト／ダークが変わると、表示がそれに追従する
-// 未作成：要求の文言は未合意
 @Suite @MainActor
 struct MarkdownViewTests {
     // MD-F-003：インラインコードを、SF Monoのフォントファミリーと、secondaryLabelColorの不透明度16%の背景色で描画する
@@ -145,7 +143,8 @@ struct MarkdownViewTests {
     }
 
     // MD-F-007：内容や表示幅が変わって再描画しても、選択範囲とスクロール位置を保つ
-    @Test func redrawPreservesSelectionAndScrollPosition() async throws {
+    // MD-F-011：内容と表示幅の変更を表示に反映する
+    @Test func contentAndWidthUpdatesPreserveSelectionAndScrollPosition() async throws {
         let source = (1...32).map { "Paragraph \($0)" }.joined(separator: "\n\n")
         let host = NSHostingView(rootView: MarkdownView(source: source))
         host.frame = NSRect(x: 0, y: 0, width: 600, height: 180)
@@ -163,30 +162,88 @@ struct MarkdownViewTests {
         let visible = scroll.documentVisibleRect
         try #require(visible.minY > 1)
 
+        let originalText = text.string
         let appended = String(repeating: "More text ", count: 40) + "in the final paragraph."
+        func appendedLineCount(in text: NSTextView) throws -> Int {
+            let range = (text.string as NSString).range(of: appended)
+            try #require(range.location != NSNotFound)
+            let manager = try #require(text.layoutManager)
+            let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            var count = 0
+            manager.enumerateLineFragments(forGlyphRange: glyphs) { _, _, _, _, _ in count += 1 }
+            try #require(count > 0)
+            return count
+        }
+
         host.rootView = MarkdownView(source: source + "\n\n" + appended)
         try await waitForEditorTest {
             host.layoutSubtreeIfNeeded()
-            return textView(in: host)?.string.contains(appended) == true
+            guard let currentText = textView(in: host)?.string else { return false }
+            return !currentText.isEmpty && currentText != originalText
         }
         let afterContent = try #require(textView(in: host))
         let contentScroll = try #require(afterContent.enclosingScrollView)
+        // MD-F-011 基準：追記した段落が本文末尾に表示される
+        #expect(afterContent.string.trimmingCharacters(in: .newlines).hasSuffix(appended))
         // MD-F-007 基準：末尾に本文が追加されても、選択範囲と縦スクロール位置を保つ
         #expect(afterContent.selectedRange() == selection)
         #expect(abs(contentScroll.documentVisibleRect.minY - visible.minY) < 1)
 
-        let heightBeforeResize = afterContent.frame.height
+        let initialLineCount = try appendedLineCount(in: afterContent)
         host.frame.size.width = 420
         try await waitForEditorTest {
             host.layoutSubtreeIfNeeded()
-            guard let height = textView(in: host)?.frame.height else { return false }
-            return height > heightBeforeResize
+            guard let width = textView(in: host)?.enclosingScrollView?.documentVisibleRect.width else { return false }
+            return width < visible.width
         }
         let afterResize = try #require(textView(in: host))
         let resizedScroll = try #require(afterResize.enclosingScrollView)
+        let resizedLineCount = try appendedLineCount(in: afterResize)
+        // MD-F-011 基準：幅を狭めると、長い段落がより多くの行に折り返される
+        #expect(resizedLineCount > initialLineCount)
         // MD-F-007 基準：表示幅を狭めても、選択範囲と縦スクロール位置を保つ
         #expect(afterResize.selectedRange() == selection)
         #expect(abs(resizedScroll.documentVisibleRect.minY - visible.minY) < 1)
+        withExtendedLifetime(host) {}
+    }
+
+    // MD-F-011：ライト／ダークの切り替えを引用線の色に反映する
+    @Test func appearanceChangeUpdatesQuoteRuleColor() async throws {
+        let source = "> Quoted text"
+        let host = NSHostingView(rootView: MarkdownView(source: source).environment(\.colorScheme, .light))
+        host.frame = NSRect(x: 0, y: 0, width: 360, height: 160)
+
+        func renderedQuoteColors() -> (rule: NSColor, background: NSColor)? {
+            guard let text = textView(in: host), let scroll = text.enclosingScrollView,
+                  let rule = text.subviews.first(where: { $0 is MarkdownQuoteView }) else { return nil }
+            scroll.drawsBackground = true
+            scroll.backgroundColor = .gray
+            let bounds = rule.convert(rule.bounds, to: scroll)
+            let sample = NSRect(x: bounds.minX, y: floor(bounds.midY), width: bounds.width + 5, height: 2)
+            guard let bitmap = scroll.bitmapImageRepForCachingDisplay(in: sample) else { return nil }
+            scroll.cacheDisplay(in: sample, to: bitmap)
+            guard let ruleColor = bitmap.colorAt(x: 1, y: 1),
+                  let background = bitmap.colorAt(x: bitmap.pixelsWide - 1, y: 1) else { return nil }
+            return (ruleColor, background)
+        }
+
+        try await waitForEditorTest {
+            host.layoutSubtreeIfNeeded()
+            return textView(in: host)?.string.contains("Quoted text") == true
+        }
+        let light = try #require(renderedQuoteColors())
+
+        host.rootView = MarkdownView(source: source).environment(\.colorScheme, .dark)
+        try await waitForEditorTest {
+            host.layoutSubtreeIfNeeded()
+            guard let current = renderedQuoteColors() else { return false }
+            return current.rule != light.rule
+        }
+        let dark = try #require(renderedQuoteColors())
+        // MD-F-011 基準：背景色を固定しても、外観の切り替え後に引用線の描画色が変わる
+        #expect(light.background == dark.background)
+        #expect(light.rule != dark.rule)
+        #expect(light.rule != light.background && dark.rule != dark.background)
         withExtendedLifetime(host) {}
     }
 
