@@ -6,6 +6,32 @@ import Testing
 
 @Suite @MainActor
 struct MarkdownViewTests {
+    // MD-F-016：Markdownリンクをラベルとリンク先を保って表示する
+    @Test func rendersLinkLabelAndDestination() async throws {
+        let label = "Guide"
+        let destination = try #require(URL(string: "https://example.com/guide"))
+        let source = "See [\(label)](\(destination.absoluteString)) for details."
+        let host = NSHostingView(rootView: MarkdownView(source: source))
+        host.frame = NSRect(x: 0, y: 0, width: 360, height: 160)
+
+        try await waitForEditorTest {
+            host.layoutSubtreeIfNeeded()
+            return textView(in: host)?.string.isEmpty == false
+        }
+
+        let storage = try #require(textView(in: host)?.textStorage)
+        // MD-F-016 基準：前後の本文とリンクのラベルが一続きで表示される
+        #expect(storage.string == "See Guide for details.\n")
+        let labelRange = (storage.string as NSString).range(of: label)
+        try #require(labelRange.location != NSNotFound)
+        var linkedRange = NSRange()
+        let link = storage.attribute(.link, at: labelRange.location, effectiveRange: &linkedRange) as? URL
+        // MD-F-016 基準：ラベルの範囲だけに元のURLが付く
+        #expect(link == destination)
+        #expect(linkedRange == labelRange)
+        withExtendedLifetime(host) {}
+    }
+
     // MD-F-003：インラインコードを、SF Monoのフォントファミリーと、secondaryLabelColorの不透明度16%の背景色で描画する
     // MD-F-004：インライン数式を本文と同じ行に描画する
     // 未検証：数式の画像の中身、数式の大きさと縦位置
@@ -248,6 +274,7 @@ struct MarkdownViewTests {
     }
 
     // MD-F-010：見出し・リスト・引用・区切り線を描画する
+    // MD-F-017：入れ子リストでも親項目の番号・順序と子項目の字下げを保つ
     @Test(arguments: [ColorScheme.light, .dark])
     func rendersHeadingsListsQuotesAndRules(colorScheme: ColorScheme) async throws {
         let source = """
@@ -257,8 +284,9 @@ struct MarkdownViewTests {
 
         - Bullet item
 
-        1. First step
-        2. Second step
+        3. First step
+           - Nested item
+        4. Second step
 
         > Quoted text
 
@@ -289,10 +317,27 @@ struct MarkdownViewTests {
         #expect(headingFont.pointSize > bodyFont.pointSize)
 
         let lines = storage.string.split(separator: "\n")
-        // MD-F-010 基準：箇条書きには印、番号付きリストには順番を示す番号が付く
+        // MD-F-010 基準：箇条書きには印が付く
         #expect(lines.contains { $0.hasPrefix("•") && $0.hasSuffix("Bullet item") })
-        #expect(lines.contains { $0.hasPrefix("1.") && $0.hasSuffix("First step") })
-        #expect(lines.contains { $0.hasPrefix("2.") && $0.hasSuffix("Second step") })
+        // MD-F-017 基準：親の番号は3から始まり、子項目を挟んで4に続く
+        #expect(lines.contains { $0.hasPrefix("3.") && $0.hasSuffix("First step") })
+        #expect(lines.contains { $0.hasPrefix("•") && $0.hasSuffix("Nested item") })
+        #expect(lines.contains { $0.hasPrefix("4.") && $0.hasSuffix("Second step") })
+        let firstStep = try location(of: "First step")
+        let nestedItem = try location(of: "Nested item")
+        let secondStep = try location(of: "Second step")
+        #expect(firstStep < nestedItem && nestedItem < secondStep)
+
+        func indent(at index: Int) throws -> CGFloat {
+            let style = try #require(storage.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle)
+            return style.firstLineHeadIndent
+        }
+        let parentIndent = try indent(at: firstStep)
+        // MD-F-017 基準：子項目だけが親より深く字下げされる
+        let childIndent = try indent(at: nestedItem)
+        let nextParentIndent = try indent(at: secondStep)
+        #expect(childIndent > parentIndent)
+        #expect(nextParentIndent == parentIndent)
 
         let quote = try location(of: "Quoted text")
         let quoteStyle = try #require(storage.attribute(.paragraphStyle, at: quote, effectiveRange: nil) as? NSParagraphStyle)
