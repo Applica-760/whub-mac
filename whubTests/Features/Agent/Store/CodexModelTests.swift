@@ -177,8 +177,8 @@ struct CodexAgentModelTests {
         await store.connect(directory: "/project")
         let option = AgentModelOption(id: "new", modelID: "new", displayName: "New", description: "", effort: "high", isDefaultEffort: true)
         let changing = Task { await store.changeModel(option) }
-        #expect(await testEventually { reply != nil })
-        #expect(store.isChangingModel && !store.canSend)
+        while reply == nil || !store.isChangingModel { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(!store.canSend)
         await store.changeModel(option)
         #expect(backend.changedOptions.count == 1)
         store.disconnect()
