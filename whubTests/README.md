@@ -39,7 +39,8 @@ xcodebuild test \
   -skipPackageUpdates \
   -test-timeouts-enabled YES \
   -maximum-test-execution-time-allowance 120 \
-  -only-testing:whubTests/MarkdownDocumentTests
+  -only-testing:whubTests/MarkdownViewTests \
+  -only-testing:whubTests/MarkdownCodeBlockTests
 ```
 
 ## 検証と記録

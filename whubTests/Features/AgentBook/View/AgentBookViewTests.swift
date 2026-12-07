@@ -345,6 +345,27 @@ struct AgentBookViewTests {
         #expect(window.firstResponder === input)
     }
 
+    @Test(arguments: [ColorScheme.light, .dark])
+    func renderedAnswerShowsQuoteRuleAgainstBackground(colorScheme: ColorScheme) throws {
+        let book = AgentBookPageLayout()
+        book.update([testExchange(answer: "Before quote\n\n> Quoted answer\n\nAfter quote")], agentName: "Codex")
+        book.prepare(viewport: CGSize(width: 800, height: 450), colorScheme: colorScheme)
+        let storage = try #require(book.pages.first?.storage)
+        let quote = (storage.string as NSString).range(of: "Quoted answer")
+        try #require(quote.location != NSNotFound)
+        let style = try #require(storage.attribute(.paragraphStyle, at: quote.location, effectiveRange: nil) as? NSParagraphStyle)
+        let rule = try #require(style.textBlocks.first { $0.width(for: .border, rectEdge: .minXEdge) > 0 })
+        let borderColor = try #require(rule.borderColor(for: CGRectEdge.minXEdge))
+
+        let appearance = try #require(NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua))
+        appearance.performAsCurrentDrawingAppearance {
+            let background = NSColor.windowBackgroundColor.usingColorSpace(.sRGB)
+            let stroke = borderColor.usingColorSpace(.sRGB)
+            #expect((stroke?.alphaComponent ?? 0) > 0)
+            #expect(stroke?.withAlphaComponent(1) != background)
+        }
+    }
+
     @Test func copyingSelectionRestoresCodeAndFormulaSources() throws {
         let book = AgentBookPageLayout()
         let source = "Inline $x^2$\n\n```swift\nlet x = 1\n```"

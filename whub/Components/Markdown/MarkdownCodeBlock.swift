@@ -10,19 +10,40 @@ enum MarkdownCodeStyle {
 // Keep the existing code-block chrome; AppKit owns text selection and horizontal scrolling.
 struct MarkdownCodeBlock: View {
     let code: String
+    @State private var isCopyButtonHovered = false
+    @State private var copiedAt: ContinuousClock.Instant?
 
     var body: some View {
         MarkdownCodeScroll(code: code)
             .padding(.trailing, 36)
             .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
             .overlay(alignment: .topTrailing) {
-                Button("コードをコピー", systemImage: "doc.on.doc") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(code, forType: .string)
+                Button {
+                    let pasteboard = NSPasteboard.general
+                    pasteboard.clearContents()
+                    if pasteboard.setString(code, forType: .string) {
+                        copiedAt = .now
+                    }
+                } label: {
+                    let isCopied = copiedAt != nil
+                    Label(isCopied ? "コピー済み" : "コードをコピー",
+                          systemImage: isCopied ? "checkmark" : "doc.on.doc")
+                        .labelStyle(.iconOnly)
+                        .frame(width: 24, height: 24)
+                        .background(isCopyButtonHovered ? Color.secondary.opacity(0.16) : .clear,
+                                    in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("markdown.code.copy")
-                .labelStyle(.iconOnly).buttonStyle(.plain)
+                .buttonStyle(.plain)
                 .help("コードをコピー")
+                .onHover { isCopyButtonHovered = $0 }
+                .task(id: copiedAt) {
+                    guard let copiedAt else { return }
+                    do { try await Task.sleep(until: copiedAt.advanced(by: .seconds(3)), clock: .continuous) }
+                    catch { return }
+                    if self.copiedAt == copiedAt { self.copiedAt = nil }
+                }
                 .padding(MarkdownCodeStyle.codeInset)
             }
     }

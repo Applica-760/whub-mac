@@ -4,6 +4,7 @@ import SwiftUI
 struct MarkdownBlockRenderer {
     let text: NSAttributedString
     let codes: [Code]
+    let quotes: [Quote]
 
     struct Code {
         let range: NSRange
@@ -11,14 +12,25 @@ struct MarkdownBlockRenderer {
         let size: CGSize
     }
 
-    init(document: MarkdownDocument, width: CGFloat, colorScheme: ColorScheme) {
+    struct Quote {
+        let block: NSTextBlock
+        let start: Int
+    }
+
+    init(document: MarkdownDocument, width: CGFloat, colorScheme: ColorScheme, drawsQuoteBorder: Bool = true) {
         let output = NSMutableAttributedString(string: "")
         var codes: [Code] = []
+        var quotes: [Quote] = []
         var afterTable = false
         let renderer = MarkdownInlineRenderer(weight: .regular, colorScheme: colorScheme)
         var separator = NSColor.separatorColor
+        var quoteColor: NSColor?
         NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
             separator = NSColor.separatorColor.usingColorSpace(.deviceRGB) ?? .separatorColor
+            if drawsQuoteBorder {
+                let ruleColor = MarkdownQuoteView.ruleColor
+                quoteColor = ruleColor.usingColorSpace(.sRGB) ?? ruleColor
+            }
         }
 
         func paragraph(_ text: NSAttributedString, indent: CGFloat = 0,
@@ -39,6 +51,8 @@ struct MarkdownBlockRenderer {
 
         func render(_ block: MarkdownDocument.Block, indent: CGFloat = 0,
                     ordered: Bool = false, decorations: [NSTextBlock] = []) {
+            let quoteInset = CGFloat(decorations.count) * (MarkdownQuoteView.ruleWidth + MarkdownQuoteView.textPadding)
+            let contentWidth = max(1, width - indent - quoteInset)
             switch block.kind {
             case .orderedList, .unorderedList:
                 for child in block.children {
@@ -54,10 +68,13 @@ struct MarkdownBlockRenderer {
                 }
             case .blockQuote:
                 let quote = NSTextBlock()
-                quote.setWidth(3, type: .absoluteValueType, for: .border, edge: .minX)
-                quote.setBorderColor(NSColor.secondaryLabelColor.withAlphaComponent(0.5))
-                quote.setWidth(14, type: .absoluteValueType, for: .padding, edge: .minX)
+                quote.setContentWidth(100, type: .percentageValueType)
+                quote.setWidth(MarkdownQuoteView.ruleWidth, type: .absoluteValueType, for: .border, edge: .minX)
+                quote.setWidth(MarkdownQuoteView.textPadding, type: .absoluteValueType, for: .padding, edge: .minX)
+                quote.setBorderColor(quoteColor)
+                let start = output.length
                 for child in block.children { render(child, indent: indent, decorations: decorations + [quote]) }
+                if output.length > start { quotes.append(Quote(block: quote, start: start)) }
             case .header(let level):
                 let size = [25.0, 22, 20, 18, 16, 15][min(max(level, 1), 6) - 1]
                 paragraph(MarkdownInlineRenderer(fontSize: size, weight: .regular, colorScheme: colorScheme).attributed(block.text),
@@ -66,7 +83,7 @@ struct MarkdownBlockRenderer {
                 let code = String(block.text.characters)
                 let lines = code.components(separatedBy: "\n")
                 let lineHeight = MarkdownCodeStyle.codeLineHeight
-                let size = CGSize(width: max(1, width - indent), height: CGFloat(max(1, lines.count)) * lineHeight + 2 * MarkdownCodeStyle.codeInset)
+                let size = CGSize(width: contentWidth, height: CGFloat(max(1, lines.count)) * lineHeight + 2 * MarkdownCodeStyle.codeInset)
                 let attachment = NSTextAttachment()
                 attachment.bounds = CGRect(origin: .zero, size: size)
                 let part = NSMutableAttributedString(attachment: attachment)
@@ -90,7 +107,7 @@ struct MarkdownBlockRenderer {
                 }
                 let padding = CGFloat(columns.count) * 24
                 let natural = preferred.reduce(0, +)
-                let tableWidth = min(natural + padding, max(1, width - indent))
+                let tableWidth = min(natural + padding, contentWidth)
                 table.setContentWidth(tableWidth, type: .absoluteValueType)
                 for (rowIndex, row) in rows.enumerated() {
                     for column in columns.indices {
@@ -134,6 +151,7 @@ struct MarkdownBlockRenderer {
         }, "Code attachments must retain their complete, unwrapped source for copying")
         text = output
         self.codes = codes
+        self.quotes = quotes
     }
 }
 

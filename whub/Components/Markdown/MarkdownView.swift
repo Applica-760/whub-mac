@@ -73,7 +73,8 @@ final class MarkdownScrollView: NSScrollView {
         if source != renderedSource || width != renderedWidth || colorScheme != renderedScheme {
             let selection = text.selectedRanges
             let origin = contentView.bounds.origin
-            let document = MarkdownBlockRenderer(document: MarkdownDocument(source: source), width: width, colorScheme: colorScheme)
+            let document = MarkdownBlockRenderer(document: MarkdownDocument(source: source), width: width,
+                                                 colorScheme: colorScheme, drawsQuoteBorder: false)
             let output = NSMutableAttributedString(attributedString: document.text)
             for code in document.codes {
                 if let attachment = output.attribute(.attachment, at: code.range.location, effectiveRange: nil) as? NSTextAttachment {
@@ -84,6 +85,18 @@ final class MarkdownScrollView: NSScrollView {
             container.containerSize = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
             manager.ensureLayout(for: container)
             resizeText()
+            for case let quoteView as MarkdownQuoteView in text.subviews {
+                quoteView.removeFromSuperview()
+            }
+            for quote in document.quotes {
+                let glyph = manager.glyphIndexForCharacter(at: quote.start)
+                let bounds = manager.boundsRect(for: quote.block, at: glyph, effectiveRange: nil)
+                guard !bounds.isEmpty else { continue }
+                let frame = NSRect(x: bounds.minX + text.textContainerOrigin.x,
+                                   y: bounds.minY + text.textContainerOrigin.y,
+                                   width: MarkdownQuoteView.ruleWidth, height: bounds.height)
+                text.addSubview(MarkdownQuoteView(frame: frame, colorScheme: colorScheme))
+            }
             for index in codeViews.keys.filter({ $0 >= document.codes.count }) {
                 codeViews.removeValue(forKey: index)?.removeFromSuperview()
             }
