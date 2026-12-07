@@ -207,7 +207,7 @@ struct MarkdownViewTests {
         withExtendedLifetime(host) {}
     }
 
-    // MD-F-011：ライト／ダークの切り替えを引用線の色に反映する
+    // MD-F-015：ライト／ダークの切り替えを引用線の色に反映する
     @Test func appearanceChangeUpdatesQuoteRuleColor() async throws {
         let source = "> Quoted text"
         let host = NSHostingView(rootView: MarkdownView(source: source).environment(\.colorScheme, .light))
@@ -240,7 +240,7 @@ struct MarkdownViewTests {
             return current.rule != light.rule
         }
         let dark = try #require(renderedQuoteColors())
-        // MD-F-011 基準：背景色を固定しても、外観の切り替え後に引用線の描画色が変わる
+        // MD-F-015 基準：背景色を固定しても、外観の切り替え後に引用線の描画色が変わる
         #expect(light.background == dark.background)
         #expect(light.rule != dark.rule)
         #expect(light.rule != light.background && dark.rule != dark.background)
