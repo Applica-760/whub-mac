@@ -260,27 +260,28 @@ struct ExplorerViewTests {
         #expect(table.frame.width >= scroll.contentSize.width)
     }
 
-    @Test func markdownPreviewMenuTargetsOnlyAvailableLocalMarkdownFiles() throws {
+    @Test func markdownPreviewMenuTargetsAvailableMarkdownFiles() throws {
         let url = URL(fileURLWithPath: "/repo/notes.MD")
-        var received: (ExplorerContextMenu.Action, FileLocation)?
-        let menu = ExplorerContextMenu(location: .local(url), isDirectory: false, basePath: "/repo",
-            onAction: { received = ($0, $1) }, onShowDiff: { _ in })
-        let index = try #require(menu.items.firstIndex { $0.title == "Show Preview" })
-        #expect(index == menu.items.count - 1)
-        menu.performActionForItem(at: index)
-        #expect(received?.0 == .showPreview && received?.1 == .local(url))
+        let container = try explorerTestModelContainer()
+        let host = try HostStore(context: container.mainContext).addRemote(
+            name: "server", basePath: "/repo", hostname: "unused", user: "test", identityFile: "")
+        let remote = FileLocation.remote(hostID: host.persistentModelID, path: url.path)
+        for location in [FileLocation.local(url), remote] {
+            var received: (ExplorerContextMenu.Action, FileLocation)?
+            let menu = ExplorerContextMenu(location: location, isDirectory: false, basePath: "/repo",
+                onAction: { received = ($0, $1) }, onShowDiff: { _ in })
+            let index = try #require(menu.items.firstIndex { $0.title == "Show Preview" })
+            #expect(index == menu.items.count - 1)
+            #expect(menu.items[index].isEnabled)
+            menu.performActionForItem(at: index)
+            #expect(received?.0 == .showPreview && received?.1 == location)
+        }
         for (path, directory, allowed) in [("/repo/page.html", false, true), ("/repo/notes.md", true, true),
                                             ("/repo/notes.md", false, false)] {
             let other = ExplorerContextMenu(location: .local(URL(fileURLWithPath: path)), isDirectory: directory,
                                             basePath: "/repo", allowsActions: allowed, onShowDiff: { _ in })
             #expect(!other.items.contains { $0.title == "Show Preview" })
         }
-        let container = try explorerTestModelContainer()
-        let host = try HostStore(context: container.mainContext).addRemote(
-            name: "server", basePath: "/repo", hostname: "unused", user: "test", identityFile: "")
-        let remote = ExplorerContextMenu(location: .remote(hostID: host.persistentModelID, path: url.path),
-                                         isDirectory: false, basePath: "/repo", onShowDiff: { _ in })
-        #expect(!remote.items.contains { $0.title == "Show Preview" })
     }
 
     @Test func explorerKeysMoveSelectionOpenAndLeaveTextEditingAlone() {
@@ -361,27 +362,32 @@ struct ExplorerViewTests {
         #expect(editor.selectedRange() == NSRange(location: 4, length: 0))
     }
 
-    @Test func contextMenuTargetsClickedFileAndRestrictsDiffToLocalFiles() throws {
+    @Test func contextMenuCopiesPathsAndOpensDiffsForClickedFiles() throws {
         let url = URL(fileURLWithPath: "/repo/src/file.swift")
-        var opened: FileLocation?
-        let menu = ExplorerContextMenu(location: .local(url), isDirectory: false, basePath: "/repo") { opened = $0 }
-        #expect(menu.items.map { $0.isSeparatorItem ? "---" : $0.title } == ["New File", "New Folder", "---", "Copy path", "Copy relative path", "---", "View Diffs", "Rename", "Move to Trash"])
-        #expect(menu.items[6].isEnabled)
-        menu.performActionForItem(at: 3)
-        #expect(NSPasteboard.general.string(forType: .string) == url.path)
-        menu.performActionForItem(at: 4)
-        #expect(NSPasteboard.general.string(forType: .string) == "src/file.swift")
-        menu.performActionForItem(at: 6)
-        #expect(opened == .local(url))
-        let directory = ExplorerContextMenu(location: .local(url), isDirectory: true, basePath: nil) { _ in }
-        #expect(!directory.items[6].isEnabled)
-        #expect(!directory.items[4].isEnabled)
         let container = try explorerTestModelContainer()
         let host = try HostStore(context: container.mainContext).addRemote(
             name: "server", basePath: "/repo", hostname: "unused", user: "test", identityFile: "")
         let remote = FileLocation.remote(hostID: host.persistentModelID, path: url.path)
-        let remoteMenu = ExplorerContextMenu(location: remote, isDirectory: false, basePath: "/repo") { _ in }
-        #expect(!remoteMenu.items[3].isEnabled)
+        for location in [FileLocation.local(url), remote] {
+            var opened: FileLocation?
+            let menu = ExplorerContextMenu(location: location, isDirectory: false, basePath: "/repo") { opened = $0 }
+            let copyPath = try #require(menu.items.firstIndex { $0.title == "Copy path" })
+            menu.performActionForItem(at: copyPath)
+            #expect(NSPasteboard.general.string(forType: .string) == url.path)
+            let copyRelativePath = try #require(menu.items.firstIndex { $0.title == "Copy relative path" })
+            menu.performActionForItem(at: copyRelativePath)
+            #expect(NSPasteboard.general.string(forType: .string) == "src/file.swift")
+            let viewDiffs = try #require(menu.items.firstIndex { $0.title == "View Diffs" })
+            #expect(menu.items[viewDiffs].isEnabled)
+            menu.performActionForItem(at: viewDiffs)
+            #expect(opened == location)
+
+            let directory = ExplorerContextMenu(location: location.parent, isDirectory: true, basePath: nil) { _ in }
+            let directoryDiffs = try #require(directory.item(withTitle: "View Diffs"))
+            #expect(!directoryDiffs.isEnabled)
+            let directoryRelativePath = try #require(directory.item(withTitle: "Copy relative path"))
+            #expect(!directoryRelativePath.isEnabled)
+        }
         let explorer = ExplorerStore()
         explorer.selectedLocation = .local(url.deletingLastPathComponent())
         explorer.showsDiff = true
@@ -425,31 +431,38 @@ struct ExplorerViewTests {
         #expect(outline.numberOfRows == 2)
     }
 
-    @Test func localActionsTargetClickedItemAndExcludeRemote() throws {
+    @Test func fileOperationsTargetClickedItemWhenAllowed() throws {
         let url = URL(fileURLWithPath: "/repo/page.HTML")
-        var received: (ExplorerContextMenu.Action, FileLocation)?
-        var edited: ExplorerStore.NameEdit.Operation?
-        let menu = ExplorerContextMenu(location: .local(url), isDirectory: false, basePath: "/repo",
-            onEdit: { edited = $0 }, onAction: { received = ($0, $1) }, onShowDiff: { _ in })
-        #expect(menu.items.map { $0.isSeparatorItem ? "---" : $0.title } == ["New File", "New Folder", "---", "Copy path", "Copy relative path", "---", "View Diffs", "Rename", "Move to Trash"])
-        let trashIndex = try #require(menu.items.firstIndex { $0.title == "Move to Trash" })
-        menu.performActionForItem(at: trashIndex)
-        #expect(received?.0 == .trash)
-        #expect(received?.1 == .local(url))
-        for (operation, title) in [(ExplorerStore.NameEdit.Operation.newFile, "New File"), (.newFolder, "New Folder"), (.rename, "Rename")] {
-            let index = try #require(menu.items.firstIndex { $0.title == title })
-            menu.performActionForItem(at: index)
-            #expect(edited == operation)
-        }
-        let blocked = ExplorerContextMenu(location: .local(url), isDirectory: true, basePath: nil,
-                                          allowsActions: false, onShowDiff: { _ in })
-        #expect(blocked.items.count == 4)
         let container = try explorerTestModelContainer()
         let host = try HostStore(context: container.mainContext).addRemote(
             name: "server", basePath: "/repo", hostname: "unused", user: "test", identityFile: "")
-        let remote = ExplorerContextMenu(location: .remote(hostID: host.persistentModelID, path: url.path),
-                                         isDirectory: false, basePath: nil, onShowDiff: { _ in })
-        #expect(remote.items.count == 4)
+        let remote = FileLocation.remote(hostID: host.persistentModelID, path: url.path)
+        let locations: [(FileLocation, String?)] = [(.local(url), "/repo"), (remote, nil)]
+        for (location, basePath) in locations {
+            var received: (ExplorerContextMenu.Action, FileLocation)?
+            var edited: ExplorerStore.NameEdit.Operation?
+            let menu = ExplorerContextMenu(location: location, isDirectory: false, basePath: basePath,
+                onEdit: { edited = $0 }, onAction: { received = ($0, $1) }, onShowDiff: { _ in })
+            #expect(menu.items.map { $0.isSeparatorItem ? "---" : $0.title } == [
+                "New File", "New Folder", "---", "Copy path", "Copy relative path", "---",
+                "View Diffs", "Rename", "Move to Trash"
+            ])
+            let trashIndex = try #require(menu.items.firstIndex { $0.title == "Move to Trash" })
+            #expect(menu.items[trashIndex].isEnabled)
+            menu.performActionForItem(at: trashIndex)
+            #expect(received?.0 == .trash && received?.1 == location)
+            for (operation, title) in [(ExplorerStore.NameEdit.Operation.newFile, "New File"), (.newFolder, "New Folder"), (.rename, "Rename")] {
+                let index = try #require(menu.items.firstIndex { $0.title == title })
+                #expect(menu.items[index].isEnabled)
+                menu.performActionForItem(at: index)
+                #expect(edited == operation)
+            }
+            let blocked = ExplorerContextMenu(location: location.parent, isDirectory: true, basePath: nil,
+                                              allowsActions: false, onShowDiff: { _ in })
+            #expect(blocked.items.map { $0.isSeparatorItem ? "---" : $0.title } == [
+                "Copy path", "Copy relative path", "---", "View Diffs"
+            ])
+        }
     }
 
     @Test func inlineNamesUseChildRowsAndPreserveFailedInput() throws {
