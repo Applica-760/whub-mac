@@ -272,11 +272,11 @@ final class AgentStore: ObservableObject, Identifiable {
     private func perform(_ command: AgentCommand) async throws {
         let id = try sessionID()
         _ = try await target.execute(sessionID: id, command: command)
-        for await (latest, disconnected, transportDisconnected) in $state.combineLatest($isDisconnected, $isTransportDisconnected).values {
-            guard !disconnected, !transportDisconnected, latest?.isClosed != true else {
+        for await _ in $state.combineLatest($isDisconnected, $isTransportDisconnected).values {
+            guard !isDisconnected, !isTransportDisconnected, state?.isClosed != true else {
                 throw AgentError(.closed, operationError ?? "接続を終了しました。")
             }
-            guard let receipt = latest?.commands.first(where: { $0.id == command.id }) else { continue }
+            guard let receipt = state?.commands.first(where: { $0.id == command.id }) else { continue }
             switch receipt.status {
             case .completed: return
             case .failed: throw receipt.error ?? AgentError(.adapterFailed, "操作を完了できませんでした。")
