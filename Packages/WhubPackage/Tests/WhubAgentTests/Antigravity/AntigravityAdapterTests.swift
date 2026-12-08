@@ -2,7 +2,6 @@ import Foundation
 import Testing
 @testable import WhubAgent
 
-// 未作成：AG-F-002：ツール呼び出しが出力に現れ、実行が終わると同じ呼び出しが完了状態になる。
 // 未作成：AG-F-003：実行中のターンを中断すると、ターンが中断状態で終わる。
 // - 前提：送信操作はターンが終わる前に戻り、実行中に中断を指示できる。
 // 未作成：AG-F-004：添付画像を送信し、本文に書いていない画像内の文字を回答から確認できる。
@@ -13,6 +12,55 @@ struct AntigravityAdapterTests {
     // AG-F-001：送信した回答の本文がターン完了前から届き、完了時に1件のMarkdown回答にまとまる。
     @Test(.timeLimit(.minutes(1)))
     func convertsACPChunksIntoOneCompletedMarkdownAnswer() async throws {
+        let updates: [[String: Any]] = ["# 見出し\n", "本文"].map { text in
+            ["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": text]]
+        }
+        let outputs = try await replay(updates)
+        let answerUpdates = outputs.compactMap { output -> AgentMessage? in
+            guard case .message(let message) = output, message.role == .answer else { return nil }
+            return message
+        }
+
+        // AG-F-001 基準：最初の本文チャンクが、実行中のMarkdown回答として届く。
+        let first = try #require(answerUpdates.first)
+        #expect(first.status == .running)
+        #expect(first.content == .markdown("# 見出し\n"))
+        // AG-F-001 基準：2つ目のチャンクが、ターン完了前に先の本文へ追記される。
+        #expect(answerUpdates.contains { $0.status == .running && $0.content == .markdown("# 見出し\n本文") })
+
+        // AG-F-001 基準：正常終了時に、同じ回答IDで全文と完了状態が届く。
+        let last = try #require(answerUpdates.last)
+        #expect(Set(answerUpdates.map(\.id)) == [first.id])
+        #expect(last.status == .completed)
+        #expect(last.content == .markdown("# 見出し\n本文"))
+    }
+
+    // AG-F-002：ツール呼び出しが出力に現れ、実行が終わると同じ呼び出しが完了状態になる。
+    @Test(.timeLimit(.minutes(1)))
+    func convertsACPToolCallIntoOneCompletedToolUse() async throws {
+        let outputs = try await replay([
+            ["sessionUpdate": "tool_call", "toolCallId": "read-config",
+             "title": "設定ファイルを読む", "kind": "read", "status": "in_progress"],
+            ["sessionUpdate": "tool_call_update", "toolCallId": "read-config", "status": "completed"],
+        ])
+        let toolUpdates = outputs.compactMap { output -> AgentToolUse? in
+            guard case .toolUse(let toolUse) = output else { return nil }
+            return toolUse
+        }
+
+        // AG-F-002 基準：ツールの表示名と実行中の状態が出力に現れる。
+        let started = try #require(toolUpdates.first)
+        #expect(started.tool.name == "設定ファイルを読む")
+        #expect(started.status == .running)
+
+        // AG-F-002 基準：完了通知で、同じ呼び出しが表示名を保って完了状態になる。
+        let finished = try #require(toolUpdates.last)
+        #expect(Set(toolUpdates.map(\.id)) == [started.id])
+        #expect(finished.tool.name == started.tool.name)
+        #expect(finished.status == .completed)
+    }
+
+    private func replay(_ updates: [[String: Any]]) async throws -> [AgentOutput] {
         let sessionID = "session-1"
         let adapter = AntigravityAdapter(request: { method, _, receive in
             switch method {
@@ -21,14 +69,8 @@ struct AntigravityAdapterTests {
             case "session/new":
                 return ["sessionId": sessionID]
             case "session/prompt":
-                for text in ["# 見出し\n", "本文"] {
-                    receive("session/update", [
-                        "sessionId": sessionID,
-                        "update": [
-                            "sessionUpdate": "agent_message_chunk",
-                            "content": ["type": "text", "text": text],
-                        ],
-                    ])
+                for update in updates {
+                    receive("session/update", ["sessionId": sessionID, "update": update])
                 }
                 return ["stopReason": "end_turn"]
             default:
@@ -39,36 +81,22 @@ struct AntigravityAdapterTests {
         try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
         try await adapter.send([.text("test")])
 
-        var answerUpdates: [AgentMessage] = []
+        var outputs: [AgentOutput] = []
         for await event in adapter.events {
             switch event {
-            case .output(.message(let message)) where message.role == .answer:
-                answerUpdates.append(message)
+            case .output(let output):
+                outputs.append(output)
             case .completed:
-                // AG-F-001 基準：最初の本文チャンクが、実行中のMarkdown回答として届く。
-                let first = try #require(answerUpdates.first)
-                #expect(first.status == .running)
-                #expect(first.content == .markdown("# 見出し\n"))
-                // AG-F-001 基準：2つ目のチャンクが、ターン完了前に先の本文へ追記される。
-                #expect(answerUpdates.contains { $0.status == .running && $0.content == .markdown("# 見出し\n本文") })
-
-                // AG-F-001 基準：正常終了時に、同じ回答IDで全文と完了状態が届く。
-                let last = try #require(answerUpdates.last)
-                #expect(Set(answerUpdates.map(\.id)) == [first.id])
-                #expect(last.status == .completed)
-                #expect(last.content == .markdown("# 見出し\n本文"))
-                return
+                return outputs
             case .failed(let message):
-                Issue.record("Antigravityのターンが失敗した。\(message)")
-                return
+                throw AgentError(.adapterFailed, "Antigravityのターンが失敗した。\(message)")
             case .interrupted:
-                Issue.record("Antigravityのターンが中断された")
-                return
+                throw AgentError(.adapterFailed, "Antigravityのターンが中断された。")
             default:
                 break
             }
         }
         try Task.checkCancellation()
-        Issue.record("ターンの完了前にAntigravityのイベント受信が終了した")
+        throw AgentError(.adapterFailed, "ターンの完了前にAntigravityのイベント受信が終了した。")
     }
 }
