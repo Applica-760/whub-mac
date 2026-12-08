@@ -32,6 +32,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -resultBundlePath "$RUNNER_TEMP/whubTests.xcresult" \
             -onlyUsePackageVersionsFromResolvedFile \
+            -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
             -maximum-test-execution-time-allowance 120 \
             -only-testing:whubTests \

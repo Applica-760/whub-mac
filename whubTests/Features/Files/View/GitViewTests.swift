@@ -9,7 +9,7 @@ import WhubGit
 @Suite @MainActor
 struct GitViewTests {
     @Test func gitMetadataChangeUpdatesDisplayedDiffAfterCommit() async throws {
-        let fixture = try GitTestFixture()
+        let fixture = try await GitTestFixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let files = FilesStore()
         files.git.setRoot(fixture.first)
@@ -31,8 +31,8 @@ struct GitViewTests {
             }
         }
         let ruler = try #require(document.editorViews.views.values.first?.verticalRulerView as? LineNumberRulerView)
-        try fixture.git(["add", "first.swift"], at: fixture.first)
-        try fixture.git(["commit", "--quiet", "-m", "baseline"], at: fixture.first)
+        try await fixture.git(["add", "first.swift"], at: fixture.first)
+        try await fixture.git(["commit", "--quiet", "-m", "baseline"], at: fixture.first)
         let diskRevision = try #require(files.activeEditor.local.fileStores[location]).diskRevision
         files.git.handleFileChanges(.changed([
             .init(path: fixture.first.appendingPathComponent(".git/HEAD").path, flags: 0)

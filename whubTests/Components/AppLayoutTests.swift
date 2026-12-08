@@ -15,8 +15,8 @@ import Testing
 struct AppLayoutTests {
     @Test func keepsDetailVisibleWhenWideColumnsShrink() async throws {
         let wideFrame = NSRect(x: 0, y: 0, width: 2560, height: 1440)
-        let window = NSWindow(contentRect: wideFrame, styleMask: [.titled, .resizable, .fullSizeContentView],
-                              backing: .buffered, defer: false)
+        let window = UnconstrainedLayoutWindow(contentRect: wideFrame, styleMask: [.titled, .resizable, .fullSizeContentView],
+                                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
         window.contentViewController = NSHostingController(rootView:
@@ -57,5 +57,11 @@ struct AppLayoutTests {
             }
             #expect(detail.frame.width >= 200)
         }
+    }
+}
+
+private final class UnconstrainedLayoutWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
     }
 }
