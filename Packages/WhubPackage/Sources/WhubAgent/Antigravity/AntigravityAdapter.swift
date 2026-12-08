@@ -97,7 +97,7 @@ final class AntigravityAdapter: AgentAdapter {
         turn = active
         guard active.hasSentPrompt else { return }
         do {
-            try await client.notify("session/cancel", ["sessionId": sessionID])
+            try client.notify("session/cancel", ["sessionId": sessionID])
         } catch {
             if turn?.answerID == active.answerID { turn?.stopRequested = false }
             throw error

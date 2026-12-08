@@ -8,9 +8,12 @@ struct AntigravityAdapterTests {
     // AG-F-001：送信した回答の本文がターン完了前から届き、完了時に1件のMarkdown回答にまとまる。
     @Test(.timeLimit(.minutes(1)))
     func convertsACPChunksIntoOneCompletedMarkdownAnswer() async throws {
-        let updates: [[String: Any]] = ["# 見出し\n", "本文"].map { text in
-            ["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": text]]
-        }
+        let updates: [(sessionID: String, update: [String: Any])] = [
+            ("session-1", ["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "# 見出し\n"]]),
+            // 別セッションの通知が混ざっても回答に混入しないことも確認する。
+            ("other-session", ["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "混入しない本文"]]),
+            ("session-1", ["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "本文"]]),
+        ]
         let outputs = try await replay(updates)
         let answerUpdates = outputs.compactMap { output -> AgentMessage? in
             guard case .message(let message) = output, message.role == .answer else { return nil }
@@ -35,56 +38,61 @@ struct AntigravityAdapterTests {
     @Test(.timeLimit(.minutes(1)))
     func convertsACPToolCallIntoOneCompletedToolUse() async throws {
         let outputs = try await replay([
-            ["sessionUpdate": "tool_call", "toolCallId": "read-config",
-             "title": "設定ファイルを読む", "kind": "read", "status": "in_progress"],
-            ["sessionUpdate": "tool_call_update", "toolCallId": "read-config", "status": "completed"],
+            ("session-1", ["sessionUpdate": "tool_call", "toolCallId": "read-config",
+                           "title": "設定ファイルを読む", "kind": "read", "status": "pending"]),
+            ("session-1", ["sessionUpdate": "tool_call_update", "toolCallId": "read-config", "status": "unknown_status"]),
+            ("session-1", ["sessionUpdate": "tool_call_update", "toolCallId": "read-config", "status": "completed"]),
+            ("session-1", ["sessionUpdate": "tool_call", "toolCallId": "run-check",
+                           "title": "検証を実行", "kind": "execute", "status": "in_progress"]),
+            ("session-1", ["sessionUpdate": "tool_call_update", "toolCallId": "run-check", "status": "failed"]),
         ])
         let toolUpdates = outputs.compactMap { output -> AgentToolUse? in
             guard case .toolUse(let toolUse) = output else { return nil }
             return toolUse
         }
+        let readUpdates = toolUpdates.filter { $0.id == "read-config" }
+        let checkUpdates = toolUpdates.filter { $0.id == "run-check" }
 
-        // AG-F-002 基準：ツールの表示名と実行中の状態が出力に現れる。
-        let started = try #require(toolUpdates.first)
-        #expect(started.tool.name == "設定ファイルを読む")
-        #expect(started.status == .running)
+        // AG-F-002 基準：ツールの表示名と実行中の状態が出力に現れ、不明ステータスでも状態を維持する。
+        #expect(readUpdates.map(\.status) == [.running, .running, .completed])
+        #expect(Set(readUpdates.map(\.tool.name)) == ["設定ファイルを読む"])
 
-        // AG-F-002 基準：完了通知で、同じ呼び出しが表示名を保って完了状態になる。
-        let finished = try #require(toolUpdates.last)
-        #expect(Set(toolUpdates.map(\.id)) == [started.id])
-        #expect(finished.tool.name == started.tool.name)
-        #expect(finished.status == .completed)
+        // AG-F-002 基準：失敗したツール呼び出しは同じ呼び出しIDで失敗状態になる。
+        #expect(checkUpdates.map(\.status) == [.running, .failed])
+        #expect(Set(checkUpdates.map(\.tool.name)) == ["検証を実行"])
     }
 
     // AG-F-003：実行中のターンを中断すると、ターンが中断状態で終わる。
     // - 前提：送信操作はターンが終わる前に戻り、実行中に中断を指示できる。
-    @Test func interruptsRunningACPTurn() async throws {
+    @Test(.timeLimit(.minutes(1)))
+    func interruptsRunningACPTurn() async throws {
         let sessionID = "interrupt-session"
         let cancellation = AsyncStream<Void>.makeStream()
-        var receivedCancellation = false
-        let adapter = AntigravityAdapter(request: { method, params, receive in
+        var written: [[String: Any]] = []
+        let client = AntigravityClient(request: { method, _, receive in
             switch method {
             case "initialize":
                 return ["protocolVersion": 1]
             case "session/new":
                 return ["sessionId": sessionID]
             case "session/prompt":
-                receive("session/update", [
-                    "sessionId": sessionID,
-                    "update": ["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "途中の回答"]],
-                ])
+                try receive(try Self.updateLine(sessionID: sessionID, update: [
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": ["type": "text", "text": "途中の回答"],
+                ]))
                 var signals = cancellation.stream.makeAsyncIterator()
                 guard await signals.next() != nil else { throw CancellationError() }
                 return ["stopReason": "cancelled"]
-            case "session/cancel":
-                try #require(params["sessionId"] as? String == sessionID)
-                receivedCancellation = true
-                cancellation.continuation.yield(())
-                return [:]
             default:
                 throw AgentError(.unsupported, "想定外のACPメッセージを受け取った。\(method)")
             }
+        }, write: { message in
+            written.append(message)
+            if message["method"] as? String == "session/cancel" {
+                cancellation.continuation.yield(())
+            }
         })
+        let adapter = AntigravityAdapter(client: client)
 
         let timeout = Task {
             do { try await Task.sleep(for: .seconds(10)) } catch { return }
@@ -111,8 +119,15 @@ struct AntigravityAdapterTests {
             case .output(.message(let answer)) where answer.status == .interrupted:
                 interruptedAnswer = answer
             case .interrupted:
+                // AG-F-003 基準：session/cancel は id なしの JSON-RPC Notification として送信される。
+                let cancel = try #require(written.first)
+                #expect(written.count == 1)
+                #expect(cancel["jsonrpc"] as? String == "2.0")
+                #expect(cancel["id"] == nil)
+                #expect(cancel["method"] as? String == "session/cancel")
+                #expect((cancel["params"] as? [String: Any])?["sessionId"] as? String == sessionID)
+
                 // AG-F-003 基準：中断を通知するとターンが中断状態になり、途中の回答を保つ。
-                #expect(receivedCancellation)
                 let before = try #require(runningAnswer)
                 let after = try #require(interruptedAnswer)
                 #expect(after.id == before.id)
@@ -123,6 +138,52 @@ struct AntigravityAdapterTests {
                 return
             case .failed(let message):
                 Issue.record("中断を指示したターンが失敗した。\(message)")
+                return
+            default:
+                break
+            }
+        }
+        Issue.record("ターンの中断を受信する前に接続が終了した")
+    }
+
+    // AG-F-003 境界条件：session/prompt 送信前に中断された場合は、プロンプトもキャンセルも送らず即中断する。
+    @Test(.timeLimit(.minutes(1)))
+    func interruptsTurnBeforePromptStartsWithoutSendingRPC() async throws {
+        var sentPrompt = false
+        var written: [[String: Any]] = []
+        let client = AntigravityClient(request: { method, _, _ in
+            switch method {
+            case "initialize":
+                return ["protocolVersion": 1]
+            case "session/new":
+                return ["sessionId": "pre-interrupt-session"]
+            case "session/prompt":
+                sentPrompt = true
+                return ["stopReason": "end_turn"]
+            default:
+                throw AgentError(.unsupported, "想定外のACPメッセージを受け取った。\(method)")
+            }
+        }, write: { message in
+            written.append(message)
+        })
+        let adapter = AntigravityAdapter(client: client)
+        defer { adapter.close() }
+
+        try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
+        try await adapter.send([.text("test")])
+        try await adapter.interrupt()
+
+        for await event in adapter.events {
+            switch event {
+            case .interrupted:
+                #expect(!sentPrompt)
+                #expect(written.isEmpty)
+                return
+            case .completed:
+                Issue.record("送信前に中断したターンが正常完了した")
+                return
+            case .failed(let message):
+                Issue.record("送信前に中断したターンが失敗した。\(message)")
                 return
             default:
                 break
@@ -147,10 +208,10 @@ struct AntigravityAdapterTests {
             case "session/prompt":
                 try #require(params["sessionId"] as? String == sessionID)
                 sentPrompt = params["prompt"] as? [[String: Any]]
-                receive("session/update", [
-                    "sessionId": sessionID,
-                    "update": ["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "受け取りました"]],
-                ])
+                try receive(try Self.updateLine(sessionID: sessionID, update: [
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": ["type": "text", "text": "受け取りました"],
+                ]))
                 return ["stopReason": "end_turn"]
             default:
                 throw AgentError(.unsupported, "想定外のACPメッセージを受け取った。\(method)")
@@ -194,7 +255,7 @@ struct AntigravityAdapterTests {
         Issue.record("画像付き送信の完了を受信する前に接続が終了した")
     }
 
-    private func replay(_ updates: [[String: Any]]) async throws -> [AgentOutput] {
+    private func replay(_ updates: [(sessionID: String, update: [String: Any])]) async throws -> [AgentOutput] {
         let sessionID = "session-1"
         let adapter = AntigravityAdapter(request: { method, _, receive in
             switch method {
@@ -203,8 +264,8 @@ struct AntigravityAdapterTests {
             case "session/new":
                 return ["sessionId": sessionID]
             case "session/prompt":
-                for update in updates {
-                    receive("session/update", ["sessionId": sessionID, "update": update])
+                for entry in updates {
+                    try receive(try Self.updateLine(sessionID: entry.sessionID, update: entry.update))
                 }
                 return ["stopReason": "end_turn"]
             default:
@@ -232,5 +293,13 @@ struct AntigravityAdapterTests {
         }
         try Task.checkCancellation()
         throw AgentError(.adapterFailed, "ターンの完了前にAntigravityのイベント受信が終了した。")
+    }
+
+    private static func updateLine(sessionID: String, update: [String: Any]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: [
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": ["sessionId": sessionID, "update": update],
+        ])
     }
 }

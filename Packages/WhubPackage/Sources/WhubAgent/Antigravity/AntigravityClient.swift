@@ -2,8 +2,8 @@ import Foundation
 
 @MainActor
 final class AntigravityClient {
-    typealias NotificationHandler = @MainActor (String, [String: Any]) -> Void
-    typealias Request = @MainActor (String, [String: Any], NotificationHandler) async throws -> [String: Any]
+    typealias Incoming = @MainActor (Data) throws -> Void
+    typealias Request = @MainActor (String, [String: Any], Incoming) async throws -> [String: Any]
 
     var onEvent: (@MainActor (String, [String: Any], Any?) -> Void)?
     var onDisconnect: ((String) -> Void)?
@@ -44,8 +44,8 @@ final class AntigravityClient {
 
     func request(_ method: String, _ params: [String: Any], timeout: Duration? = .seconds(60)) async throws -> [String: Any] {
         if let requestOverride {
-            return try await requestOverride(method, params) { [weak self] method, params in
-                self?.onEvent?(method, params, nil)
+            return try await requestOverride(method, params) { [weak self] line in
+                try self?.receive(line)
             }
         }
         guard process.isRunning else { throw AgentError(.closed, "Antigravityに接続されていません。") }
@@ -71,13 +71,7 @@ final class AntigravityClient {
         return result
     }
 
-    func notify(_ method: String, _ params: [String: Any]) async throws {
-        if let requestOverride {
-            _ = try await requestOverride(method, params) { [weak self] method, params in
-                self?.onEvent?(method, params, nil)
-            }
-            return
-        }
+    func notify(_ method: String, _ params: [String: Any]) throws {
         try write(["jsonrpc": "2.0", "method": method, "params": params])
     }
 
