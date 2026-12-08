@@ -2,8 +2,6 @@ import Foundation
 import Testing
 @testable import WhubAgent
 
-// 未作成：AG-F-003：実行中のターンを中断すると、ターンが中断状態で終わる。
-// - 前提：送信操作はターンが終わる前に戻り、実行中に中断を指示できる。
 // 未作成：AG-F-004：添付画像を送信し、本文に書いていない画像内の文字を回答から確認できる。
 // - 前提：接続時に `agy` が画像入力への対応を示すことを実機で確認する。
 // 未作成：AG-F-013：`agy` が通知したスキルを選択肢として取得できる。
@@ -58,6 +56,81 @@ struct AntigravityAdapterTests {
         #expect(Set(toolUpdates.map(\.id)) == [started.id])
         #expect(finished.tool.name == started.tool.name)
         #expect(finished.status == .completed)
+    }
+
+    // AG-F-003：実行中のターンを中断すると、ターンが中断状態で終わる。
+    // - 前提：送信操作はターンが終わる前に戻り、実行中に中断を指示できる。
+    @Test func interruptsRunningACPTurn() async throws {
+        let sessionID = "interrupt-session"
+        let cancellation = AsyncStream<Void>.makeStream()
+        var receivedCancellation = false
+        let adapter = AntigravityAdapter(request: { method, params, receive in
+            switch method {
+            case "initialize":
+                return ["protocolVersion": 1]
+            case "session/new":
+                return ["sessionId": sessionID]
+            case "session/prompt":
+                receive("session/update", [
+                    "sessionId": sessionID,
+                    "update": ["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "途中の回答"]],
+                ])
+                var signals = cancellation.stream.makeAsyncIterator()
+                guard await signals.next() != nil else { throw CancellationError() }
+                return ["stopReason": "cancelled"]
+            case "session/cancel":
+                try #require(params["sessionId"] as? String == sessionID)
+                receivedCancellation = true
+                cancellation.continuation.yield(())
+                return [:]
+            default:
+                throw AgentError(.unsupported, "想定外のACPメッセージを受け取った。\(method)")
+            }
+        })
+
+        let timeout = Task {
+            do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            cancellation.continuation.finish()
+            adapter.close()
+        }
+        defer {
+            timeout.cancel()
+            cancellation.continuation.finish()
+            adapter.close()
+        }
+        try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
+        try await adapter.send([.text("test")])
+
+        var runningAnswer: AgentMessage?
+        var interruptedAnswer: AgentMessage?
+        for await event in adapter.events {
+            switch event {
+            case .output(.message(let answer)) where answer.status == .running && runningAnswer == nil:
+                // AG-F-003 基準：送信から戻った後、本文が届いて実行中のターンを中断できる。
+                runningAnswer = answer
+                #expect(answer.content == .markdown("途中の回答"))
+                try await adapter.interrupt()
+            case .output(.message(let answer)) where answer.status == .interrupted:
+                interruptedAnswer = answer
+            case .interrupted:
+                // AG-F-003 基準：中断を通知するとターンが中断状態になり、途中の回答を保つ。
+                #expect(receivedCancellation)
+                let before = try #require(runningAnswer)
+                let after = try #require(interruptedAnswer)
+                #expect(after.id == before.id)
+                #expect(after.content == before.content)
+                return
+            case .completed:
+                Issue.record("中断を指示したターンが正常完了した")
+                return
+            case .failed(let message):
+                Issue.record("中断を指示したターンが失敗した。\(message)")
+                return
+            default:
+                break
+            }
+        }
+        Issue.record("ターンの中断を受信する前に接続が終了した")
     }
 
     private func replay(_ updates: [[String: Any]]) async throws -> [AgentOutput] {
