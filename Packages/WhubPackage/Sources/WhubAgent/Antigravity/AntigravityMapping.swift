@@ -10,12 +10,14 @@ enum AntigravityMapping {
         }
     }
 
-    static func answerChunk(_ params: [String: Any], sessionID: String) -> String? {
-        guard params["sessionId"] as? String == sessionID,
-              let update = params["update"] as? [String: Any],
-              update["sessionUpdate"] as? String == "agent_message_chunk",
-              let content = update["content"] as? [String: Any],
-              content["type"] as? String == "text" else { return nil }
-        return content["text"] as? String
+    static func toolUse(id: String, update: [String: Any], previous: AgentToolUse?) -> AgentToolUse? {
+        guard let title = update["title"] as? String ?? previous?.tool.name else { return nil }
+        let status: AgentExecutionStatus = switch update["status"] as? String {
+        case "pending", "in_progress": .running
+        case "completed": .completed
+        case "failed": .failed
+        default: previous?.status ?? .running
+        }
+        return AgentToolUse(id: id, tool: AgentTool(name: title), arguments: nil, result: nil, status: status)
     }
 }

@@ -12,6 +12,7 @@ final class AntigravityAdapter: AgentAdapter {
     private struct Turn {
         let answerID = UUID().uuidString
         var markdown = ""
+        var toolUses: [String: AgentToolUse] = [:]
 
         func output(status: AgentExecutionStatus) -> AgentEvent {
             .output(.message(AgentMessage(id: answerID, role: .answer, title: "回答",
@@ -88,11 +89,27 @@ final class AntigravityAdapter: AgentAdapter {
 
     private func receive(_ method: String, _ params: [String: Any]) {
         guard method == "session/update", case .ready(let sessionID) = connection,
-              let text = AntigravityMapping.answerChunk(params, sessionID: sessionID), !text.isEmpty,
+              params["sessionId"] as? String == sessionID,
+              let update = params["update"] as? [String: Any],
               var active = turn else { return }
-        active.markdown += text
+
+        let event: AgentEvent
+        switch update["sessionUpdate"] as? String {
+        case "agent_message_chunk":
+            guard let content = update["content"] as? [String: Any], content["type"] as? String == "text",
+                  let text = content["text"] as? String, !text.isEmpty else { return }
+            active.markdown += text
+            event = active.output(status: .running)
+        case "tool_call", "tool_call_update":
+            guard let id = update["toolCallId"] as? String,
+                  let toolUse = AntigravityMapping.toolUse(id: id, update: update, previous: active.toolUses[id]) else { return }
+            active.toolUses[id] = toolUse
+            event = .output(.toolUse(toolUse))
+        default:
+            return
+        }
         turn = active
-        emitter.yield(active.output(status: .running))
+        emitter.yield(event)
     }
 
     private func finish(_ event: AgentEvent, status: AgentExecutionStatus) {
