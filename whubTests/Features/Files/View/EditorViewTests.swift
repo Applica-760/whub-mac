@@ -547,7 +547,10 @@ struct EditorViewTests {
         let click = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
                                                    windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         left.mouseDown(with: click)
-        try await waitForEditorTest { left.diffLines?.contains(where: { $0.foldedRange != nil }) == false }
+        try await waitForEditorTest {
+            host.layoutSubtreeIfNeeded()
+            return left.diffLines?.contains(where: { $0.foldedRange != nil }) == false
+        }
         #expect(right.diffLines?.contains(where: { $0.foldedRange != nil }) == false)
         withExtendedLifetime(host) {}
     }
