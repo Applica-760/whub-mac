@@ -22,18 +22,32 @@ final class AntigravityAdapter: AgentAdapter {
         }
     }
 
+    private struct PendingRequest {
+        let rpcID: Any
+        let method: String
+        let params: [String: Any]
+        var request: AgentRequest
+    }
+
     private let client: AntigravityClient
     private let emitter: AsyncStream<AgentEvent>.Continuation
     private var connection = Connection.idle
     private var turn: Turn?
     private var promptTask: Task<Void, Never>?
+    private var pendingRequests: [String: PendingRequest] = [:]
 
-    init(executable: String? = nil, request: AntigravityClient.Request? = nil) {
-        client = AntigravityClient(executable: executable, request: request)
+    convenience init(executable: String? = nil, request: AntigravityClient.Request? = nil) {
+        self.init(client: AntigravityClient(executable: executable, request: request))
+    }
+
+    init(client: AntigravityClient) {
+        self.client = client
         let stream = AsyncStream<AgentEvent>.makeStream()
         events = stream.stream
         emitter = stream.continuation
-        client.onNotification = { [weak self] method, params in self?.receive(method, params) }
+        client.onEvent = { [weak self] method, params, requestID in
+            self?.receive(method, params: params, requestID: requestID)
+        }
         client.onDisconnect = { [weak self] message in
             self?.finish(.failed(message), status: .failed)
             self?.close()
@@ -112,8 +126,24 @@ final class AntigravityAdapter: AgentAdapter {
         }
     }
 
-    private func receive(_ method: String, _ params: [String: Any]) {
-        guard method == "session/update", case .ready(let sessionID) = connection,
+    private func receive(_ method: String, params: [String: Any], requestID: Any? = nil) {
+        guard case .ready(let sessionID) = connection else { return }
+        if let requestID {
+            do {
+                guard turn != nil, params["sessionId"] == nil || params["sessionId"] as? String == sessionID else {
+                    throw AgentError(.adapterFailed, "要求の対象となる実行を確認できませんでした。")
+                }
+                let request = try AntigravityMapping.request(method: method, params: params, rpcID: requestID)
+                guard pendingRequests[request.id] == nil else { return }
+                pendingRequests[request.id] = PendingRequest(rpcID: requestID, method: method, params: params, request: request)
+                emitter.yield(.output(.request(request)))
+            } catch {
+                do { try client.rejectUnsupported(id: requestID, method: method) }
+                catch { finish(.failed(error.localizedDescription), status: .failed) }
+            }
+            return
+        }
+        guard method == "session/update",
               params["sessionId"] as? String == sessionID,
               let update = params["update"] as? [String: Any],
               var active = turn else { return }
@@ -137,8 +167,15 @@ final class AntigravityAdapter: AgentAdapter {
         emitter.yield(event)
     }
 
+    private func resolve(_ id: String, outcome: AgentRequestOutcome) {
+        guard var pending = pendingRequests.removeValue(forKey: id) else { return }
+        pending.request.outcome = outcome
+        emitter.yield(.output(.request(pending.request)))
+    }
+
     private func finish(_ event: AgentEvent, status: AgentExecutionStatus) {
         guard let active = turn else { return }
+        for id in Array(pendingRequests.keys) { resolve(id, outcome: .unanswered) }
         turn = nil
         promptTask = nil
         if !active.markdown.isEmpty { emitter.yield(active.output(status: status)) }
@@ -147,6 +184,7 @@ final class AntigravityAdapter: AgentAdapter {
 
     func close() {
         connection = .closed
+        pendingRequests.removeAll()
         turn = nil
         promptTask?.cancel()
         promptTask = nil

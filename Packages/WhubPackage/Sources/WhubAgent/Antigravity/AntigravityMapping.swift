@@ -23,4 +23,27 @@ enum AntigravityMapping {
         }
         return AgentToolUse(id: id, tool: AgentTool(name: title), arguments: nil, result: nil, status: status)
     }
+
+    static func requestID(_ rpcID: Any) -> String { "request:" + AgentJSON.pretty(rpcID) }
+
+    static func request(method: String, params: [String: Any], rpcID: Any) throws -> AgentRequest {
+        guard method == "session/request_permission" else {
+            throw AgentError(.unsupported, "未対応の要求です: \(method)")
+        }
+        guard let toolCall = params["toolCall"] as? [String: Any] else {
+            throw AgentError(.adapterFailed, "承認要求の形式が不正です。")
+        }
+        let rawInput = toolCall["rawInput"] as? [String: Any]
+        return AgentRequest(
+            id: requestID(rpcID),
+            kind: .approval(AgentApprovalRequest(
+                reason: toolCall["title"] as? String,
+                command: rawInput?["command"] as? String,
+                directory: nil,
+                changePreview: nil,
+                permissionsDescription: nil,
+                details: AgentJSON.pretty(params)
+            ))
+        )
+    }
 }

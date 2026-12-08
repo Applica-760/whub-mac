@@ -5,7 +5,7 @@ final class AntigravityClient {
     typealias NotificationHandler = @MainActor (String, [String: Any]) -> Void
     typealias Request = @MainActor (String, [String: Any], NotificationHandler) async throws -> [String: Any]
 
-    var onNotification: NotificationHandler?
+    var onEvent: (@MainActor (String, [String: Any], Any?) -> Void)?
     var onDisconnect: ((String) -> Void)?
 
     private struct PendingRequest {
@@ -15,13 +15,17 @@ final class AntigravityClient {
 
     private let process: AgentProcess
     private let requestOverride: Request?
+    private let writeOverride: (@MainActor ([String: Any]) throws -> Void)?
     private var nextID = 0
     private var pending: [Int: PendingRequest] = [:]
 
-    init(executable: String? = nil, request: Request? = nil) {
+    init(executable: String? = nil,
+         request: Request? = nil,
+         write: (@MainActor ([String: Any]) throws -> Void)? = nil) {
         process = AgentProcess(.init(name: "Antigravity", executableName: "agy", executable: executable,
                                      arguments: ["acp"]))
         requestOverride = request
+        writeOverride = write
         process.onLine = { [weak self] line in
             try self?.receive(line)
         }
@@ -41,7 +45,7 @@ final class AntigravityClient {
     func request(_ method: String, _ params: [String: Any], timeout: Duration? = .seconds(60)) async throws -> [String: Any] {
         if let requestOverride {
             return try await requestOverride(method, params) { [weak self] method, params in
-                self?.onNotification?(method, params)
+                self?.onEvent?(method, params, nil)
             }
         }
         guard process.isRunning else { throw AgentError(.closed, "Antigravityに接続されていません。") }
@@ -70,29 +74,34 @@ final class AntigravityClient {
     func notify(_ method: String, _ params: [String: Any]) async throws {
         if let requestOverride {
             _ = try await requestOverride(method, params) { [weak self] method, params in
-                self?.onNotification?(method, params)
+                self?.onEvent?(method, params, nil)
             }
             return
         }
-        guard process.isRunning else { throw AgentError(.closed, "Antigravityに接続されていません。") }
-        try process.write(["jsonrpc": "2.0", "method": method, "params": params])
+        try write(["jsonrpc": "2.0", "method": method, "params": params])
+    }
+
+    func rejectUnsupported(id: Any, method: String) throws {
+        try write(["jsonrpc": "2.0", "id": id,
+                   "error": ["code": -32601, "message": "Unsupported client method: \(method)"]])
     }
 
     func close() {
         stop(reason: "Antigravityとの接続を終了しました。")
     }
 
-    private func receive(_ line: Data) throws {
+    func receive(_ line: Data) throws {
         guard let message = try JSONSerialization.jsonObject(with: line) as? [String: Any],
               message["jsonrpc"] as? String == "2.0" else {
             throw AgentError(.adapterFailed, "Antigravityから不正なACPメッセージを受信しました。")
         }
         if let method = message["method"] as? String {
+            let params = message["params"] as? [String: Any] ?? [:]
             if let id = message["id"] {
-                try process.write(["jsonrpc": "2.0", "id": id,
-                                   "error": ["code": -32601, "message": "Unsupported client method: \(method)"]])
-            } else if let params = message["params"] as? [String: Any] {
-                onNotification?(method, params)
+                if let onEvent { onEvent(method, params, id) }
+                else { try rejectUnsupported(id: id, method: method) }
+            } else if message["params"] is [String: Any] {
+                onEvent?(method, params, nil)
             }
             return
         }
@@ -107,6 +116,15 @@ final class AntigravityClient {
         } else {
             request.continuation.resume(throwing: AgentError(.adapterFailed, "Antigravityの応答に結果がありません。"))
         }
+    }
+
+    private func write(_ message: [String: Any]) throws {
+        if let writeOverride {
+            try writeOverride(message)
+            return
+        }
+        guard process.isRunning else { throw AgentError(.closed, "Antigravityに接続されていません。") }
+        try process.write(message)
     }
 
     private func disconnect(reason: String) {
