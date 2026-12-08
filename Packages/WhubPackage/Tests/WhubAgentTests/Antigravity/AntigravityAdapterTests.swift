@@ -1,7 +1,74 @@
-// 未作成：AG-F-001：送信した回答の本文がターン完了前から届き、完了時に1件のMarkdown回答にまとまる。
+import Foundation
+import Testing
+@testable import WhubAgent
+
 // 未作成：AG-F-002：ツール呼び出しが出力に現れ、実行が終わると同じ呼び出しが完了状態になる。
 // 未作成：AG-F-003：実行中のターンを中断すると、ターンが中断状態で終わる。
 // - 前提：送信操作はターンが終わる前に戻り、実行中に中断を指示できる。
 // 未作成：AG-F-004：添付画像を送信し、本文に書いていない画像内の文字を回答から確認できる。
 // - 前提：接続時に `agy` が画像入力への対応を示すことを実機で確認する。
 // 未作成：AG-F-013：`agy` が通知したスキルを選択肢として取得できる。
+@Suite @MainActor
+struct AntigravityAdapterTests {
+    // AG-F-001：送信した回答の本文がターン完了前から届き、完了時に1件のMarkdown回答にまとまる。
+    @Test(.timeLimit(.minutes(1)))
+    func convertsACPChunksIntoOneCompletedMarkdownAnswer() async throws {
+        let sessionID = "session-1"
+        let adapter = AntigravityAdapter(request: { method, _, receive in
+            switch method {
+            case "initialize":
+                return ["protocolVersion": 1]
+            case "session/new":
+                return ["sessionId": sessionID]
+            case "session/prompt":
+                for text in ["# 見出し\n", "本文"] {
+                    receive("session/update", [
+                        "sessionId": sessionID,
+                        "update": [
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": ["type": "text", "text": text],
+                        ],
+                    ])
+                }
+                return ["stopReason": "end_turn"]
+            default:
+                throw AgentError(.unsupported, "想定外のACP要求を受け取った。\(method)")
+            }
+        })
+        defer { adapter.close() }
+        try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
+        try await adapter.send([.text("test")])
+
+        var answerUpdates: [AgentMessage] = []
+        for await event in adapter.events {
+            switch event {
+            case .output(.message(let message)) where message.role == .answer:
+                answerUpdates.append(message)
+            case .completed:
+                // AG-F-001 基準：最初の本文チャンクが、実行中のMarkdown回答として届く。
+                let first = try #require(answerUpdates.first)
+                #expect(first.status == .running)
+                #expect(first.content == .markdown("# 見出し\n"))
+                // AG-F-001 基準：2つ目のチャンクが、ターン完了前に先の本文へ追記される。
+                #expect(answerUpdates.contains { $0.status == .running && $0.content == .markdown("# 見出し\n本文") })
+
+                // AG-F-001 基準：正常終了時に、同じ回答IDで全文と完了状態が届く。
+                let last = try #require(answerUpdates.last)
+                #expect(Set(answerUpdates.map(\.id)) == [first.id])
+                #expect(last.status == .completed)
+                #expect(last.content == .markdown("# 見出し\n本文"))
+                return
+            case .failed(let message):
+                Issue.record("Antigravityのターンが失敗した。\(message)")
+                return
+            case .interrupted:
+                Issue.record("Antigravityのターンが中断された")
+                return
+            default:
+                break
+            }
+        }
+        try Task.checkCancellation()
+        Issue.record("ターンの完了前にAntigravityのイベント受信が終了した")
+    }
+}
