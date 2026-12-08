@@ -1,10 +1,13 @@
+import Foundation
+
 enum AntigravityMapping {
     static func prompt(_ input: [AgentInput]) throws -> [[String: String]] {
         guard !input.isEmpty else { throw AgentError(.invalidInput, "入力が空です。") }
         return try input.map { part in
             switch part {
             case .text(let text): ["type": "text", "text": text]
-            case .image: throw AgentError(.unsupported, "Antigravityの画像入力には対応していません。")
+            case .image(let attachment):
+                ["type": "image", "mimeType": attachment.mediaType, "data": attachment.data.base64EncodedString()]
             case .skill: throw AgentError(.unsupported, "Antigravityのスキル入力には対応していません。")
             }
         }
