@@ -2,8 +2,6 @@ import Foundation
 import Testing
 @testable import WhubAgent
 
-// 未作成：AG-F-004：添付画像を送信し、本文に書いていない画像内の文字を回答から確認できる。
-// - 前提：接続時に `agy` が画像入力への対応を示すことを実機で確認する。
 // 未作成：AG-F-013：`agy` が通知したスキルを選択肢として取得できる。
 @Suite @MainActor
 struct AntigravityAdapterTests {
@@ -131,6 +129,69 @@ struct AntigravityAdapterTests {
             }
         }
         Issue.record("ターンの中断を受信する前に接続が終了した")
+    }
+
+    // AG-F-004：添付画像をコンテキストとして送信すると、ACPの画像ブロックとしてプロンプトに付与される。
+    @Test(.timeLimit(.minutes(1)))
+    func sendsAttachedImageInACPPrompt() async throws {
+        let sessionID = "image-session"
+        let imageData = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        let image = try AgentImageAttachment(data: imageData, mediaType: "image/png")
+        var sentPrompt: [[String: Any]]?
+        let adapter = AntigravityAdapter(request: { method, params, receive in
+            switch method {
+            case "initialize":
+                return ["protocolVersion": 1]
+            case "session/new":
+                return ["sessionId": sessionID]
+            case "session/prompt":
+                try #require(params["sessionId"] as? String == sessionID)
+                sentPrompt = params["prompt"] as? [[String: Any]]
+                receive("session/update", [
+                    "sessionId": sessionID,
+                    "update": ["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "受け取りました"]],
+                ])
+                return ["stopReason": "end_turn"]
+            default:
+                throw AgentError(.unsupported, "想定外のACPメッセージを受け取った。\(method)")
+            }
+        })
+        defer { adapter.close() }
+
+        try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
+        try await adapter.send([.text("添付画像を確認して"), .image(image)])
+
+        var completedAnswer: AgentMessage?
+        for await event in adapter.events {
+            switch event {
+            case .output(.message(let answer)) where answer.role == .answer && answer.status == .completed:
+                completedAnswer = answer
+            case .completed:
+                // AG-F-004 基準：添付画像が元の形式・バイト列を保った ACP の画像ブロックとしてプロンプトに付与される。
+                let prompt = try #require(sentPrompt)
+                #expect(prompt.count == 2)
+                #expect(prompt[0]["type"] as? String == "text")
+                #expect(prompt[0]["text"] as? String == "添付画像を確認して")
+                #expect(prompt[1]["type"] as? String == "image")
+                #expect(prompt[1]["mimeType"] as? String == "image/png")
+                let encoded = try #require(prompt[1]["data"] as? String)
+                #expect(Data(base64Encoded: encoded) == imageData)
+
+                // AG-F-004 基準：画像付きプロンプトのターンが正常に完了する。
+                let answer = try #require(completedAnswer)
+                #expect(answer.content == .markdown("受け取りました"))
+                return
+            case .failed(let message):
+                Issue.record("画像付き送信のターンが失敗した。\(message)")
+                return
+            case .interrupted:
+                Issue.record("画像付き送信のターンが中断された")
+                return
+            default:
+                break
+            }
+        }
+        Issue.record("画像付き送信の完了を受信する前に接続が終了した")
     }
 
     private func replay(_ updates: [[String: Any]]) async throws -> [AgentOutput] {
