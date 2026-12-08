@@ -33,6 +33,7 @@ struct AppLayoutTests {
             }
             .frame(minWidth: 1000, minHeight: 550)
         )
+        content.sizingOptions = []
         window.contentView?.addSubview(content)
         content.frame = NSRect(x: 0, y: 0, width: 2560, height: 1440)
         try await waitForEditorTest {
