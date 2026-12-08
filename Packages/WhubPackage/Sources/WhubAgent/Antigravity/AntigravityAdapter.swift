@@ -1,0 +1,128 @@
+import Foundation
+
+@MainActor
+final class AntigravityAdapter: AgentAdapter {
+    let kind = AgentKind.antigravity
+    let events: AsyncStream<AgentEvent>
+
+    private enum Connection {
+        case idle, connecting, ready(sessionID: String), closed
+    }
+
+    private struct Turn {
+        let answerID = UUID().uuidString
+        var markdown = ""
+
+        func output(status: AgentExecutionStatus) -> AgentEvent {
+            .output(.message(AgentMessage(id: answerID, role: .answer, title: "回答",
+                                          content: .markdown(markdown), status: status)))
+        }
+    }
+
+    private let client: AntigravityClient
+    private let emitter: AsyncStream<AgentEvent>.Continuation
+    private var connection = Connection.idle
+    private var turn: Turn?
+    private var promptTask: Task<Void, Never>?
+
+    init(executable: String? = nil, request: AntigravityClient.Request? = nil) {
+        client = AntigravityClient(executable: executable, request: request)
+        let stream = AsyncStream<AgentEvent>.makeStream()
+        events = stream.stream
+        emitter = stream.continuation
+        client.onNotification = { [weak self] method, params in self?.receive(method, params) }
+        client.onDisconnect = { [weak self] message in
+            self?.finish(.failed(message), status: .failed)
+            self?.close()
+        }
+    }
+
+    func connect(directory: String) async throws {
+        guard case .idle = connection else {
+            throw AgentError(.conflict, "現在の状態ではAntigravityに接続できません。")
+        }
+        connection = .connecting
+        let cwd = URL(fileURLWithPath: directory).standardizedFileURL
+        do {
+            try await client.connect(directory: cwd)
+            let result = try await client.request("session/new", ["cwd": cwd.path, "mcpServers": []])
+            try Task.checkCancellation()
+            guard case .connecting = connection else { throw CancellationError() }
+            guard let sessionID = result["sessionId"] as? String, !sessionID.isEmpty else {
+                throw AgentError(.adapterFailed, "AntigravityのセッションIDを取得できませんでした。")
+            }
+            connection = .ready(sessionID: sessionID)
+            emitter.yield(.conversationIDChanged(sessionID))
+        } catch {
+            close()
+            throw error
+        }
+    }
+
+    func send(_ input: [AgentInput]) async throws {
+        guard case .ready(let sessionID) = connection else {
+            throw AgentError(.closed, "Antigravityに接続されていません。")
+        }
+        guard turn == nil else { throw AgentError(.conflict, "Antigravityの会話は実行中です。") }
+        let prompt = try AntigravityMapping.prompt(input)
+        turn = Turn()
+        promptTask = Task { [weak self] in
+            await self?.runPrompt(prompt, sessionID: sessionID)
+        }
+    }
+
+    private func runPrompt(_ prompt: [[String: String]], sessionID: String) async {
+        do {
+            try Task.checkCancellation()
+            let result = try await client.request("session/prompt", ["sessionId": sessionID, "prompt": prompt], timeout: nil)
+            switch result["stopReason"] as? String {
+            case "end_turn": finish(.completed, status: .completed)
+            case "cancelled": finish(.interrupted, status: .interrupted)
+            case let reason?: finish(.failed("Antigravityが回答を終了しました（\(reason)）。"), status: .failed)
+            case nil: finish(.failed("Antigravityの終了理由を確認できませんでした。"), status: .failed)
+            }
+        } catch {
+            finish(.failed(error.localizedDescription), status: .failed)
+        }
+    }
+
+    private func receive(_ method: String, _ params: [String: Any]) {
+        guard method == "session/update", case .ready(let sessionID) = connection,
+              let text = AntigravityMapping.answerChunk(params, sessionID: sessionID), !text.isEmpty,
+              var active = turn else { return }
+        active.markdown += text
+        turn = active
+        emitter.yield(active.output(status: .running))
+    }
+
+    private func finish(_ event: AgentEvent, status: AgentExecutionStatus) {
+        guard let active = turn else { return }
+        turn = nil
+        promptTask = nil
+        if !active.markdown.isEmpty { emitter.yield(active.output(status: status)) }
+        emitter.yield(event)
+    }
+
+    func close() {
+        connection = .closed
+        turn = nil
+        promptTask?.cancel()
+        promptTask = nil
+        client.close()
+        emitter.finish()
+    }
+
+    func sendAdditionalInput(_ input: [AgentInput]) async throws { throw unsupported("追加送信") }
+    func interrupt() async throws { throw unsupported("中断") }
+    func loadModelOptions() async throws -> [AgentModelOption] { throw unsupported("モデル一覧の取得") }
+    func loadSkills() async throws -> [AgentSkill] { throw unsupported("スキル一覧の取得") }
+    func loadStatus() async throws -> [AgentContent] { throw unsupported("状態の取得") }
+    func changeModel(_ option: AgentModelOption) async throws { throw unsupported("モデル変更") }
+    func respond(to requestID: String, with response: AgentResponse) async throws { throw unsupported("承認・質問への回答") }
+    func loadHistory(cursor: String?) async throws -> AgentHistoryPage { throw unsupported("履歴一覧の取得") }
+    func resume(_ entry: AgentHistoryEntry) async throws -> AgentHistorySnapshot { throw unsupported("履歴の再開") }
+
+    private func unsupported(_ operation: String) -> AgentError {
+        AgentError(.unsupported, "Antigravityの\(operation)には対応していません。")
+    }
+}
