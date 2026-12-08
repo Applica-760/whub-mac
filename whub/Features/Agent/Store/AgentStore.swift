@@ -53,6 +53,7 @@ final class AgentStore: ObservableObject, Identifiable {
     private var pendingInput: [AgentInput]?
     private var pendingSendID: UUID?
     private var commandResults: [(after: UUID?, exchange: AgentExchange)] = []
+    private var commandWaiters: [UUID: (commandID: UUID, continuation: CheckedContinuation<Void, any Error>)] = [:]
 
     init(kind: AgentKind, target: AgentExecutionTarget) {
         agentKind = kind
@@ -254,6 +255,7 @@ final class AgentStore: ObservableObject, Identifiable {
             operationError = "接続を終了しました。"
             restoreInput()
         }
+        resolveCommandWaiters()
     }
 
     func loadHistory(cursor: String?) async throws -> AgentHistoryPage {
@@ -272,18 +274,47 @@ final class AgentStore: ObservableObject, Identifiable {
     private func perform(_ command: AgentCommand) async throws {
         let id = try sessionID()
         _ = try await target.execute(sessionID: id, command: command)
-        for await _ in $state.combineLatest($isDisconnected, $isTransportDisconnected).values {
-            guard !isDisconnected, !isTransportDisconnected, state?.isClosed != true else {
-                throw AgentError(.closed, operationError ?? "接続を終了しました。")
+        if let outcome = commandOutcome(for: command.id) {
+            try outcome.get()
+            return
+        }
+        let waiterID = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                } else if let outcome = commandOutcome(for: command.id) {
+                    continuation.resume(with: outcome)
+                } else {
+                    commandWaiters[waiterID] = (command.id, continuation)
+                }
             }
-            guard let receipt = state?.commands.first(where: { $0.id == command.id }) else { continue }
-            switch receipt.status {
-            case .completed: return
-            case .failed: throw receipt.error ?? AgentError(.adapterFailed, "操作を完了できませんでした。")
-            case .accepted: continue
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                guard let waiter = self?.commandWaiters.removeValue(forKey: waiterID) else { return }
+                waiter.continuation.resume(throwing: CancellationError())
             }
         }
-        throw CancellationError()
+    }
+
+    private func commandOutcome(for commandID: UUID) -> Result<Void, any Error>? {
+        guard !isDisconnected, !isTransportDisconnected, state?.isClosed != true else {
+            return .failure(AgentError(.closed, operationError ?? "接続を終了しました。"))
+        }
+        guard let receipt = state?.commands.first(where: { $0.id == commandID }) else { return nil }
+        switch receipt.status {
+        case .completed: return .success(())
+        case .failed: return .failure(receipt.error ?? AgentError(.adapterFailed, "操作を完了できませんでした。"))
+        case .accepted: return nil
+        }
+    }
+
+    private func resolveCommandWaiters() {
+        for (waiterID, waiter) in commandWaiters {
+            guard let outcome = commandOutcome(for: waiter.commandID) else { continue }
+            commandWaiters.removeValue(forKey: waiterID)
+            waiter.continuation.resume(with: outcome)
+        }
     }
 
     private func observe(sessionID: UUID, after revision: UInt64) {
@@ -316,6 +347,7 @@ final class AgentStore: ObservableObject, Identifiable {
             if exchange.status == .completed { pendingInput = nil; self.pendingSendID = nil }
             else { restoreInput() }
         }
+        resolveCommandWaiters()
     }
 
     private func streamEnded(_ error: (any Error)?) {
@@ -326,6 +358,7 @@ final class AgentStore: ObservableObject, Identifiable {
             if let id = activeSessionID { target.disconnect(sessionID: id, connection: remoteConnection) }
             remoteConnection = nil
             isTransportDisconnected = true
+            resolveCommandWaiters()
         } else {
             disconnect()
             operationError = message
