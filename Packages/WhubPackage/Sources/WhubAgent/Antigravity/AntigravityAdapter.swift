@@ -13,6 +13,8 @@ final class AntigravityAdapter: AgentAdapter {
         let answerID = UUID().uuidString
         var markdown = ""
         var toolUses: [String: AgentToolUse] = [:]
+        var hasSentPrompt = false
+        var stopRequested = false
 
         func output(status: AgentExecutionStatus) -> AgentEvent {
             .output(.message(AgentMessage(id: answerID, role: .answer, title: "回答",
@@ -72,7 +74,30 @@ final class AntigravityAdapter: AgentAdapter {
         }
     }
 
+    func interrupt() async throws {
+        guard case .ready(let sessionID) = connection else {
+            throw AgentError(.closed, "Antigravityに接続されていません。")
+        }
+        guard var active = turn else { return }
+        active.stopRequested = true
+        turn = active
+        guard active.hasSentPrompt else { return }
+        do {
+            try await client.notify("session/cancel", ["sessionId": sessionID])
+        } catch {
+            if turn?.answerID == active.answerID { turn?.stopRequested = false }
+            throw error
+        }
+    }
+
     private func runPrompt(_ prompt: [[String: String]], sessionID: String) async {
+        guard var active = turn else { return }
+        if active.stopRequested {
+            finish(.interrupted, status: .interrupted)
+            return
+        }
+        active.hasSentPrompt = true
+        turn = active
         do {
             try Task.checkCancellation()
             let result = try await client.request("session/prompt", ["sessionId": sessionID, "prompt": prompt], timeout: nil)
@@ -130,7 +155,6 @@ final class AntigravityAdapter: AgentAdapter {
     }
 
     func sendAdditionalInput(_ input: [AgentInput]) async throws { throw unsupported("追加送信") }
-    func interrupt() async throws { throw unsupported("中断") }
     func loadModelOptions() async throws -> [AgentModelOption] { throw unsupported("モデル一覧の取得") }
     func loadSkills() async throws -> [AgentSkill] { throw unsupported("スキル一覧の取得") }
     func loadStatus() async throws -> [AgentContent] { throw unsupported("状態の取得") }

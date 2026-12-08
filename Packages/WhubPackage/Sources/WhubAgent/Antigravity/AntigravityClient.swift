@@ -67,6 +67,17 @@ final class AntigravityClient {
         return result
     }
 
+    func notify(_ method: String, _ params: [String: Any]) async throws {
+        if let requestOverride {
+            _ = try await requestOverride(method, params) { [weak self] method, params in
+                self?.onNotification?(method, params)
+            }
+            return
+        }
+        guard process.isRunning else { throw AgentError(.closed, "Antigravityに接続されていません。") }
+        try process.write(["jsonrpc": "2.0", "method": method, "params": params])
+    }
+
     func close() {
         stop(reason: "Antigravityとの接続を終了しました。")
     }
