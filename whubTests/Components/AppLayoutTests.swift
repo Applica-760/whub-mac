@@ -14,12 +14,12 @@ import Testing
 @Suite @MainActor
 struct AppLayoutTests {
     @Test func keepsDetailVisibleWhenWideColumnsShrink() async throws {
-        // Size the layout instead of the window, which the screen size of the test machine can limit.
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
-                              styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        let wideFrame = NSRect(x: 0, y: 0, width: 2560, height: 1440)
+        let window = NSWindow(contentRect: wideFrame, styleMask: [.titled, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let content = NSHostingView(rootView:
+        window.contentViewController = NSHostingController(rootView:
             AppLayout(columnVisibility: .constant(.all), showsBottom: false, showsInspector: .constant(true)) {
                 Color.blue
             } sidebar: {
@@ -33,11 +33,10 @@ struct AppLayoutTests {
             }
             .frame(minWidth: 1000, minHeight: 550)
         )
-        content.sizingOptions = []
-        window.contentView?.addSubview(content)
-        content.frame = NSRect(x: 0, y: 0, width: 2560, height: 1440)
+        window.setFrame(wideFrame, display: false)
+        let content = try #require(window.contentView)
         try await waitForEditorTest {
-            content.layoutSubtreeIfNeeded()
+            window.layoutIfNeeded()
             return tabTestViews(in: content, of: NSSplitView.self).count == 3
         }
         let splits = tabTestViews(in: content, of: NSSplitView.self)
@@ -46,14 +45,14 @@ struct AppLayoutTests {
         let detail = try #require(splits.last)
         splits[1].setPosition(600, ofDividerAt: 0)
         splits[0].setPosition(640, ofDividerAt: 0)
-        content.layoutSubtreeIfNeeded()
+        window.layoutIfNeeded()
         try #require(sidebar.frame.width == 640)
         try #require(inspector.frame.width == 1200)
 
         for width in [1356, 1000, 2560] {
-            content.setFrameSize(NSSize(width: width, height: 1440))
+            window.setFrame(NSRect(x: 0, y: 0, width: width, height: 1440), display: false)
             try await waitForEditorTest {
-                content.layoutSubtreeIfNeeded()
+                window.layoutIfNeeded()
                 return sidebar.frame.width + detail.frame.width + inspector.frame.width == CGFloat(width)
             }
             #expect(detail.frame.width >= 200)
