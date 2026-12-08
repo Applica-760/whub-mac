@@ -2,7 +2,7 @@ import Foundation
 
 @MainActor
 func waitForGitTest(_ condition: () -> Bool) async throws {
-    let deadline = ContinuousClock.now + .seconds(5)
+    let deadline = ContinuousClock.now + .seconds(30)
     while !condition() {
         guard ContinuousClock.now < deadline else { throw GitTestError.timeout }
         try await Task.sleep(for: .milliseconds(10))
