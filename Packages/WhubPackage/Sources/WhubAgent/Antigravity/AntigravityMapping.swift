@@ -153,12 +153,13 @@ enum AntigravityMapping {
 
     static func exchanges(_ updates: [[String: Any]]) -> [AgentExchange] {
         var result: [AgentExchange] = []
-        var current: (input: String, answer: String)?
+        var current: (input: String, answer: String, toolUses: [AgentToolUse])?
 
         func flush() {
             guard let item = current else { return }
             var exchange = AgentExchange(input: [.text(item.input)])
             exchange.status = .completed
+            exchange.outputs = item.toolUses.map { .toolUse($0) }
             if !item.answer.isEmpty {
                 exchange.outputs.append(.message(AgentMessage(
                     id: UUID().uuidString, role: .answer, title: "回答",
@@ -170,14 +171,23 @@ enum AntigravityMapping {
         }
 
         for update in updates {
-            guard let text = textContent(update), !text.isEmpty else { continue }
             switch update["sessionUpdate"] as? String {
             case "user_message_chunk":
-                if current?.answer.isEmpty == false { flush() }
-                current = (input: (current?.input ?? "") + text, answer: current?.answer ?? "")
+                guard let text = textContent(update), !text.isEmpty else { continue }
+                if let item = current, !item.answer.isEmpty || !item.toolUses.isEmpty { flush() }
+                current = (input: (current?.input ?? "") + text,
+                           answer: current?.answer ?? "",
+                           toolUses: current?.toolUses ?? [])
             case "agent_message_chunk":
-                guard current != nil else { continue }
+                guard current != nil, let text = textContent(update), !text.isEmpty else { continue }
                 current?.answer += text
+            case "tool_call", "tool_call_update":
+                guard var item = current, let id = update["toolCallId"] as? String else { continue }
+                let existingIndex = item.toolUses.firstIndex { $0.id == id }
+                guard let mapped = toolUse(id: id, update: update, previous: existingIndex.map { item.toolUses[$0] }) else { continue }
+                if let existingIndex { item.toolUses[existingIndex] = mapped }
+                else { item.toolUses.append(mapped) }
+                current = item
             default:
                 break
             }
