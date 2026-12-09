@@ -2,7 +2,6 @@ import Foundation
 import Testing
 @testable import WhubAgent
 
-// 未作成：AG-F-013：`agy` が通知したスキルを選択肢として取得できる。
 @Suite @MainActor
 struct AntigravityAdapterTests {
     // AG-F-001：送信した回答の本文がターン完了前から届き、完了時に1件のMarkdown回答にまとまる。
@@ -241,6 +240,48 @@ struct AntigravityAdapterTests {
             }
         }
         Issue.record("画像付き送信の完了を受信する前に接続が終了した")
+    }
+
+    // AG-F-013：`agy` が通知したスキルを選択肢として取得できる。
+    @Test(.timeLimit(.minutes(1)))
+    func loadsSkillsNotifiedByAvailableCommandsUpdate() async throws {
+        let sessionID = "skill-session"
+        let client = AntigravityClient(request: { method, _, _ in
+            switch method {
+            case "initialize": return ["protocolVersion": 1]
+            case "session/new": return ["sessionId": sessionID]
+            default: throw AgentError(.unsupported, "想定外のACP要求を受け取った。\(method)")
+            }
+        })
+        let adapter = AntigravityAdapter(client: client)
+        defer { adapter.close() }
+
+        try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
+        #expect(try await adapter.loadSkills().isEmpty)
+
+        try client.receive(try Self.updateLine(sessionID: sessionID, update: [
+            "sessionUpdate": "available_commands_update",
+            "availableCommands": [
+                ["name": "skill-beta", "description": "Betaの説明"],
+                ["name": "skill-alpha", "description": "Alphaの説明"],
+                ["name": "skill-alpha", "description": "重複は無視される"],
+            ],
+        ]))
+        try client.receive(try Self.updateLine(sessionID: "other-session", update: [
+            "sessionUpdate": "available_commands_update",
+            "availableCommands": [["name": "foreign-skill", "description": "別セッション"]],
+        ]))
+
+        let skills = try await adapter.loadSkills()
+        #expect(skills == [
+            AgentSkill(id: "skill-alpha", name: "skill-alpha", description: "Alphaの説明"),
+            AgentSkill(id: "skill-beta", name: "skill-beta", description: "Betaの説明"),
+        ])
+
+        adapter.close()
+        for await event in adapter.events {
+            Issue.record("スキル取得で想定外のイベントを受信した: \(event)")
+        }
     }
 
     private func replay(_ updates: [(sessionID: String, update: [String: Any])]) async throws -> [AgentOutput] {
