@@ -26,37 +26,105 @@ enum AntigravityMapping {
 
     static func requestID(_ rpcID: Any) -> String { "request:" + AgentJSON.pretty(rpcID) }
 
-    static func request(method: String, params: [String: Any], rpcID: Any) throws -> AgentRequest {
-        guard method == "session/request_permission" else {
-            throw AgentError(.unsupported, "未対応の要求です: \(method)")
+    enum ReplyContext {
+        case approval(allowID: String?, rejectID: String?)
+        case elicitation([Field])
+
+        struct Field {
+            let id: String
+            let isMultiSelect: Bool
+            let hasOther: Bool
+            let values: [String: String]
         }
-        guard let toolCall = params["toolCall"] as? [String: Any] else {
-            throw AgentError(.adapterFailed, "承認要求の形式が不正です。")
-        }
-        let rawInput = toolCall["rawInput"] as? [String: Any]
-        return AgentRequest(
-            id: requestID(rpcID),
-            kind: .approval(AgentApprovalRequest(
-                reason: toolCall["title"] as? String,
-                command: rawInput?["command"] as? String,
-                directory: nil,
-                changePreview: nil,
-                permissionsDescription: nil,
-                details: AgentJSON.pretty(params)
-            ))
-        )
     }
 
-    static func response(_ response: AgentResponse, to request: AgentRequest,
-                         params: [String: Any]) throws -> (result: [String: Any], outcome: AgentRequestOutcome) {
-        guard case (.approval, .approval(let allow)) = (request.kind, response) else {
+    static func request(method: String, params: [String: Any], rpcID: Any) throws -> (request: AgentRequest, reply: ReplyContext) {
+        switch method {
+        case "session/request_permission":
+            guard let toolCall = params["toolCall"] as? [String: Any] else {
+                throw AgentError(.adapterFailed, "承認要求の形式が不正です。")
+            }
+            let options = params["options"] as? [[String: Any]] ?? []
+            let optionID = { (kind: String) in options.first { $0["kind"] as? String == kind }?["optionId"] as? String }
+            let approval = AgentApprovalRequest(
+                reason: toolCall["title"] as? String,
+                command: (toolCall["rawInput"] as? [String: Any])?["command"] as? String,
+                directory: nil, changePreview: nil, permissionsDescription: nil,
+                details: AgentJSON.pretty(params)
+            )
+            return (AgentRequest(id: requestID(rpcID), kind: .approval(approval)),
+                    .approval(allowID: optionID("allow_once"), rejectID: optionID("reject_once")))
+        case "elicitation/create":
+            guard params["mode"] as? String == "form",
+                  let properties = (params["requestedSchema"] as? [String: Any])?["properties"] as? [String: Any] else {
+                throw AgentError(.adapterFailed, "質問要求の形式が不正です。")
+            }
+            let keys = properties.keys
+                .filter { !($0.hasSuffix("_other") && properties[String($0.dropLast(6))] != nil) }
+                .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            var questions: [AgentQuestion] = []
+            var fields: [ReplyContext.Field] = []
+            for key in keys {
+                guard let property = properties[key] as? [String: Any],
+                      let prompt = property["title"] as? String, !prompt.isEmpty else {
+                    throw AgentError(.adapterFailed, "質問の形式が不正です。")
+                }
+                let isMultiSelect = property["type"] as? String == "array"
+                let rawChoices = (isMultiSelect
+                    ? (property["items"] as? [String: Any])?["anyOf"]
+                    : property["oneOf"]) as? [[String: Any]] ?? []
+                var options: [AgentQuestion.Option] = []
+                var values: [String: String] = [:]
+                for entry in rawChoices {
+                    guard let value = entry["const"] as? String, let label = entry["title"] as? String else { continue }
+                    options.append(.init(label: label, description: entry["description"] as? String ?? ""))
+                    if values[label] == nil { values[label] = value }
+                }
+                questions.append(AgentQuestion(id: key, prompt: prompt, options: options,
+                                               isSecret: false, isMultiSelect: isMultiSelect))
+                fields.append(.init(id: key, isMultiSelect: isMultiSelect,
+                                    hasOther: properties[key + "_other"] is [String: Any], values: values))
+            }
+            guard !questions.isEmpty else { throw AgentError(.adapterFailed, "質問の形式が不正です。") }
+            return (AgentRequest(id: requestID(rpcID), kind: .questions(questions)), .elicitation(fields))
+        default:
+            throw AgentError(.unsupported, "未対応の要求です: \(method)")
+        }
+    }
+
+    static func response(_ response: AgentResponse,
+                         reply: ReplyContext) throws -> (result: [String: Any], outcome: AgentRequestOutcome) {
+        switch (reply, response) {
+        case (.approval(let allowID, let rejectID), .approval(let allow)):
+            guard let optionID = allow ? allowID : rejectID else {
+                throw AgentError(.adapterFailed, "承認要求の選択肢を確認できませんでした。")
+            }
+            return (["outcome": ["outcome": "selected", "optionId": optionID]], allow ? .accepted : .declined)
+        case (.elicitation(let fields), .answers(let answers)):
+            var content: [String: Any] = [:]
+            for field in fields {
+                let raw = (answers[field.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !raw.isEmpty else { throw AgentError(.invalidInput, "すべての質問に回答してください。") }
+                if field.isMultiSelect {
+                    let labels = raw.split(separator: ",")
+                        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .filter { !$0.isEmpty }
+                    let selected = labels.compactMap { field.values[$0] }
+                    guard !selected.isEmpty, selected.count == labels.count else {
+                        throw AgentError(.invalidInput, "質問の選択肢から選んでください。")
+                    }
+                    content[field.id] = selected
+                } else if let value = field.values[raw] {
+                    content[field.id] = value
+                } else if field.hasOther {
+                    content[field.id + "_other"] = raw
+                } else {
+                    throw AgentError(.invalidInput, "質問の選択肢から選んでください。")
+                }
+            }
+            return (["action": "accept", "content": content], .answered)
+        default:
             throw AgentError(.invalidInput, "要求に対応する種類の回答を指定してください。")
         }
-        let targetKind = allow ? "allow_once" : "reject_once"
-        let options = params["options"] as? [[String: Any]] ?? []
-        guard let optionID = options.first(where: { $0["kind"] as? String == targetKind })?["optionId"] as? String else {
-            throw AgentError(.adapterFailed, "承認要求の選択肢を確認できませんでした。")
-        }
-        return (["outcome": ["outcome": "selected", "optionId": optionID]], allow ? .accepted : .declined)
     }
 }

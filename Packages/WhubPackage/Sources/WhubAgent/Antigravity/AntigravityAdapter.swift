@@ -24,8 +24,7 @@ final class AntigravityAdapter: AgentAdapter {
 
     private struct PendingRequest {
         let rpcID: Any
-        let method: String
-        let params: [String: Any]
+        let reply: AntigravityMapping.ReplyContext
         var request: AgentRequest
     }
 
@@ -111,7 +110,7 @@ final class AntigravityAdapter: AgentAdapter {
         guard let pending = pendingRequests[requestID] else {
             throw AgentError(.notFound, "未回答の要求を確認できませんでした。")
         }
-        let mapped = try AntigravityMapping.response(response, to: pending.request, params: pending.params)
+        let mapped = try AntigravityMapping.response(response, reply: pending.reply)
         try client.respond(id: pending.rpcID, result: mapped.result)
         resolve(requestID, outcome: mapped.outcome)
     }
@@ -145,10 +144,10 @@ final class AntigravityAdapter: AgentAdapter {
                 guard turn != nil, params["sessionId"] == nil || params["sessionId"] as? String == sessionID else {
                     throw AgentError(.adapterFailed, "要求の対象となる実行を確認できませんでした。")
                 }
-                let request = try AntigravityMapping.request(method: method, params: params, rpcID: requestID)
-                guard pendingRequests[request.id] == nil else { return }
-                pendingRequests[request.id] = PendingRequest(rpcID: requestID, method: method, params: params, request: request)
-                emitter.yield(.output(.request(request)))
+                let parsed = try AntigravityMapping.request(method: method, params: params, rpcID: requestID)
+                guard pendingRequests[parsed.request.id] == nil else { return }
+                pendingRequests[parsed.request.id] = PendingRequest(rpcID: requestID, reply: parsed.reply, request: parsed.request)
+                emitter.yield(.output(.request(parsed.request)))
             } catch {
                 do { try client.rejectUnsupported(id: requestID, method: method) }
                 catch { finish(.failed(error.localizedDescription), status: .failed) }

@@ -36,7 +36,10 @@ final class AntigravityClient {
 
     func connect(directory: URL) async throws {
         if requestOverride == nil { try await process.start(directory: directory) }
-        let result = try await request("initialize", ["protocolVersion": 1, "clientCapabilities": [String: Any]()])
+        let result = try await request("initialize", [
+            "protocolVersion": 1,
+            "clientCapabilities": ["elicitation": ["form": [String: Any]()]],
+        ])
         guard result["protocolVersion"] as? Int == 1 else {
             throw AgentError(.unsupported, "AntigravityとACP v1で接続できませんでした。")
         }
