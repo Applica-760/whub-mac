@@ -20,14 +20,11 @@ struct AntigravityAdapterTests {
             return message
         }
 
-        // AG-F-001 基準：最初の本文チャンクが、実行中のMarkdown回答として届く。
         let first = try #require(answerUpdates.first)
         #expect(first.status == .running)
         #expect(first.content == .markdown("# 見出し\n"))
-        // AG-F-001 基準：2つ目のチャンクが、ターン完了前に先の本文へ追記される。
         #expect(answerUpdates.contains { $0.status == .running && $0.content == .markdown("# 見出し\n本文") })
 
-        // AG-F-001 基準：正常終了時に、同じ回答IDで全文と完了状態が届く。
         let last = try #require(answerUpdates.last)
         #expect(Set(answerUpdates.map(\.id)) == [first.id])
         #expect(last.status == .completed)
@@ -53,17 +50,13 @@ struct AntigravityAdapterTests {
         let readUpdates = toolUpdates.filter { $0.id == "read-config" }
         let checkUpdates = toolUpdates.filter { $0.id == "run-check" }
 
-        // AG-F-002 基準：ツールの表示名と実行中の状態が出力に現れ、不明ステータスでも状態を維持する。
         #expect(readUpdates.map(\.status) == [.running, .running, .completed])
         #expect(Set(readUpdates.map(\.tool.name)) == ["設定ファイルを読む"])
-
-        // AG-F-002 基準：失敗したツール呼び出しは同じ呼び出しIDで失敗状態になる。
         #expect(checkUpdates.map(\.status) == [.running, .failed])
         #expect(Set(checkUpdates.map(\.tool.name)) == ["検証を実行"])
     }
 
     // AG-F-003：実行中のターンを中断すると、ターンが中断状態で終わる。
-    // - 前提：送信操作はターンが終わる前に戻り、実行中に中断を指示できる。
     @Test(.timeLimit(.minutes(1)))
     func interruptsRunningACPTurn() async throws {
         let sessionID = "interrupt-session"
@@ -112,14 +105,12 @@ struct AntigravityAdapterTests {
         for await event in adapter.events {
             switch event {
             case .output(.message(let answer)) where answer.status == .running && runningAnswer == nil:
-                // AG-F-003 基準：送信から戻った後、本文が届いて実行中のターンを中断できる。
                 runningAnswer = answer
                 #expect(answer.content == .markdown("途中の回答"))
                 try await adapter.interrupt()
             case .output(.message(let answer)) where answer.status == .interrupted:
                 interruptedAnswer = answer
             case .interrupted:
-                // AG-F-003 基準：session/cancel は id なしの JSON-RPC Notification として送信される。
                 let cancel = try #require(written.first)
                 #expect(written.count == 1)
                 #expect(cancel["jsonrpc"] as? String == "2.0")
@@ -127,7 +118,6 @@ struct AntigravityAdapterTests {
                 #expect(cancel["method"] as? String == "session/cancel")
                 #expect((cancel["params"] as? [String: Any])?["sessionId"] as? String == sessionID)
 
-                // AG-F-003 基準：中断を通知するとターンが中断状態になり、途中の回答を保つ。
                 let before = try #require(runningAnswer)
                 let after = try #require(interruptedAnswer)
                 #expect(after.id == before.id)
@@ -228,7 +218,6 @@ struct AntigravityAdapterTests {
             case .output(.message(let answer)) where answer.role == .answer && answer.status == .completed:
                 completedAnswer = answer
             case .completed:
-                // AG-F-004 基準：添付画像が元の形式・バイト列を保った ACP の画像ブロックとしてプロンプトに付与される。
                 let prompt = try #require(sentPrompt)
                 #expect(prompt.count == 2)
                 #expect(prompt[0]["type"] as? String == "text")
@@ -238,7 +227,6 @@ struct AntigravityAdapterTests {
                 let encoded = try #require(prompt[1]["data"] as? String)
                 #expect(Data(base64Encoded: encoded) == imageData)
 
-                // AG-F-004 基準：画像付きプロンプトのターンが正常に完了する。
                 let answer = try #require(completedAnswer)
                 #expect(answer.content == .markdown("受け取りました"))
                 return

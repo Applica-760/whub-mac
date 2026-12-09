@@ -2,11 +2,9 @@ import Foundation
 import Testing
 @testable import WhubAgent
 
-// 未作成：AG-F-008：質問に単一選択・複数選択・自由記述を含む回答を返すと、各回答が対応する質問の回答として `agy` に届く。
 @Suite @MainActor
 struct AntigravityRequestTests {
     // AG-F-005：コマンド実行の承認を求められたとき、実行前にコマンドを確認できる承認要求が届く。
-    // - 前提：標準ACPの session/request_permission（toolCall.rawInput.command）を仮定する（実機ペイロードは未確認）。
     @Test(.timeLimit(.minutes(1)))
     func emitsApprovalRequestWithCommandBeforeExecution() async throws {
         let sessionID = "approval-session"
@@ -59,21 +57,18 @@ struct AntigravityRequestTests {
             case .output(.request(let request)):
                 receivedRequests.append(request)
                 if receivedRequests.count == 1 {
-                    // AG-F-005 基準：コマンドの実行・ターン完了前に未回答の承認要求が届く。
                     #expect(!promptFinished)
                     #expect(request.outcome == nil)
                     guard case .approval(let approval) = request.kind else {
                         Issue.record("承認要求ではなく別の要求種別が届いた")
                         return
                     }
-                    // AG-F-005 基準：承認要求から実行予定のコマンド・内容・詳細を確認できる。
                     #expect(approval.command == "ls -la")
                     #expect(approval.reason == "コマンドを実行")
                     #expect(approval.details?.contains("ls -la") == true)
                     releasePrompt.continuation.yield(())
                 }
             case .completed:
-                // 未回答のままターンが終わると、同じ承認要求が未回答終了（.unanswered）へ更新される。
                 #expect(receivedRequests.count == 2)
                 #expect(receivedRequests[1].id == receivedRequests[0].id)
                 #expect(receivedRequests[1].outcome == .unanswered)
@@ -165,12 +160,10 @@ struct AntigravityRequestTests {
     }
 
     // AG-F-006：コマンド実行を許可すると、許可オプションの JSON-RPC 応答が送られ、要求が許可済みになる。
-    // - 前提：標準ACPの session/request_permission 応答（outcome.outcome == "selected", optionId）を仮定する。
     @Test(.timeLimit(.minutes(1)))
     func sendsAllowOptionAndAcceptsPendingCommandRequest() async throws {
         let result = try await runApprovalResponse(rpcID: 1, allow: true)
 
-        // AG-F-006 基準：許可オプションの optionId と数値の要求 ID を保った JSON-RPC 応答が送られる。
         let sent = try #require(result.written.first)
         #expect(result.written.count == 1)
         #expect(sent["jsonrpc"] as? String == "2.0")
@@ -178,20 +171,16 @@ struct AntigravityRequestTests {
         let outcome = try #require((sent["result"] as? [String: Any])?["outcome"] as? [String: Any])
         #expect(outcome["outcome"] as? String == "selected")
         #expect(outcome["optionId"] as? String == "opt-allow")
-
-        // AG-F-006 基準：要求が許可済みになり、回答済み要求への再応答は未検出エラーになる。
         #expect(result.resolved.id == result.requestID)
         #expect(result.resolved.outcome == .accepted)
         #expect(result.retryErrorCode == .notFound)
     }
 
     // AG-F-007：コマンド実行を拒否すると、拒否オプションの JSON-RPC 応答が送られ、要求が拒否済みになる。
-    // - 前提：要求 ID は文字列で届く場合があるため、文字列 ID の型を保って応答する（Issue #164 Log Plan 0 観測）。
     @Test(.timeLimit(.minutes(1)))
     func sendsRejectOptionAndDeclinesPendingCommandRequest() async throws {
         let result = try await runApprovalResponse(rpcID: "req-2", allow: false)
 
-        // AG-F-007 基準：拒否オプションの optionId と文字列の要求 ID を保った JSON-RPC 応答が送られる。
         let sent = try #require(result.written.first)
         #expect(result.written.count == 1)
         #expect(sent["jsonrpc"] as? String == "2.0")
@@ -199,8 +188,6 @@ struct AntigravityRequestTests {
         let outcome = try #require((sent["result"] as? [String: Any])?["outcome"] as? [String: Any])
         #expect(outcome["outcome"] as? String == "selected")
         #expect(outcome["optionId"] as? String == "opt-reject")
-
-        // AG-F-007 基準：要求が拒否済みになる。
         #expect(result.resolved.id == result.requestID)
         #expect(result.resolved.outcome == .declined)
     }
@@ -265,6 +252,75 @@ struct AntigravityRequestTests {
             }
         }
         Issue.record("承認要求を受信する前に接続が終了した")
+    }
+
+    // AG-F-008：質問に単一選択・複数選択・自由記述を含む回答を返すと、各回答が対応する質問の回答として `agy` に届く。
+    @Test(.timeLimit(.minutes(1)))
+    func answersSingleMultiAndFreeTextElicitationQuestions() async throws {
+        var receivedQuestions: [AgentQuestion]?
+        let result = try await runElicitation(rpcID: "1") { adapter, request in
+            guard case .questions(let questions) = request.kind else {
+                Issue.record("質問要求ではなく別の要求種別が届いた")
+                return
+            }
+            receivedQuestions = questions
+            try await adapter.respond(to: request.id, with: .answers([
+                "q1": "Markdown",
+                "q2": "macOS, iOS",
+                "q3": "PascalCase",
+            ]))
+        }
+
+        let capabilities = result.initializeParams?["clientCapabilities"] as? [String: Any]
+        let elicitation = capabilities?["elicitation"] as? [String: Any]
+        #expect(elicitation?["form"] is [String: Any])
+
+        let questions = try #require(receivedQuestions)
+        #expect(questions.map(\.id) == ["q1", "q2", "q3"])
+        #expect(questions[0].prompt == "出力形式を選んでください")
+        #expect(!questions[0].isMultiSelect)
+        #expect(questions[0].options.map(\.label) == ["JSON", "Markdown"])
+        #expect(questions[1].prompt == "対象環境を選んでください")
+        #expect(questions[1].isMultiSelect)
+        #expect(questions[1].options.map(\.label) == ["macOS", "Linux", "iOS"])
+        #expect(questions[2].prompt == "命名規則を選んでください")
+        #expect(!questions[2].isMultiSelect)
+        #expect(questions[2].options.map(\.label) == ["camelCase", "snake_case"])
+
+        let sent = try #require(result.written.first)
+        #expect(result.written.count == 1)
+        #expect(sent["jsonrpc"] as? String == "2.0")
+        #expect(sent["id"] as? String == "1")
+        let payload = try #require(sent["result"] as? [String: Any])
+        #expect(payload["action"] as? String == "accept")
+        let content = try #require(payload["content"] as? [String: Any])
+        #expect(content["q1"] as? String == "2")
+        #expect(content["q2"] as? [String] == ["1", "3"])
+        #expect(content["q3"] == nil)
+        #expect(content["q3_other"] as? String == "PascalCase")
+        #expect(result.resolved.id == result.requestID)
+        #expect(result.resolved.outcome == .answered)
+    }
+
+    // AG-F-008 境界条件：未回答・選択肢外（_other なし）・種別不一致の回答では送信せず .invalidInput にする。
+    @Test(.timeLimit(.minutes(1)))
+    func rejectsIncompleteOrMismatchedElicitationResponse() async throws {
+        let result = try await runElicitation(rpcID: "2") { adapter, request in
+            for invalid: AgentResponse in [
+                .approval(allow: true),
+                .answers(["q1": " ", "q2": "macOS", "q3": "camelCase"]),
+                .answers(["q1": "JSON", "q3": "camelCase"]),
+                .answers(["q1": "未定義の形式", "q2": "macOS", "q3": "camelCase"]),
+            ] {
+                do {
+                    try await adapter.respond(to: request.id, with: invalid)
+                    Issue.record("不正な質問回答が成功した")
+                } catch let error as AgentError {
+                    #expect(error.code == .invalidInput)
+                }
+            }
+        }
+        #expect(result.written.isEmpty)
     }
 
     private struct ApprovalResponseResult {
@@ -373,6 +429,135 @@ struct AntigravityRequestTests {
                 "options": [
                     ["optionId": "opt-allow", "name": "今回のみ許可", "kind": "allow_once"],
                     ["optionId": "opt-reject", "name": "拒否", "kind": "reject_once"],
+                ],
+            ],
+        ])
+    }
+
+    private struct ElicitationRunResult {
+        let initializeParams: [String: Any]?
+        let written: [[String: Any]]
+        let requestID: String
+        let resolved: AgentRequest
+    }
+
+    private func runElicitation(
+        rpcID: Any,
+        onRequest: @MainActor (AntigravityAdapter, AgentRequest) async throws -> Void
+    ) async throws -> ElicitationRunResult {
+        let sessionID = "elicitation-session"
+        let promptStarted = AsyncStream<Void>.makeStream()
+        let releasePrompt = AsyncStream<Void>.makeStream()
+        var initializeParams: [String: Any]?
+        var written: [[String: Any]] = []
+        let client = AntigravityClient(request: { method, params, _ in
+            switch method {
+            case "initialize":
+                initializeParams = params
+                return ["protocolVersion": 1]
+            case "session/new":
+                return ["sessionId": sessionID]
+            case "session/prompt":
+                promptStarted.continuation.yield(())
+                var signals = releasePrompt.stream.makeAsyncIterator()
+                guard await signals.next() != nil else { throw CancellationError() }
+                return ["stopReason": "end_turn"]
+            default:
+                throw AgentError(.unsupported, "想定外のACPメッセージを受け取った。\(method)")
+            }
+        }, write: { written.append($0) })
+        let adapter = AntigravityAdapter(client: client)
+        let timeout = Task {
+            do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            releasePrompt.continuation.finish()
+            adapter.close()
+        }
+        defer {
+            timeout.cancel()
+            promptStarted.continuation.finish()
+            releasePrompt.continuation.finish()
+            adapter.close()
+        }
+
+        try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
+        try await adapter.send([.text("設計方針を相談して")])
+
+        var started = promptStarted.stream.makeAsyncIterator()
+        try #require(await started.next() != nil)
+
+        try client.receive(try elicitationRequestLine(id: rpcID, sessionID: sessionID))
+        if written.contains(where: { $0["error"] != nil }) { releasePrompt.continuation.yield(()) }
+
+        var requestID: String?
+        var resolvedRequest: AgentRequest?
+        for await event in adapter.events {
+            switch event {
+            case .output(.request(let request)) where request.outcome == nil:
+                requestID = request.id
+                try await onRequest(adapter, request)
+                releasePrompt.continuation.yield(())
+            case .output(.request(let request)) where request.outcome != nil:
+                resolvedRequest = request
+            case .completed:
+                let id = try #require(requestID)
+                let resolved = try #require(resolvedRequest)
+                return ElicitationRunResult(initializeParams: initializeParams, written: written,
+                                           requestID: id, resolved: resolved)
+            case .failed(let message):
+                throw AgentError(.adapterFailed, "質問要求のターンが失敗した。\(message)")
+            case .interrupted:
+                throw AgentError(.adapterFailed, "質問要求のターンが中断された。")
+            default:
+                break
+            }
+        }
+        throw AgentError(.adapterFailed, "ターン完了前に接続が終了した。")
+    }
+
+    private func elicitationRequestLine(id: Any, sessionID: String) throws -> Data {
+        try jsonLine([
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "elicitation/create",
+            "params": [
+                "sessionId": sessionID,
+                "mode": "form",
+                "message": "方針を確認させてください",
+                "requestedSchema": [
+                    "type": "object",
+                    "properties": [
+                        "q1": [
+                            "type": "string",
+                            "title": "出力形式を選んでください",
+                            "oneOf": [
+                                ["const": "1", "title": "JSON"],
+                                ["const": "2", "title": "Markdown"],
+                            ],
+                        ],
+                        "q2": [
+                            "type": "array",
+                            "title": "対象環境を選んでください",
+                            "items": [
+                                "anyOf": [
+                                    ["const": "1", "title": "macOS"],
+                                    ["const": "2", "title": "Linux"],
+                                    ["const": "3", "title": "iOS"],
+                                ],
+                            ],
+                        ],
+                        "q3": [
+                            "type": "string",
+                            "title": "命名規則を選んでください",
+                            "oneOf": [
+                                ["const": "1", "title": "camelCase"],
+                                ["const": "2", "title": "snake_case"],
+                            ],
+                        ],
+                        "q3_other": [
+                            "type": "string",
+                            "title": "その他の命名規則",
+                        ],
+                    ],
                 ],
             ],
         ])
