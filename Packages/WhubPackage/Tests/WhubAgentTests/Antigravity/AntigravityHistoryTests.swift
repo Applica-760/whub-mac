@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import WhubAgent
 
+// 未作成：AG-F-020：履歴復元時にツール呼び出しを復元し、ツールのみのターンも独立したやり取りとして扱う。
 @Suite @MainActor
 struct AntigravityHistoryTests {
     private static let workspace = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).standardizedFileURL.path
