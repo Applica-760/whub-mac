@@ -127,4 +127,62 @@ enum AntigravityMapping {
             throw AgentError(.invalidInput, "要求に対応する種類の回答を指定してください。")
         }
     }
+
+    static func textContent(_ update: [String: Any]) -> String? {
+        guard let content = update["content"] as? [String: Any],
+              content["type"] as? String == "text" else { return nil }
+        return content["text"] as? String
+    }
+
+    static func historyPage(_ result: [String: Any]) throws -> AgentHistoryPage {
+        guard let sessions = result["sessions"] as? [[String: Any]] else {
+            throw AgentError(.adapterFailed, "履歴一覧の形式が不正です。")
+        }
+        let formatter = ISO8601DateFormatter()
+        let entries = try sessions.map { item -> AgentHistoryEntry in
+            guard let id = item["sessionId"] as? String, !id.isEmpty,
+                  let cwd = item["cwd"] as? String, cwd.hasPrefix("/"),
+                  let updatedAt = (item["updatedAt"] as? String).flatMap({ formatter.date(from: $0) }) else {
+                throw AgentError(.adapterFailed, "履歴項目の形式が不正です。")
+            }
+            return AgentHistoryEntry(id: id, name: item["title"] as? String, preview: nil,
+                                     directory: cwd, updatedAt: updatedAt)
+        }
+        return AgentHistoryPage(entries: entries, nextCursor: result["nextCursor"] as? String)
+    }
+
+    static func exchanges(_ updates: [[String: Any]]) -> [AgentExchange] {
+        var result: [AgentExchange] = []
+        var current: (input: String, answer: String)?
+
+        func flush() {
+            guard let item = current else { return }
+            var exchange = AgentExchange(input: [.text(item.input)])
+            exchange.status = .completed
+            if !item.answer.isEmpty {
+                exchange.outputs.append(.message(AgentMessage(
+                    id: UUID().uuidString, role: .answer, title: "回答",
+                    content: .markdown(item.answer), status: .completed
+                )))
+            }
+            result.append(exchange)
+            current = nil
+        }
+
+        for update in updates {
+            guard let text = textContent(update), !text.isEmpty else { continue }
+            switch update["sessionUpdate"] as? String {
+            case "user_message_chunk":
+                if current?.answer.isEmpty == false { flush() }
+                current = (input: (current?.input ?? "") + text, answer: current?.answer ?? "")
+            case "agent_message_chunk":
+                guard current != nil else { continue }
+                current?.answer += text
+            default:
+                break
+            }
+        }
+        flush()
+        return result
+    }
 }
