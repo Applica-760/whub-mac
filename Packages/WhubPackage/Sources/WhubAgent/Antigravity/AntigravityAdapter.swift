@@ -50,6 +50,8 @@ final class AntigravityAdapter: AgentAdapter {
     private var session = Session.none
     private var modelOptions: [AgentModelOption] = []
     private var selectedModelOption: AgentModelOption?
+    private var skills: [AgentSkill] = []
+    private var usage: (used: Int, size: Int)?
     private var replay: (sessionID: String, updates: [[String: Any]])?
     private var turn: Turn?
     private var promptTask: Task<Void, Never>?
@@ -171,6 +173,22 @@ final class AntigravityAdapter: AgentAdapter {
         }
     }
 
+    func loadSkills() async throws -> [AgentSkill] {
+        guard case .connected(let directory) = connection else {
+            throw AgentError(.closed, "Antigravityに接続されていません。")
+        }
+        if session.id == nil { _ = try await prepareSession(directory: directory) }
+        return skills
+    }
+
+    func loadStatus() async throws -> [AgentContent] {
+        guard case .connected(let directory) = connection else {
+            throw AgentError(.closed, "Antigravityに接続されていません。")
+        }
+        if session.id == nil { _ = try await prepareSession(directory: directory) }
+        return [.code(AntigravityMapping.statusText(usage: usage))]
+    }
+
     func loadHistory(cursor: String?) async throws -> AgentHistoryPage {
         guard case .connected(let directory) = connection else {
             throw AgentError(.closed, "Antigravityに接続されていません。")
@@ -193,6 +211,8 @@ final class AntigravityAdapter: AgentAdapter {
         if case .prepared(let preparedID) = session {
             _ = try? await client.request("session/close", ["sessionId": preparedID])
             session = .none
+            skills.removeAll()
+            usage = nil
         }
         replay = (sessionID: entry.id, updates: [])
         defer { replay = nil }
@@ -290,8 +310,20 @@ final class AntigravityAdapter: AgentAdapter {
         }
         guard method == "session/update",
               params["sessionId"] as? String == sessionID,
-              let update = params["update"] as? [String: Any],
-              var active = turn else { return }
+              let update = params["update"] as? [String: Any] else { return }
+
+        switch update["sessionUpdate"] as? String {
+        case "available_commands_update":
+            if let loaded = AntigravityMapping.skills(from: update) { skills = loaded }
+            return
+        case "usage_update":
+            if let updated = AntigravityMapping.usage(from: update) { usage = updated }
+            return
+        default:
+            break
+        }
+
+        guard var active = turn else { return }
 
         let event: AgentEvent
         switch update["sessionUpdate"] as? String {
@@ -331,6 +363,8 @@ final class AntigravityAdapter: AgentAdapter {
         session = .none
         modelOptions.removeAll()
         selectedModelOption = nil
+        skills.removeAll()
+        usage = nil
         replay = nil
         pendingRequests.removeAll()
         turn = nil
@@ -341,8 +375,6 @@ final class AntigravityAdapter: AgentAdapter {
     }
 
     func sendAdditionalInput(_ input: [AgentInput]) async throws { throw unsupported("追加送信") }
-    func loadSkills() async throws -> [AgentSkill] { throw unsupported("スキル一覧の取得") }
-    func loadStatus() async throws -> [AgentContent] { throw unsupported("状態の取得") }
 
     private func unsupported(_ operation: String) -> AgentError {
         AgentError(.unsupported, "Antigravityの\(operation)には対応していません。")

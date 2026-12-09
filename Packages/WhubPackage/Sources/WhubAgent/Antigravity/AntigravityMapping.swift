@@ -225,4 +225,28 @@ enum AntigravityMapping {
         let effort = items.first(where: { $0["id"] as? String == "thought_level" })?["currentValue"] as? String
         return options.first { $0.modelID == modelID && $0.effort == effort }
     }
+
+    static func skills(from update: [String: Any]) -> [AgentSkill]? {
+        guard let commands = update["availableCommands"] as? [[String: Any]] else { return nil }
+        var seen = Set<String>()
+        return commands.compactMap { entry -> AgentSkill? in
+            guard let name = entry["name"] as? String, !name.isEmpty, seen.insert(name).inserted else { return nil }
+            return AgentSkill(id: name, name: name, description: entry["description"] as? String ?? "")
+        }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    static func usage(from update: [String: Any]) -> (used: Int, size: Int)? {
+        guard let used = (update["used"] as? NSNumber)?.intValue,
+              let size = (update["size"] as? NSNumber)?.intValue,
+              used >= 0, size > 0 else { return nil }
+        return (used, size)
+    }
+
+    static func statusText(usage: (used: Int, size: Int)?) -> String {
+        guard let usage else { return "Context window:  Not reported" }
+        let remaining = max(0, min(100, Int((1 - Double(usage.used) / Double(usage.size)) * 100)))
+        let usedText = usage.used.formatted(.number)
+        let sizeText = usage.size.formatted(.number)
+        return "Context window:  \(remaining)% left (\(usedText) used / \(sizeText))"
+    }
 }
