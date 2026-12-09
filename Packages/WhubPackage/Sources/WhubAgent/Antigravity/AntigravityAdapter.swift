@@ -104,6 +104,18 @@ final class AntigravityAdapter: AgentAdapter {
         }
     }
 
+    func respond(to requestID: String, with response: AgentResponse) async throws {
+        guard case .ready = connection else {
+            throw AgentError(.closed, "Antigravityに接続されていません。")
+        }
+        guard let pending = pendingRequests[requestID] else {
+            throw AgentError(.notFound, "未回答の要求を確認できませんでした。")
+        }
+        let mapped = try AntigravityMapping.response(response, to: pending.request, params: pending.params)
+        try client.respond(id: pending.rpcID, result: mapped.result)
+        resolve(requestID, outcome: mapped.outcome)
+    }
+
     private func runPrompt(_ prompt: [[String: String]], sessionID: String) async {
         guard var active = turn else { return }
         if active.stopRequested {
@@ -197,7 +209,6 @@ final class AntigravityAdapter: AgentAdapter {
     func loadSkills() async throws -> [AgentSkill] { throw unsupported("スキル一覧の取得") }
     func loadStatus() async throws -> [AgentContent] { throw unsupported("状態の取得") }
     func changeModel(_ option: AgentModelOption) async throws { throw unsupported("モデル変更") }
-    func respond(to requestID: String, with response: AgentResponse) async throws { throw unsupported("承認・質問への回答") }
     func loadHistory(cursor: String?) async throws -> AgentHistoryPage { throw unsupported("履歴一覧の取得") }
     func resume(_ entry: AgentHistoryEntry) async throws -> AgentHistorySnapshot { throw unsupported("履歴の再開") }
 

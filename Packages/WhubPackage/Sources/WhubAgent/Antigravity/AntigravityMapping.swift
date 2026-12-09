@@ -46,4 +46,17 @@ enum AntigravityMapping {
             ))
         )
     }
+
+    static func response(_ response: AgentResponse, to request: AgentRequest,
+                         params: [String: Any]) throws -> (result: [String: Any], outcome: AgentRequestOutcome) {
+        guard case (.approval, .approval(let allow)) = (request.kind, response) else {
+            throw AgentError(.invalidInput, "要求に対応する種類の回答を指定してください。")
+        }
+        let targetKind = allow ? "allow_once" : "reject_once"
+        let options = params["options"] as? [[String: Any]] ?? []
+        guard let optionID = options.first(where: { $0["kind"] as? String == targetKind })?["optionId"] as? String else {
+            throw AgentError(.adapterFailed, "承認要求の選択肢を確認できませんでした。")
+        }
+        return (["outcome": ["outcome": "selected", "optionId": optionID]], allow ? .accepted : .declined)
+    }
 }

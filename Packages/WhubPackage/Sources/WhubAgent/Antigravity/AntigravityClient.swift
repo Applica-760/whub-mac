@@ -75,6 +75,10 @@ final class AntigravityClient {
         try write(["jsonrpc": "2.0", "method": method, "params": params])
     }
 
+    func respond(id: Any, result: [String: Any]) throws {
+        try write(["jsonrpc": "2.0", "id": id, "result": result])
+    }
+
     func rejectUnsupported(id: Any, method: String) throws {
         try write(["jsonrpc": "2.0", "id": id,
                    "error": ["code": -32601, "message": "Unsupported client method: \(method)"]])
