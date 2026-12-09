@@ -9,6 +9,22 @@ final class AntigravityAdapter: AgentAdapter {
         case idle, connecting, connected(directory: String), closed
     }
 
+    private enum Session {
+        case none, prepared(String), active(String)
+
+        var id: String? {
+            switch self {
+            case .none: nil
+            case .prepared(let id), .active(let id): id
+            }
+        }
+
+        var isActive: Bool {
+            if case .active = self { return true }
+            return false
+        }
+    }
+
     private struct Turn {
         let answerID = UUID().uuidString
         var markdown = ""
@@ -31,7 +47,9 @@ final class AntigravityAdapter: AgentAdapter {
     private let client: AntigravityClient
     private let emitter: AsyncStream<AgentEvent>.Continuation
     private var connection = Connection.idle
-    private var sessionID: String?
+    private var session = Session.none
+    private var modelOptions: [AgentModelOption] = []
+    private var selectedModelOption: AgentModelOption?
     private var replay: (sessionID: String, updates: [[String: Any]])?
     private var turn: Turn?
     private var promptTask: Task<Void, Never>?
@@ -91,7 +109,7 @@ final class AntigravityAdapter: AgentAdapter {
         guard var active = turn else { return }
         active.stopRequested = true
         turn = active
-        guard active.hasSentPrompt, let sessionID else { return }
+        guard active.hasSentPrompt, let sessionID = session.id else { return }
         do {
             try client.notify("session/cancel", ["sessionId": sessionID])
         } catch {
@@ -112,6 +130,47 @@ final class AntigravityAdapter: AgentAdapter {
         resolve(requestID, outcome: mapped.outcome)
     }
 
+    func loadModelOptions() async throws -> [AgentModelOption] {
+        guard case .connected(let directory) = connection else {
+            throw AgentError(.closed, "Antigravityに接続されていません。")
+        }
+        if session.id == nil {
+            _ = try await prepareSession(directory: directory)
+        }
+        guard !modelOptions.isEmpty else {
+            throw AgentError(.adapterFailed, "Antigravityのモデル一覧を取得できませんでした。")
+        }
+        if let selectedModelOption {
+            emitter.yield(.modelOptionChanged(selectedModelOption))
+        }
+        return modelOptions
+    }
+
+    func changeModel(_ option: AgentModelOption) async throws {
+        guard case .connected = connection else {
+            throw AgentError(.closed, "Antigravityに接続されていません。")
+        }
+        guard turn == nil, let sessionID = session.id,
+              let target = modelOptions.first(where: { $0.id == option.id }) else {
+            throw AgentError(.invalidInput, "現在選択できるモデルを指定してください。")
+        }
+        if target.modelID != selectedModelOption?.modelID {
+            let result = try await client.request("session/set_config_option", [
+                "sessionId": sessionID, "configId": "model", "value": target.modelID,
+            ])
+            selectedModelOption = AntigravityMapping.selectedModelOption(from: result["configOptions"], in: modelOptions)
+        }
+        if let effort = target.effort, effort != selectedModelOption?.effort {
+            let result = try await client.request("session/set_config_option", [
+                "sessionId": sessionID, "configId": "thought_level", "value": effort,
+            ])
+            selectedModelOption = AntigravityMapping.selectedModelOption(from: result["configOptions"], in: modelOptions)
+        }
+        if let selectedModelOption {
+            emitter.yield(.modelOptionChanged(selectedModelOption))
+        }
+    }
+
     func loadHistory(cursor: String?) async throws -> AgentHistoryPage {
         guard case .connected(let directory) = connection else {
             throw AgentError(.closed, "Antigravityに接続されていません。")
@@ -126,10 +185,14 @@ final class AntigravityAdapter: AgentAdapter {
         guard case .connected(let directory) = connection else {
             throw AgentError(.closed, "Antigravityに接続されていません。")
         }
-        guard sessionID == nil, turn == nil, replay == nil,
-              URL(fileURLWithPath: entry.directory).standardizedFileURL.path == directory,
+        guard !session.isActive, turn == nil, replay == nil,
+              entry.directory == directory,
               !entry.id.isEmpty else {
             throw AgentError(.conflict, "履歴は空のセッションで元の作業ディレクトリから再開してください。")
+        }
+        if case .prepared(let preparedID) = session {
+            _ = try? await client.request("session/close", ["sessionId": preparedID])
+            session = .none
         }
         replay = (sessionID: entry.id, updates: [])
         defer { replay = nil }
@@ -143,9 +206,29 @@ final class AntigravityAdapter: AgentAdapter {
             throw AgentError(.adapterFailed, "再開した会話のIDが一致しませんでした。")
         }
         let exchanges = AntigravityMapping.exchanges(replay?.updates ?? [])
-        sessionID = entry.id
+        applyModelCatalog(result)
+        session = .active(entry.id)
         emitter.yield(.conversationIDChanged(entry.id))
-        return AgentHistorySnapshot(entry: entry, exchanges: exchanges, selectedModelOption: nil)
+        return AgentHistorySnapshot(entry: entry, exchanges: exchanges, selectedModelOption: selectedModelOption)
+    }
+
+    private func prepareSession(directory: String) async throws -> String {
+        if let existing = session.id { return existing }
+        let created = try await client.request("session/new", ["cwd": directory, "mcpServers": []])
+        try Task.checkCancellation()
+        guard case .connected = connection else { throw CancellationError() }
+        guard let newID = created["sessionId"] as? String, !newID.isEmpty else {
+            throw AgentError(.adapterFailed, "AntigravityのセッションIDを取得できませんでした。")
+        }
+        session = .prepared(newID)
+        applyModelCatalog(created)
+        return newID
+    }
+
+    private func applyModelCatalog(_ result: [String: Any]) {
+        guard let catalog = AntigravityMapping.modelCatalog(result) else { return }
+        modelOptions = catalog.options
+        selectedModelOption = catalog.selected
     }
 
     private func runPrompt(_ prompt: [[String: String]], directory: String) async {
@@ -155,23 +238,14 @@ final class AntigravityAdapter: AgentAdapter {
             return
         }
         do {
-            let activeSessionID: String
-            if let existing = sessionID {
-                activeSessionID = existing
-            } else {
-                let created = try await client.request("session/new", ["cwd": directory, "mcpServers": []])
-                try Task.checkCancellation()
-                guard case .connected = connection else { throw CancellationError() }
-                guard let newID = created["sessionId"] as? String, !newID.isEmpty else {
-                    throw AgentError(.adapterFailed, "AntigravityのセッションIDを取得できませんでした。")
-                }
-                sessionID = newID
-                emitter.yield(.conversationIDChanged(newID))
-                if turn?.stopRequested == true {
-                    finish(.interrupted, status: .interrupted)
-                    return
-                }
-                activeSessionID = newID
+            let activeSessionID = try await prepareSession(directory: directory)
+            if !session.isActive {
+                session = .active(activeSessionID)
+                emitter.yield(.conversationIDChanged(activeSessionID))
+            }
+            if turn?.stopRequested == true {
+                finish(.interrupted, status: .interrupted)
+                return
             }
             guard var current = turn else { return }
             current.hasSentPrompt = true
@@ -198,7 +272,7 @@ final class AntigravityAdapter: AgentAdapter {
             replay?.updates.append(update)
             return
         }
-        guard let sessionID else { return }
+        guard let sessionID = session.id else { return }
         if let requestID {
             do {
                 guard turn != nil, params["sessionId"] == nil || params["sessionId"] as? String == sessionID else {
@@ -254,7 +328,9 @@ final class AntigravityAdapter: AgentAdapter {
 
     func close() {
         connection = .closed
-        sessionID = nil
+        session = .none
+        modelOptions.removeAll()
+        selectedModelOption = nil
         replay = nil
         pendingRequests.removeAll()
         turn = nil
@@ -265,10 +341,8 @@ final class AntigravityAdapter: AgentAdapter {
     }
 
     func sendAdditionalInput(_ input: [AgentInput]) async throws { throw unsupported("追加送信") }
-    func loadModelOptions() async throws -> [AgentModelOption] { throw unsupported("モデル一覧の取得") }
     func loadSkills() async throws -> [AgentSkill] { throw unsupported("スキル一覧の取得") }
     func loadStatus() async throws -> [AgentContent] { throw unsupported("状態の取得") }
-    func changeModel(_ option: AgentModelOption) async throws { throw unsupported("モデル変更") }
 
     private func unsupported(_ operation: String) -> AgentError {
         AgentError(.unsupported, "Antigravityの\(operation)には対応していません。")

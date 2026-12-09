@@ -185,4 +185,44 @@ enum AntigravityMapping {
         flush()
         return result
     }
+
+    static func modelCatalog(_ result: [String: Any]) -> (options: [AgentModelOption], selected: AgentModelOption?)? {
+        guard let configOptions = result["configOptions"] as? [[String: Any]],
+              let modelConfig = configOptions.first(where: { $0["id"] as? String == "model" }),
+              let modelEntries = modelConfig["options"] as? [[String: Any]] else { return nil }
+        let baseModelIDs = Set(modelEntries.compactMap { $0["value"] as? String })
+        let available = (result["models"] as? [String: Any])?["availableModels"] as? [[String: Any]] ?? []
+        var options: [AgentModelOption] = []
+        for entry in modelEntries {
+            guard let modelID = entry["value"] as? String, !modelID.isEmpty,
+                  let displayName = entry["name"] as? String else { continue }
+            let description = entry["description"] as? String ?? ""
+            let prefix = modelID + "-"
+            let efforts = available.compactMap { item -> (id: String, effort: String)? in
+                guard let id = item["modelId"] as? String, !baseModelIDs.contains(id), id.hasPrefix(prefix) else { return nil }
+                let effort = String(id.dropFirst(prefix.count))
+                return effort.isEmpty ? nil : (id, effort)
+            }
+            if efforts.isEmpty {
+                options.append(AgentModelOption(id: modelID, modelID: modelID, displayName: displayName,
+                                                description: description, effort: nil, isDefaultEffort: true))
+            } else {
+                for (index, item) in efforts.enumerated() {
+                    options.append(AgentModelOption(id: item.id, modelID: modelID, displayName: displayName,
+                                                    description: description, effort: item.effort,
+                                                    isDefaultEffort: index == 0))
+                }
+            }
+        }
+        return (options, selectedModelOption(from: configOptions, in: options))
+    }
+
+    static func selectedModelOption(from configOptions: Any?, in options: [AgentModelOption]) -> AgentModelOption? {
+        guard let items = configOptions as? [[String: Any]],
+              let modelID = items.first(where: { $0["id"] as? String == "model" })?["currentValue"] as? String else {
+            return nil
+        }
+        let effort = items.first(where: { $0["id"] as? String == "thought_level" })?["currentValue"] as? String
+        return options.first { $0.modelID == modelID && $0.effort == effort }
+    }
 }
