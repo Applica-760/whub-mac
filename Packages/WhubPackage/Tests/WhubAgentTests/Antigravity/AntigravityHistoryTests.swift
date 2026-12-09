@@ -2,7 +2,6 @@ import Foundation
 import Testing
 @testable import WhubAgent
 
-// 未作成：AG-F-020：履歴復元時にツール呼び出しを復元し、ツールのみのターンも独立したやり取りとして扱う。
 @Suite @MainActor
 struct AntigravityHistoryTests {
     private static let workspace = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).standardizedFileURL.path
@@ -192,6 +191,53 @@ struct AntigravityHistoryTests {
         #expect(completed.exchanges.map(Self.answerMarkdown) == ["最初の回答", "続きの回答"])
     }
 
+    // AG-F-020：履歴復元時にツール呼び出しを復元し、ツールのみのターンも独立したやり取りとして扱う。
+    @Test(.timeLimit(.minutes(1)))
+    func restoresToolCallsAndSplitsToolOnlyTurnsOnResume() async throws {
+        let entry = Self.historyEntry(id: "history-tools")
+        let adapter = AntigravityAdapter(request: { method, _, receive in
+            switch method {
+            case "initialize":
+                return ["protocolVersion": 1]
+            case "session/load":
+                for update: [String: Any] in [
+                    ["sessionUpdate": "user_message_chunk", "content": ["type": "text", "text": "設定ファイルを確認して"]],
+                    ["sessionUpdate": "tool_call", "toolCallId": "read-1", "title": "設定ファイルを読む", "kind": "read", "status": "pending"],
+                    ["sessionUpdate": "tool_call_update", "toolCallId": "read-1", "status": "completed"],
+                    ["sessionUpdate": "user_message_chunk", "content": ["type": "text", "text": "結果を一言で"]],
+                    ["sessionUpdate": "tool_call", "toolCallId": "run-1", "title": "検証を実行", "kind": "execute", "status": "failed"],
+                    ["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "問題ありません"]],
+                ] {
+                    try receive(try Self.updateLine(sessionID: entry.id, update: update))
+                }
+                return ["sessionId": entry.id]
+            default:
+                throw AgentError(.unsupported, "想定外のACP要求を受け取った。\(method)")
+            }
+        })
+        defer { adapter.close() }
+
+        try await adapter.connect(directory: Self.workspace)
+        let snapshot = try await adapter.resume(entry)
+
+        try #require(snapshot.exchanges.count == 2)
+        #expect(snapshot.exchanges.map(\.status) == [.completed, .completed])
+        #expect(snapshot.exchanges.map(\.input) == [[.text("設定ファイルを確認して")], [.text("結果を一言で")]])
+        #expect(snapshot.exchanges.map(Self.answerMarkdown) == [nil, "問題ありません"])
+
+        let firstTools = Self.toolUses(snapshot.exchanges[0])
+        try #require(firstTools.count == 1)
+        #expect(firstTools[0].id == "read-1")
+        #expect(firstTools[0].tool.name == "設定ファイルを読む")
+        #expect(firstTools[0].status == .completed)
+
+        let secondTools = Self.toolUses(snapshot.exchanges[1])
+        try #require(secondTools.count == 1)
+        #expect(secondTools[0].id == "run-1")
+        #expect(secondTools[0].tool.name == "検証を実行")
+        #expect(secondTools[0].status == .failed)
+    }
+
     private func waitForState(
         runtime: AgentRuntime,
         sessionID: UUID,
@@ -218,6 +264,13 @@ struct AntigravityHistoryTests {
             }
         }
         return nil
+    }
+
+    private static func toolUses(_ exchange: AgentExchange) -> [AgentToolUse] {
+        exchange.outputs.compactMap { output in
+            if case .toolUse(let toolUse) = output { return toolUse }
+            return nil
+        }
     }
 
     private static func updateLine(sessionID: String, update: [String: Any]) throws -> Data {
