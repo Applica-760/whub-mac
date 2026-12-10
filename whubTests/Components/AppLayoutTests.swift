@@ -15,8 +15,8 @@ import Testing
 struct AppLayoutTests {
     @Test func keepsDetailVisibleWhenWideColumnsShrink() async throws {
         let wideFrame = NSRect(x: 0, y: 0, width: 2560, height: 1440)
-        let window = NSWindow(contentRect: wideFrame, styleMask: [.titled, .resizable, .fullSizeContentView],
-                              backing: .buffered, defer: false)
+        let window = UnconstrainedLayoutWindow(contentRect: wideFrame, styleMask: [.titled, .resizable, .fullSizeContentView],
+                                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
         window.contentViewController = NSHostingController(rootView:
@@ -37,17 +37,19 @@ struct AppLayoutTests {
         let content = try #require(window.contentView)
         try await waitForEditorTest {
             window.layoutIfNeeded()
-            return tabTestViews(in: content, of: NSSplitView.self).count == 3
+            let splits = tabTestViews(in: content, of: NSSplitView.self)
+            return splits.count == 3 && splits[0].bounds.width == wideFrame.width && splits[1].bounds.width >= 1840
         }
         let splits = tabTestViews(in: content, of: NSSplitView.self)
         let sidebar = try #require(splits.first?.arrangedSubviews.first)
         let inspector = try #require(splits.dropFirst().first?.arrangedSubviews.last)
         let detail = try #require(splits.last)
-        splits[1].setPosition(600, ofDividerAt: 0)
         splits[0].setPosition(640, ofDividerAt: 0)
         window.layoutIfNeeded()
+        splits[1].setPosition(splits[1].bounds.width - 1200, ofDividerAt: 0)
+        window.layoutIfNeeded()
         try #require(sidebar.frame.width == 640)
-        try #require(inspector.frame.width == 1200)
+        try #require(inspector.frame.width == 1200, "window=\(window.frame) splits=\(splits.map(\.frame))")
 
         for width in [1356, 1000, 2560] {
             window.setFrame(NSRect(x: 0, y: 0, width: width, height: 1440), display: false)
@@ -57,5 +59,11 @@ struct AppLayoutTests {
             }
             #expect(detail.frame.width >= 200)
         }
+    }
+}
+
+private final class UnconstrainedLayoutWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
     }
 }

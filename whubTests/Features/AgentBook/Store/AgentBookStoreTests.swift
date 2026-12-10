@@ -99,9 +99,11 @@ struct AgentBookStoreTests {
         defer { pendingBook.disconnect() }
         let original = pendingBook.selectedTabID
         let loading = Task { await pendingBook.resume(entry, replacing: original) }
-        #expect(await testEventually { reply != nil })
+        defer { reply?.resume(throwing: CancellationError()) }
+        try #require(await testEventually { reply != nil })
         pendingBook.remove(original)
         reply?.resume(returning: AgentHistorySnapshot(entry: entry, exchanges: [], selectedModelOption: nil))
+        reply = nil
         #expect(await loading.value == false)
         #expect(pendingBook.tabs.count == 1 && pendingBook.selectedTabID != original)
     }
