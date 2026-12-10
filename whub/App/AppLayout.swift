@@ -12,27 +12,32 @@ struct AppLayout<Content: View, Sidebar: View, Bottom: View, Inspector: View, To
     @ToolbarContentBuilder let toolbar: Toolbar
 
     var body: some View {
-        GeometryReader { geometry in
-            let sidebarMin: CGFloat = 200
-            let inspectorMin: CGFloat = 500
-            let extraWidth = geometry.size.width - 200 - sidebarMin - inspectorMin
-            let sidebarMax = min(640, sidebarMin + extraWidth / 2)
-            let inspectorMax = min(1200, inspectorMin + extraWidth - (sidebarMax - sidebarMin))
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 640)
+        } detail: {
+            BottomSplit(showsBottom: showsBottom, content: content, bottom: bottom)
+                .frame(minWidth: 200)
+        }
+        .navigationSplitViewStyle(.balanced)
+        .inspector(isPresented: $showsInspector) {
+            inspector
+                .inspectorColumnWidth(min: 500, ideal: 600, max: 1200)
+        }
+        .toolbar {
+            toolbar
+        }
+    }
 
-            NavigationSplitView(columnVisibility: $columnVisibility) {
-                sidebar
-                    .navigationSplitViewColumnWidth(min: sidebarMin, ideal: 240, max: sidebarMax)
-            } detail: {
-                BottomSplit(showsBottom: showsBottom, content: content, bottom: bottom)
-                    .inspector(isPresented: $showsInspector) {
-                        inspector
-                            .inspectorColumnWidth(min: inspectorMin, ideal: min(600, inspectorMax), max: inspectorMax)
-                    }
-                    .toolbar {
-                        toolbar
-                    }
-            }
-            .navigationSplitViewStyle(.balanced)
+    private struct Hosted<Body: View>: View {
+        let content: Body
+        let environment: EnvironmentValues
+        let isActive: Bool
+
+        var body: some View {
+            content
+                .environment(\.self, environment)
+                .environment(\.isRetainedPageActive, environment.isRetainedPageActive && isActive)
         }
     }
 
@@ -42,21 +47,31 @@ struct AppLayout<Content: View, Sidebar: View, Bottom: View, Inspector: View, To
         let bottom: Bottom
 
         func makeNSViewController(context: Context) -> ContentController {
-            ContentController()
+            ContentController(content: content, bottom: bottom, environment: context.environment)
         }
 
         func updateNSViewController(_ controller: ContentController, context: Context) {
-            let environment = context.environment
-            controller.top.rootView = AnyView(content.environment(\.self, environment))
-            controller.bottom.rootView = AnyView(bottom.environment(\.self, environment))
-            controller.setShowsBottom(showsBottom)
+            controller.update(showsBottom: showsBottom, content: content, bottom: bottom, environment: context.environment)
         }
 
         final class ContentController: NSSplitViewController {
-            let top = NSHostingController(rootView: AnyView(EmptyView()))
-            let bottom = NSHostingController(rootView: AnyView(EmptyView()))
+            let top: NSHostingController<Hosted<Content>>
+            let bottom: NSHostingController<Hosted<Bottom>>
             lazy var bottomItem = NSSplitViewItem(viewController: bottom)
             var bottomHeight: CGFloat = 240
+
+            init(content: Content, bottom: Bottom, environment: EnvironmentValues) {
+                top = NSHostingController(rootView: Hosted(content: content, environment: environment, isActive: true))
+                self.bottom = NSHostingController(rootView: Hosted(content: bottom, environment: environment, isActive: false))
+                top.sizingOptions = []
+                self.bottom.sizingOptions = []
+                super.init(nibName: nil, bundle: nil)
+            }
+
+            @available(*, unavailable)
+            required init?(coder: NSCoder) {
+                fatalError("init(coder:) has not been implemented")
+            }
 
             override func loadView() {
                 let split = NSSplitView()
@@ -70,6 +85,12 @@ struct AppLayout<Content: View, Sidebar: View, Bottom: View, Inspector: View, To
                 super.viewDidLoad()
                 bottomItem.minimumThickness = 150
                 addSplitViewItem(NSSplitViewItem(viewController: top))
+            }
+
+            func update(showsBottom: Bool, content: Content, bottom: Bottom, environment: EnvironmentValues) {
+                top.rootView = Hosted(content: content, environment: environment, isActive: true)
+                self.bottom.rootView = Hosted(content: bottom, environment: environment, isActive: showsBottom)
+                setShowsBottom(showsBottom)
             }
 
             func setShowsBottom(_ shows: Bool) {
