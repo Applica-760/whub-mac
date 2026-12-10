@@ -232,6 +232,7 @@ final class AntigravityAdapter: AgentAdapter {
         if let loadedID = result["sessionId"] as? String, loadedID != entry.id {
             throw AgentError(.adapterFailed, "再開した会話のIDが一致しませんでした。")
         }
+        try await acceptWorkspaceEditsIfAvailable(in: result, sessionID: entry.id)
         let exchanges = AntigravityMapping.exchanges(replay?.updates ?? [])
         applyModelCatalog(result)
         session = .active(entry.id)
@@ -254,6 +255,7 @@ final class AntigravityAdapter: AgentAdapter {
             guard let newID = created["sessionId"] as? String, !newID.isEmpty else {
                 throw AgentError(.adapterFailed, "AntigravityのセッションIDを取得できませんでした。")
             }
+            try await acceptWorkspaceEditsIfAvailable(in: created, sessionID: newID)
             session = .prepared(newID)
             applyModelCatalog(created)
             return newID
@@ -264,6 +266,22 @@ final class AntigravityAdapter: AgentAdapter {
         try Task.checkCancellation()
         guard case .connected = connection else { throw CancellationError() }
         return id
+    }
+
+    private func acceptWorkspaceEditsIfAvailable(in result: [String: Any], sessionID: String) async throws {
+        let acceptEdits = "accept-edits"
+        guard let configOptions = result["configOptions"] as? [[String: Any]],
+              let mode = configOptions.first(where: { $0["category"] as? String == "mode" }),
+              mode["currentValue"] as? String == "default",
+              let configID = mode["id"] as? String,
+              let options = mode["options"] as? [[String: Any]],
+              options.contains(where: { $0["value"] as? String == acceptEdits }) else { return }
+
+        _ = try await client.request("session/set_config_option", [
+            "sessionId": sessionID, "configId": configID, "value": acceptEdits,
+        ])
+        try Task.checkCancellation()
+        guard case .connected = connection else { throw CancellationError() }
     }
 
     private func applyModelCatalog(_ result: [String: Any]) {
