@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | WhubCore | GUI／CLIの保存モデル、SSHの共通処理 | なし |
 | WhubGit | Git状態・ファイル差分・行差分の取得と差分ツリーの構築。Foundationのみを利用 | なし |
-| WhubAgent | Local／Remote共通のAgent実行・会話状態・モデル、Codex・Claude Codeとの接続 | なし |
+| WhubAgent | Local／Remote共通のAgent実行・会話状態・モデル、Codex・Claude Code・Antigravityとの接続 | なし |
 | WhubClient | Files／Git／Agent／ManagerのHTTP通信とRemote Agentの状態同期 | WhubAgent |
 | WhubCLI | Project一覧の出力、登録HostへのSSH接続。実行ファイルは`whub-mac` | WhubCore |
 | WhubServer | Files／Git／Agent／Manager APIとServer更新。実行ファイルは`whub-server` | WhubAgent、WhubGit、Hummingbird |
@@ -21,6 +21,7 @@ GUIはWhubCore・WhubGit・WhubAgent・WhubClientを利用する。WhubClientか
 | --- | --- |
 | `Package.swift` | 製品・ターゲット・依存関係の定義 |
 | `Sources/<ターゲット名>/` | 各ターゲットの実装 |
+| `Tests/WhubAgentTests/` | Antigravityアダプターの単体テスト |
 | `Tests/WhubCoreTests/` | SSH接続状態のテスト |
 | `Tests/WhubGitTests/` | Gitファイル差分・差分ツリーのテスト |
 | `Tests/WhubServerTests/` | Files／Git／Agent／Manager API、ビルド・リリース処理のテスト |
