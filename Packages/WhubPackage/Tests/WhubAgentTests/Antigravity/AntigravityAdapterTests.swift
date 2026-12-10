@@ -284,6 +284,53 @@ struct AntigravityAdapterTests {
         }
     }
 
+    // AG-F-013 境界条件：接続直後の並行取得で session/new を1回にまとめ、直後に届く通知を待ってスキルを返す。
+    @Test(.timeLimit(.minutes(1)))
+    func coalescesSessionCreationAndWaitsForPostNewSkillsNotification() async throws {
+        let sessionID = "concurrent-skill-session"
+        var sessionNewCount = 0
+        @MainActor final class Ref { var client: AntigravityClient? }
+        let ref = Ref()
+        let client = AntigravityClient(request: { method, _, _ in
+            switch method {
+            case "initialize":
+                return ["protocolVersion": 1]
+            case "session/new":
+                sessionNewCount += 1
+                try await Task.sleep(for: .milliseconds(20))
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(20))
+                    try? ref.client?.receive(try Self.updateLine(sessionID: sessionID, update: [
+                        "sessionUpdate": "available_commands_update",
+                        "availableCommands": [["name": "delayed-skill", "description": "遅延通知"]],
+                    ]))
+                }
+                return [
+                    "sessionId": sessionID,
+                    "configOptions": [[
+                        "id": "model", "category": "model", "type": "select",
+                        "currentValue": "model-alpha",
+                        "options": [["value": "model-alpha", "name": "Model Alpha"]],
+                    ]],
+                ]
+            default:
+                throw AgentError(.unsupported, "想定外のACP要求を受け取った。\(method)")
+            }
+        })
+        ref.client = client
+        let adapter = AntigravityAdapter(client: client)
+        defer { adapter.close() }
+
+        try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
+        async let modelsTask = adapter.loadModelOptions()
+        async let skillsTask = adapter.loadSkills()
+        let (models, skills) = try await (modelsTask, skillsTask)
+
+        #expect(sessionNewCount == 1)
+        #expect(models.map(\.modelID) == ["model-alpha"])
+        #expect(skills == [AgentSkill(id: "delayed-skill", name: "delayed-skill", description: "遅延通知")])
+    }
+
     private func replay(_ updates: [(sessionID: String, update: [String: Any])]) async throws -> [AgentOutput] {
         let sessionID = "session-1"
         let adapter = AntigravityAdapter(request: { method, _, receive in

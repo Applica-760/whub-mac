@@ -48,10 +48,11 @@ final class AntigravityAdapter: AgentAdapter {
     private let emitter: AsyncStream<AgentEvent>.Continuation
     private var connection = Connection.idle
     private var session = Session.none
+    private var prepareTask: Task<String, any Error>?
     private var modelOptions: [AgentModelOption] = []
     private var selectedModelOption: AgentModelOption?
-    private var skills: [AgentSkill] = []
-    private var usage: (used: Int, size: Int)?
+    private var skillsBySession: [String: [AgentSkill]] = [:]
+    private var usageBySession: [String: (used: Int, size: Int)] = [:]
     private var replay: (sessionID: String, updates: [[String: Any]])?
     private var turn: Turn?
     private var promptTask: Task<Void, Never>?
@@ -177,16 +178,20 @@ final class AntigravityAdapter: AgentAdapter {
         guard case .connected(let directory) = connection else {
             throw AgentError(.closed, "Antigravityに接続されていません。")
         }
-        if session.id == nil { _ = try await prepareSession(directory: directory) }
-        return skills
+        let sessionID = try await prepareSession(directory: directory)
+        let deadline = ContinuousClock.now + .milliseconds(500)
+        while skillsBySession[sessionID] == nil, case .connected = connection, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return skillsBySession[sessionID] ?? []
     }
 
     func loadStatus() async throws -> [AgentContent] {
         guard case .connected(let directory) = connection else {
             throw AgentError(.closed, "Antigravityに接続されていません。")
         }
-        if session.id == nil { _ = try await prepareSession(directory: directory) }
-        return [.code(AntigravityMapping.statusText(usage: usage))]
+        let sessionID = try await prepareSession(directory: directory)
+        return [.code(AntigravityMapping.statusText(usage: usageBySession[sessionID]))]
     }
 
     func loadHistory(cursor: String?) async throws -> AgentHistoryPage {
@@ -208,11 +213,13 @@ final class AntigravityAdapter: AgentAdapter {
               !entry.id.isEmpty else {
             throw AgentError(.conflict, "履歴は空のセッションで元の作業ディレクトリから再開してください。")
         }
+        prepareTask?.cancel()
+        prepareTask = nil
         if case .prepared(let preparedID) = session {
             _ = try? await client.request("session/close", ["sessionId": preparedID])
             session = .none
-            skills.removeAll()
-            usage = nil
+            skillsBySession.removeValue(forKey: preparedID)
+            usageBySession.removeValue(forKey: preparedID)
         }
         replay = (sessionID: entry.id, updates: [])
         defer { replay = nil }
@@ -234,15 +241,29 @@ final class AntigravityAdapter: AgentAdapter {
 
     private func prepareSession(directory: String) async throws -> String {
         if let existing = session.id { return existing }
-        let created = try await client.request("session/new", ["cwd": directory, "mcpServers": []])
+        if let inFlight = prepareTask {
+            let id = try await inFlight.value
+            try Task.checkCancellation()
+            guard case .connected = connection else { throw CancellationError() }
+            return id
+        }
+        let task = Task<String, any Error> {
+            let created = try await client.request("session/new", ["cwd": directory, "mcpServers": []])
+            try Task.checkCancellation()
+            guard case .connected = connection else { throw CancellationError() }
+            guard let newID = created["sessionId"] as? String, !newID.isEmpty else {
+                throw AgentError(.adapterFailed, "AntigravityのセッションIDを取得できませんでした。")
+            }
+            session = .prepared(newID)
+            applyModelCatalog(created)
+            return newID
+        }
+        prepareTask = task
+        defer { if prepareTask == task { prepareTask = nil } }
+        let id = try await task.value
         try Task.checkCancellation()
         guard case .connected = connection else { throw CancellationError() }
-        guard let newID = created["sessionId"] as? String, !newID.isEmpty else {
-            throw AgentError(.adapterFailed, "AntigravityのセッションIDを取得できませんでした。")
-        }
-        session = .prepared(newID)
-        applyModelCatalog(created)
-        return newID
+        return id
     }
 
     private func applyModelCatalog(_ result: [String: Any]) {
@@ -286,11 +307,24 @@ final class AntigravityAdapter: AgentAdapter {
     private func receive(_ method: String, params: [String: Any], requestID: Any? = nil) {
         guard case .connected = connection else { return }
         if requestID == nil, method == "session/update",
-           let currentReplay = replay,
-           params["sessionId"] as? String == currentReplay.sessionID,
+           let updateSessionID = params["sessionId"] as? String,
            let update = params["update"] as? [String: Any] {
-            replay?.updates.append(update)
-            return
+            switch update["sessionUpdate"] as? String {
+            case "available_commands_update":
+                if let loaded = AntigravityMapping.skills(from: update) { skillsBySession[updateSessionID] = loaded }
+                return
+            case "usage_update":
+                if let updated = AntigravityMapping.usage(from: update) {
+                    usageBySession[updateSessionID] = updated
+                }
+                return
+            default:
+                break
+            }
+            if let currentReplay = replay, updateSessionID == currentReplay.sessionID {
+                replay?.updates.append(update)
+                return
+            }
         }
         guard let sessionID = session.id else { return }
         if let requestID {
@@ -311,17 +345,6 @@ final class AntigravityAdapter: AgentAdapter {
         guard method == "session/update",
               params["sessionId"] as? String == sessionID,
               let update = params["update"] as? [String: Any] else { return }
-
-        switch update["sessionUpdate"] as? String {
-        case "available_commands_update":
-            if let loaded = AntigravityMapping.skills(from: update) { skills = loaded }
-            return
-        case "usage_update":
-            if let updated = AntigravityMapping.usage(from: update) { usage = updated }
-            return
-        default:
-            break
-        }
 
         guard var active = turn else { return }
 
@@ -361,10 +384,12 @@ final class AntigravityAdapter: AgentAdapter {
     func close() {
         connection = .closed
         session = .none
+        prepareTask?.cancel()
+        prepareTask = nil
         modelOptions.removeAll()
         selectedModelOption = nil
-        skills.removeAll()
-        usage = nil
+        skillsBySession.removeAll()
+        usageBySession.removeAll()
         replay = nil
         pendingRequests.removeAll()
         turn = nil
