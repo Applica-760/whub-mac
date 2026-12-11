@@ -2,12 +2,6 @@ import Foundation
 import SwiftData
 import WhubCore
 
-enum MainSyncDifference: Equatable {
-    case behind
-    case ahead
-    case diverged
-}
-
 enum WorktreeCreateError: LocalizedError, Equatable {
     case projectNotFound(String)
     case issueNotFound(Int)
@@ -30,13 +24,11 @@ enum WorktreeCreateError: LocalizedError, Equatable {
 
 @MainActor
 enum WorktreeCreate {
-    typealias GHRunner = ([String]) throws -> (status: Int32, standardError: String)
-
     static func run(
         projectName: String,
         issueNumber: String,
         makeContainer: () throws -> ModelContainer = Container.make,
-        runGH: GHRunner = Self.runGH
+        runGH: GHCommand.Runner = GHCommand.run
     ) throws {
         let container = try makeContainer()
         let store = ProjectStore(context: container.mainContext)
@@ -48,6 +40,9 @@ enum WorktreeCreate {
         }
 
         try verifyIssue(number, repository: repositoryArgument(from: gitURL), runGH: runGH)
+        if let difference = try GitCommand.mainSyncDifference(at: project.path) {
+            throw WorktreeCreateError.mainNotSynced(difference)
+        }
         throw WorktreeCreateError.notImplemented
     }
 
@@ -57,7 +52,7 @@ enum WorktreeCreate {
         return host + repositoryURL.path()
     }
 
-    private static func verifyIssue(_ number: Int, repository: String, runGH: GHRunner) throws {
+    private static func verifyIssue(_ number: Int, repository: String, runGH: GHCommand.Runner) throws {
         let result = try runGH(["issue", "view", String(number), "--repo", repository, "--json", "number"])
         let message = result.standardError.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -66,18 +61,5 @@ enum WorktreeCreate {
             throw WorktreeCreateError.issueNotFound(number)
         }
         throw WorktreeCreateError.issueLookupFailed(message)
-    }
-
-    private nonisolated static func runGH(_ arguments: [String]) throws -> (status: Int32, standardError: String) {
-        let process = Process()
-        let stderr = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["gh"] + arguments
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = stderr
-        try process.run()
-        let message = String(decoding: stderr.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        process.waitUntilExit()
-        return (process.terminationStatus, message)
     }
 }
