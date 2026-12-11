@@ -13,6 +13,7 @@ let localProducts: [Product] = [
 let localTargets: [Target] = [
     .target(name: "WhubCore"),
     .executableTarget(name: "WhubCLI", dependencies: ["WhubCore"]),
+    .testTarget(name: "WhubCLITests", dependencies: ["WhubCLI", "WhubCore"], path: "Tests/WhubCLI"),
     .testTarget(name: "WhubCoreTests", dependencies: ["WhubCore"]),
 ]
 #endif
