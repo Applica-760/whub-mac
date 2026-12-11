@@ -2,10 +2,17 @@ import Foundation
 import SwiftData
 import WhubCore
 
+enum MainSyncDifference: Equatable {
+    case behind
+    case ahead
+    case diverged
+}
+
 enum WorktreeCreateError: LocalizedError, Equatable {
     case projectNotFound(String)
     case issueNotFound(Int)
     case issueLookupFailed(String)
+    case mainNotSynced(MainSyncDifference)
     case notImplemented
 
     var errorDescription: String? {
@@ -13,6 +20,9 @@ enum WorktreeCreateError: LocalizedError, Equatable {
         case let .projectNotFound(name): "Project was not found: \(name)"
         case let .issueNotFound(number): "Issue was not found: \(number)"
         case let .issueLookupFailed(reason): reason
+        case .mainNotSynced(.behind): "Local main is behind origin/main."
+        case .mainNotSynced(.ahead): "Local main is ahead of origin/main."
+        case .mainNotSynced(.diverged): "Local main and origin/main have diverged."
         case .notImplemented: "Worktree creation is not implemented yet."
         }
     }
