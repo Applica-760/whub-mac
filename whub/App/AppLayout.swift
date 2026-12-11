@@ -19,7 +19,6 @@ struct AppLayout<Content: View, Sidebar: View, Bottom: View, Inspector: View, To
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 640)
         } detail: {
             BottomSplit(showsBottom: showsBottom, content: content, bottom: bottom)
-                .frame(minWidth: 200)
         }
         .navigationSplitViewStyle(.balanced)
         .inspector(isPresented: $showsInspector) {
@@ -31,7 +30,11 @@ struct AppLayout<Content: View, Sidebar: View, Bottom: View, Inspector: View, To
         }
         .background(WindowResizeObserver(collapseWidth: inspectorCollapseWidth) {
             if showsInspector {
-                showsInspector = false
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    showsInspector = false
+                }
             }
         })
     }
@@ -83,9 +86,7 @@ struct AppLayout<Content: View, Sidebar: View, Bottom: View, Inspector: View, To
                 let previousWidth = lastWidth
                 lastWidth = newWidth
                 if let previousWidth, previousWidth >= collapseWidth, newWidth < collapseWidth {
-                    Task { @MainActor [weak self] in
-                        self?.onCollapseInspector()
-                    }
+                    onCollapseInspector()
                 }
             }
 
