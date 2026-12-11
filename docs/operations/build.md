@@ -47,7 +47,7 @@ xcodebuild build \
 ```
 
 終了コードが0であることと、`command -v whub` が更新した `.build/out/Products/Debug/whub` を指すことを確認する。
-利用中のGUIはユーザに再起動を依頼し、`whub host` でSSH接続後に⌘Tで新規タブを開いて停止しないことを確認してもらう。
+利用中のGUIはユーザに再起動を依頼し、`whub host <Host.name>` でSSH接続後に⌘Tで新規タブを開いて停止しないことを確認してもらう。
 このCLIのビルドと動作確認は2026-10-04にprojectで実施済み。
 
 ## Archive（projectのみ）
