@@ -169,7 +169,7 @@ struct CodexAgentModelTests {
         #expect(!store.isChangingModel)
     }
 
-    @Test func storeBlocksConcurrentModelChangesAndIgnoresLateResponse() async {
+    @Test func storeBlocksConcurrentModelChangesAndIgnoresLateResponse() async throws {
         let backend = TestAgentSession()
         var reply: CheckedContinuation<Void, Never>?
         backend.changeModelAction = { _ in await withCheckedContinuation { reply = $0 } }
@@ -177,13 +177,18 @@ struct CodexAgentModelTests {
         await store.connect(directory: "/project")
         let option = AgentModelOption(id: "new", modelID: "new", displayName: "New", description: "", effort: "high", isDefaultEffort: true)
         let changing = Task { await store.changeModel(option) }
-        #expect(await testEventually { reply != nil })
-        #expect(store.isChangingModel && !store.canSend)
+        defer {
+            store.disconnect()
+            reply?.resume()
+        }
+        try #require(await testEventually { reply != nil && store.isChangingModel })
+        #expect(!store.canSend)
         await store.changeModel(option)
         #expect(backend.changedOptions.count == 1)
         store.disconnect()
         backend.emit(.modelOptionChanged(option))
         reply?.resume()
+        reply = nil
         await changing.value
         #expect(store.selectedModelOption == nil)
     }

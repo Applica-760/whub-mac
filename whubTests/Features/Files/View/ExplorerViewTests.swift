@@ -5,7 +5,7 @@ import Testing
 import WhubCore
 @testable import whub
 
-@Suite @MainActor
+@Suite(.serialized) @MainActor
 struct ExplorerViewTests {
     @Test func disclosureTracksOpeningRestorationAndNameEditing() throws {
         let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

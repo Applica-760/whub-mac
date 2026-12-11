@@ -9,11 +9,12 @@ import WhubCore
 
 @MainActor
 func testEventually(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<200 {
-        if condition() { return true }
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !condition() {
+        guard ContinuousClock.now < deadline else { return false }
         try? await Task.sleep(for: .milliseconds(5))
     }
-    return condition()
+    return true
 }
 
 func testHistoryEntry(_ id: String = "thread-1", directory: String = FileManager.default.currentDirectoryPath) -> AgentHistoryEntry {

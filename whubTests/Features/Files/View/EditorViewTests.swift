@@ -497,14 +497,20 @@ struct EditorViewTests {
     @Test func diffRendererIsReadOnlyAlignedAndScrollsTogether() async throws {
         let before = (0..<100).map { "line\($0) " + String(repeating: "content ", count: 30) + "\n" }.joined()
         let after = (0..<30).map { "inserted\($0)\n" }.joined() + before
+        let frame = NSRect(x: 0, y: 0, width: 900, height: 400)
+        let window = NSWindow(contentRect: frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
         let host = NSHostingView(rootView: DiffView(before: before, after: after,
                                                   fileURL: URL(fileURLWithPath: "/file.swift")))
-        host.frame = NSRect(x: 0, y: 0, width: 900, height: 400)
+        host.frame = frame
+        window.contentView = host
         func editors(in view: NSView) -> [CodeTextView] {
             if let editor = view as? CodeTextView { return [editor] }
             return view.subviews.flatMap { editors(in: $0) }
         }
         try await waitForEditorTest {
+            window.layoutIfNeeded()
             host.layoutSubtreeIfNeeded()
             return editors(in: host).count == 2
         }
@@ -545,9 +551,13 @@ struct EditorViewTests {
         let point = left.convert(NSPoint(x: rect.midX + left.textContainerOrigin.x,
                                          y: rect.midY + left.textContainerOrigin.y), to: nil)
         let click = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
-                                                   windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+                                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         left.mouseDown(with: click)
-        try await waitForEditorTest { left.diffLines?.contains(where: { $0.foldedRange != nil }) == false }
+        try await waitForEditorTest {
+            window.layoutIfNeeded()
+            host.layoutSubtreeIfNeeded()
+            return left.diffLines?.contains(where: { $0.foldedRange != nil }) == false
+        }
         #expect(right.diffLines?.contains(where: { $0.foldedRange != nil }) == false)
         withExtendedLifetime(host) {}
     }
