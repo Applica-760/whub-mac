@@ -10,7 +10,7 @@
 | WhubGit | Git状態・ファイル差分・行差分の取得と差分ツリーの構築。Foundationのみを利用 | なし |
 | WhubAgent | Local／Remote共通のAgent実行・会話状態・モデル、Codex・Claude Code・Antigravityとの接続 | なし |
 | WhubClient | Files／Git／Agent／ManagerのHTTP通信とRemote Agentの状態同期 | WhubAgent |
-| WhubCLI | Project一覧の出力、登録HostへのSSH接続。実行ファイルは`whub` | WhubCore |
+| WhubCLI | `whub projects` でProject名の一覧をJSON出力。`whub host <Host.name>` で登録HostへSSH接続 | WhubCore |
 | WhubServer | Files／Git／Agent／Manager APIとServer更新。実行ファイルは`whub-server` | WhubAgent、WhubGit、Hummingbird |
 
 GUIはWhubCore・WhubGit・WhubAgent・WhubClientを利用する。WhubClientからWhubServerへの接続はHTTP通信であり、ターゲット間の依存ではない。
