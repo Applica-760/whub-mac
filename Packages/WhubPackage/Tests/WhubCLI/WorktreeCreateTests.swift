@@ -95,7 +95,7 @@ import WhubCore
         let script = #"""
         #!/bin/sh
         printf '%s\n' "$@" > "$WHUB_TEST_ISSUE_QUERY"
-        printf '%s\n' 'issue not found' >&2
+        printf '%s\n' 'GraphQL: Could not resolve to an issue or pull request with the number of \#(issueNumber). (repository.issue)' >&2
         exit 1
         """#
         try script.write(to: gh, atomically: true, encoding: .utf8)
