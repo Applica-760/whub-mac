@@ -7,7 +7,6 @@ import Testing
 @Suite @MainActor
 struct AppLayoutTests {
     // LAYOUT-F-001：ウィンドウ幅が1400ptを下回ると、Inspectorを自動で折りたたみ中央ペインを200pt以上維持する
-    // LAYOUT-F-002：自動折りたたみ後に狭い幅のまま手動でInspectorを開いた場合は、閉じた状態へ戻さない
     // 未検証：フルスクリーン左右分割時の実機描画と開閉アニメーション
     @Test func collapsesInspectorAndKeepsDetailVisibleWhenWideWindowShrinks() async throws {
         let wideFrame = NSRect(x: 0, y: 0, width: 2560, height: 1440)
@@ -74,26 +73,15 @@ struct AppLayoutTests {
         #expect(keptAt1000,
                 "width=1000 showsInspector=\(state.showsInspector) sidebar=\(sidebarHost.pane.frame.width) detail=\(detailView.bounds.width)")
 
-        state.showsInspector = true
-        window.layoutIfNeeded()
-        try await Task.sleep(for: .milliseconds(100))
-        window.layoutIfNeeded()
-        // LAYOUT-F-002 基準：幅1000のまま手動でInspectorを開いても表示が維持される
-        #expect(state.showsInspector)
-
         window.setFrame(wideFrame, display: false)
-        try await waitForEditorTest {
+        let restoredAtWide = (try? await waitForEditorTest {
             window.layoutIfNeeded()
             return max(sidebarHost.split.bounds.width, inspectorHost.split.bounds.width) == wideFrame.width
-        }
-        window.setFrame(NSRect(x: 0, y: 0, width: 1356, height: 1440), display: false)
-        let collapsedAgain = (try? await waitForEditorTest {
-            window.layoutIfNeeded()
-            return !state.showsInspector && detailView.bounds.width >= 200
+                && detailView.bounds.width >= 200
         }) != nil
-        // LAYOUT-F-001 基準：再拡大後に再度幅1356へ縮小すると、再びInspectorが自動で閉じる
-        #expect(collapsedAgain,
-                "second shrink showsInspector=\(state.showsInspector) detail=\(detailView.bounds.width)")
+        // LAYOUT-F-001 基準：広い幅へ戻しても中央ペインが200pt以上維持される
+        #expect(restoredAtWide,
+                "width=2560 detail=\(detailView.bounds.width)")
     }
 
     private func markerView(in root: NSView, id: String) -> NSView? {

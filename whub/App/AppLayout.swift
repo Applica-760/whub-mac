@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 
+private let inspectorCollapseWidth: CGFloat = 1400
+
 struct AppLayout<Content: View, Sidebar: View, Bottom: View, Inspector: View, Toolbar: ToolbarContent>: View {
     @Binding var columnVisibility: NavigationSplitViewVisibility
     let showsBottom: Bool
@@ -26,6 +28,70 @@ struct AppLayout<Content: View, Sidebar: View, Bottom: View, Inspector: View, To
         }
         .toolbar {
             toolbar
+        }
+        .background(WindowResizeObserver(collapseWidth: inspectorCollapseWidth) {
+            if showsInspector {
+                showsInspector = false
+            }
+        })
+    }
+
+    private struct WindowResizeObserver: NSViewRepresentable {
+        let collapseWidth: CGFloat
+        let onCollapseInspector: () -> Void
+
+        func makeNSView(context: Context) -> ObserverView {
+            ObserverView(collapseWidth: collapseWidth, onCollapseInspector: onCollapseInspector)
+        }
+
+        func updateNSView(_ view: ObserverView, context: Context) {
+            view.onCollapseInspector = onCollapseInspector
+        }
+
+        final class ObserverView: NSView {
+            let collapseWidth: CGFloat
+            var onCollapseInspector: () -> Void
+            private var lastWidth: CGFloat?
+
+            init(collapseWidth: CGFloat, onCollapseInspector: @escaping () -> Void) {
+                self.collapseWidth = collapseWidth
+                self.onCollapseInspector = onCollapseInspector
+                super.init(frame: .zero)
+            }
+
+            @available(*, unavailable)
+            required init?(coder: NSCoder) {
+                fatalError("init(coder:) has not been implemented")
+            }
+
+            override func viewDidMoveToWindow() {
+                super.viewDidMoveToWindow()
+                let center = NotificationCenter.default
+                center.removeObserver(self)
+                guard let window else {
+                    lastWidth = nil
+                    return
+                }
+                lastWidth = window.frame.width
+                center.addObserver(self, selector: #selector(windowDidResize),
+                                   name: NSWindow.didResizeNotification, object: window)
+            }
+
+            @objc private func windowDidResize(_ notification: Notification) {
+                guard let window = notification.object as? NSWindow else { return }
+                let newWidth = window.frame.width
+                let previousWidth = lastWidth
+                lastWidth = newWidth
+                if let previousWidth, previousWidth >= collapseWidth, newWidth < collapseWidth {
+                    Task { @MainActor [weak self] in
+                        self?.onCollapseInspector()
+                    }
+                }
+            }
+
+            deinit {
+                NotificationCenter.default.removeObserver(self)
+            }
         }
     }
 
