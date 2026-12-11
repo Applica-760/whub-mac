@@ -8,7 +8,7 @@ let localTargets: [Target] = []
 #else
 let localProducts: [Product] = [
     .library(name: "WhubCore", targets: ["WhubCore"]),
-    .executable(name: "whub-mac", targets: ["WhubCLI"]),
+    .executable(name: "whub", targets: ["WhubCLI"]),
 ]
 let localTargets: [Target] = [
     .target(name: "WhubCore"),
