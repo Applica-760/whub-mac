@@ -5,18 +5,15 @@ import WhubCore
 func run() throws {
     let arguments = Array(CommandLine.arguments.dropFirst())
     if arguments.starts(with: ["host"]) {
-        var operands = arguments.dropFirst()
+        let operands = Array(arguments.dropFirst())
         guard operands.count == 1 else { throw CLIError.usage }
-        let hostName = operands.removeFirst()
-        try HostCommand.run(name: hostName)
+        try HostCommand.run(name: operands[0])
         return
     }
     if arguments.starts(with: ["wt", "create"]) {
-        var operands = arguments.dropFirst(2)
+        let operands = Array(arguments.dropFirst(2))
         guard operands.count == 2 else { throw CLIError.usage }
-        let projectName = operands.removeFirst()
-        let issueNumber = operands.removeFirst()
-        try WorktreeCreate.run(projectName: projectName, issueNumber: issueNumber)
+        try WorktreeCreate.run(projectName: operands[0], issueNumber: operands[1])
         return
     }
     if arguments == ["projects"] {
