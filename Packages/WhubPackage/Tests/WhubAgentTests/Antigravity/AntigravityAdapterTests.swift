@@ -4,6 +4,48 @@ import Testing
 
 @Suite @MainActor
 struct AntigravityAdapterTests {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func acceptsWorkspaceEditsBeforeFirstPrompt(resuming: Bool) async throws {
+        let sessionID = "edit-session"
+        let directory = FileManager.default.currentDirectoryPath
+        var mode = "default"
+        let adapter = AntigravityAdapter(request: { method, params, _ in
+            switch method {
+            case "initialize":
+                return ["protocolVersion": 1]
+            case "session/new", "session/load":
+                #expect(method == (resuming ? "session/load" : "session/new"))
+                return ["sessionId": sessionID, "configOptions": [[
+                    "id": "mode", "category": "mode", "type": "select", "currentValue": mode,
+                    "options": [["value": "default"], ["value": "accept-edits"]],
+                ]]]
+            case "session/set_config_option":
+                #expect(params["sessionId"] as? String == sessionID)
+                #expect(params["configId"] as? String == "mode")
+                mode = try #require(params["value"] as? String)
+                return ["configOptions": [["id": "mode", "currentValue": mode]]]
+            case "session/prompt":
+                #expect(mode == "accept-edits")
+                return ["stopReason": "end_turn"]
+            default:
+                throw AgentError(.unsupported, "想定外のACP要求を受け取った。\(method)")
+            }
+        })
+        defer { adapter.close() }
+
+        try await adapter.connect(directory: directory)
+        if resuming {
+            _ = try await adapter.resume(AgentHistoryEntry(id: sessionID, name: nil, preview: nil,
+                                                           directory: directory, updatedAt: Date()))
+        }
+        try await adapter.send([.text("設定ファイルを更新して")])
+        for await event in adapter.events {
+            if case .completed = event { return }
+            if case .failed(let message) = event { throw AgentError(.adapterFailed, message) }
+        }
+        Issue.record("ターンの完了前にAntigravityのイベント受信が終了した")
+    }
+
     // AG-F-001：送信した回答の本文がターン完了前から届き、完了時に1件のMarkdown回答にまとまる。
     @Test(.timeLimit(.minutes(1)))
     func convertsACPChunksIntoOneCompletedMarkdownAnswer() async throws {

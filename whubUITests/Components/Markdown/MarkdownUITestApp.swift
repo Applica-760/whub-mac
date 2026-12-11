@@ -9,7 +9,18 @@ enum WhubDebugLauncher {
             MarkdownUITestApp.main()
             return
         }
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            UnitTestHostApp.main()
+            return
+        }
         WhubApp.main()
+    }
+}
+
+/// Hosts unit tests without opening the main window or the workspace store.
+private struct UnitTestHostApp: App {
+    var body: some Scene {
+        Settings { EmptyView() }
     }
 }
 
