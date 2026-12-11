@@ -37,6 +37,7 @@ let package = Package(
             name: "WhubServer",
             dependencies: ["WhubAgent", "WhubGit", .product(name: "Hummingbird", package: "hummingbird")]
         ),
+        .testTarget(name: "WhubAgentTests", dependencies: ["WhubAgent"]),
         .testTarget(name: "WhubGitTests", dependencies: ["WhubGit"]),
         .testTarget(name: "WhubServerTests", dependencies: ["WhubServer", "WhubClient", "WhubAgent", .product(name: "HummingbirdTesting", package: "hummingbird")]),
     ] + localTargets

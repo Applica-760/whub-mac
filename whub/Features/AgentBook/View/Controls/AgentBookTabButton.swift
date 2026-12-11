@@ -218,6 +218,7 @@ private extension AgentKind {
         switch self {
         case .codex: "Codex"
         case .claudeCode: "Claude Code"
+        case .antigravity: "Antigravity"
         }
     }
 }

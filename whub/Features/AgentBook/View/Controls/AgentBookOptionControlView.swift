@@ -91,8 +91,7 @@ struct AgentBookOptionControlView: View {
                 Divider()
                 Button("再読み込み") { reload() }
             } label: {
-                let name = (store.selectedModelOption?.displayName ?? "…")
-                    .replacingOccurrences(of: "GPT-", with: "", options: .caseInsensitive)
+                let name = store.selectedModelOption.map { Self.modelLabel(for: $0.displayName) } ?? "…"
                 Text(name)
                     .lineLimit(1).truncationMode(.middle)
                     .padding(.trailing, 16)
@@ -123,6 +122,15 @@ struct AgentBookOptionControlView: View {
         }
     }
 
+    static func modelLabel(for displayName: String) -> String {
+        let withoutGPT = displayName.replacingOccurrences(of: "GPT-", with: "", options: .caseInsensitive)
+        if let range = withoutGPT.range(of: "Gemini ", options: .caseInsensitive) {
+            let trimmed = String(withoutGPT[range.upperBound...])
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return withoutGPT
+    }
+
     private func reload() {
         guard isActive else { return }
         Task { await store.loadModelOptions() }
@@ -138,7 +146,7 @@ private struct AgentBookModelChoice: Identifiable {
     let options: [AgentModelOption]
     var id: String { options[0].modelID }
     var label: String {
-        options[0].displayName.replacingOccurrences(of: "GPT-", with: "", options: .caseInsensitive)
+        AgentBookOptionControlView.modelLabel(for: options[0].displayName)
     }
 
 }

@@ -12,6 +12,7 @@ public final class AgentRuntime {
             switch kind {
             case .codex: CodexAdapter(client: CodexClient(executable: codexExecutable))
             case .claudeCode: ClaudeCodeAdapter(client: ClaudeCodeClient())
+            case .antigravity: AntigravityAdapter()
             }
         }
     }

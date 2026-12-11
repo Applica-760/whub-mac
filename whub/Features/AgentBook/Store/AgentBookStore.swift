@@ -22,7 +22,7 @@ final class AgentBookStore: ObservableObject {
     private var pendingResumeSourceID: AgentBookTabStore.ID?
 
     init(context: ModelContext, kind: AgentKind = .codex,
-         availableKinds: [AgentKind] = [.codex, .claudeCode],
+         availableKinds: [AgentKind] = [.codex, .claudeCode, .antigravity],
          runtime: AgentRuntime? = nil,
          notify: @escaping (String) -> Void = { NSSound(named: $0)?.play() }) {
         let runtime = runtime ?? AgentRuntime()
