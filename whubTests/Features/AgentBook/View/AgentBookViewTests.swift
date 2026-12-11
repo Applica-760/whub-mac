@@ -35,6 +35,17 @@ struct AgentBookViewTests {
         #expect(path(try #require(URL(string: "mailto:test@example.com")), "/work") == nil)
     }
 
+    @Test func modelLabelStripsKnownPrefixes() {
+        let label = AgentBookOptionControlView.modelLabel(for:)
+        #expect(label("GPT-5.4") == "5.4")
+        #expect(label("gpt-4o") == "4o")
+        #expect(label("Gemini 3.1 Pro") == "3.1 Pro")
+        #expect(label("Google Gemini 2.5 Flash") == "2.5 Flash")
+        #expect(label("gemini 2.5 Pro") == "2.5 Pro")
+        #expect(label("Gemini ") == "Gemini ")
+        #expect(label("Claude Sonnet") == "Claude Sonnet")
+    }
+
     // #### TAB-F-005：AgentBookの切替先の入力欄へフォーカスを移す
     // - 前提：複数のAgentBookタブがある
     // - 操作：別のタブを選択する

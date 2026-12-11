@@ -127,6 +127,8 @@ struct AgentBookStoreTests {
         #expect(fresh.selectedTab.store.agentKind == .claudeCode)
         #expect(fresh.selectedTab.store.draft == [.text("draft")])
         fresh.selectNextKind(in: fresh.selectedTabID)
+        #expect(fresh.selectedTab.store.agentKind == .antigravity)
+        fresh.selectNextKind(in: fresh.selectedTabID)
         #expect(fresh.selectedTab.store.agentKind == .codex)
     }
 
