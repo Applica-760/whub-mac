@@ -7,6 +7,7 @@ enum WorktreeCreateError: LocalizedError, Equatable {
     case issueNotFound(Int)
     case issueLookupFailed(String)
     case mainNotSynced(MainSyncDifference)
+    case issueBranchNotLinked(issueNumber: Int, branch: String)
     case notImplemented
 
     var errorDescription: String? {
@@ -17,6 +18,7 @@ enum WorktreeCreateError: LocalizedError, Equatable {
         case .mainNotSynced(.behind): "Local main is behind origin/main."
         case .mainNotSynced(.ahead): "Local main is ahead of origin/main."
         case .mainNotSynced(.diverged): "Local main and origin/main have diverged."
+        case let .issueBranchNotLinked(issueNumber, branch): "Branch \(branch) is not linked to issue \(issueNumber)."
         case .notImplemented: "Worktree creation is not implemented yet."
         }
     }
