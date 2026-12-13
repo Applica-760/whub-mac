@@ -185,7 +185,9 @@ import WhubCore
         #expect(try git(["branch", "--show-current"], at: worktreeURL) == branchName)
         #expect(try git(["rev-parse", "HEAD"], at: worktreeURL) == mainCommit)
         let worktreeList = try git(["worktree", "list", "--porcelain"], at: projectURL)
-        #expect(worktreeList.contains("worktree \(worktreeURL.resolvingSymlinksInPath().path)"))
+        let resolvedWorktreePath = try #require(realpath(worktreeURL.path, nil))
+        defer { free(resolvedWorktreePath) }
+        #expect(worktreeList.contains("worktree \(String(cString: resolvedWorktreePath))"))
 
         // WT-F-001 基準：worktree 作成後、最初の push 前に gh issue develop で main 基点の issue/ISSUE を作成する。
         let developIndex = try #require(ghCalls.firstIndex { $0.starts(with: ["issue", "develop"]) && !$0.contains("--list") })
