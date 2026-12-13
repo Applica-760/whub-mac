@@ -5,6 +5,9 @@ import Testing
 import WhubCore
 
 // エラー時は理由を標準エラーに出して `exit 1`（CLI入口の結合テストは WhubCLIIntegrationTests）。
+// WT-F-021：規約どおりの既存 worktree がある場合、作り直さず状態を保ったまま残りの紐づけ確認・push・追跡設定を実行できる。
+// WT-F-022：worktree が未作成でも既存の `issue/ISSUE` ブランチがある場合、既存ブランチを保持して接続し、既存リモートブランチは削除・再作成せず `--list` で紐づけを確認する。
+// 未作成：WT-F-021、WT-F-022
 @Suite @MainActor struct WorktreeCreateTests {
     private let projectName = "fixture-project"
     private let repository = "fixture-owner/fixture-repository"
@@ -257,6 +260,100 @@ import WhubCore
 
         // WT-F-007 基準：origin へ issue/ISSUE を push しない。
         #expect(!remoteBranchExists(branchName, in: originURL))
+    }
+
+    // WT-F-023：Issue 番号が不正、または対象 Project の登録情報（`gitURL` 未設定・非ローカル Host のみ）が実行条件を満たさなければ、作成前に理由を示してエラー（LocalHost と RemoteHost に同名がある場合は LocalHost を対象とする）。
+    @Test func rejectsInvalidInputAndProjectConfiguration() throws {
+        let validGitURL = "https://github.com/\(repository).git"
+
+        // WT-F-023 基準：不正な Issue 番号は gh を呼ばずエラーになる。
+        for rawIssueNumber in ["abc", "0", "-1"] {
+            let container = try makeContainer()
+            let host = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: "/fixture-workspace")
+            _ = try ProjectStore(context: container.mainContext).add(name: projectName, gitURL: validGitURL, host: host)
+            var queriedGH = false
+            let error = #expect(throws: WorktreeCreateError.self) {
+                try WorktreeCreate.run(
+                    projectName: projectName,
+                    issueNumber: rawIssueNumber,
+                    makeContainer: { container },
+                    runGH: { _ in queriedGH = true; return GHCommandResult(status: 0) }
+                )
+            }
+            #expect(error == .invalidIssueNumber(rawIssueNumber))
+            #expect(error?.errorDescription?.contains(rawIssueNumber) == true)
+            #expect(!queriedGH)
+        }
+
+        // WT-F-023 基準：GitURL 未設定の Project は gh を呼ばずエラーになる。
+        for gitURL in [nil as String?, "", "   "] {
+            let container = try makeContainer()
+            let host = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: "/fixture-workspace")
+            _ = try ProjectStore(context: container.mainContext).add(name: projectName, gitURL: gitURL, host: host)
+            var queriedGH = false
+            let error = #expect(throws: WorktreeCreateError.self) {
+                try WorktreeCreate.run(
+                    projectName: projectName,
+                    issueNumber: issueNumber,
+                    makeContainer: { container },
+                    runGH: { _ in queriedGH = true; return GHCommandResult(status: 0) }
+                )
+            }
+            #expect(error == .missingGitURL(projectName))
+            #expect(error?.errorDescription?.contains(projectName) == true)
+            #expect(!queriedGH)
+        }
+
+        // WT-F-023 基準：LocalHost と RemoteHost に同名 Project がある場合は LocalHost 側を対象にする。
+        do {
+            let container = try makeContainer()
+            let localHost = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: "/fixture-workspace")
+            let remoteHost = try HostStore(context: container.mainContext).addRemote(
+                name: "remote", basePath: "/remote/workspace", hostname: "example.internal", user: "dev", identityFile: ""
+            )
+            let store = ProjectStore(context: container.mainContext)
+            _ = try store.add(name: projectName, gitURL: "https://github.com/remote-owner/remote-repo.git", host: remoteHost)
+            _ = try store.add(name: projectName, gitURL: validGitURL, host: localHost)
+            var arguments: [String] = []
+            let error = #expect(throws: WorktreeCreateError.self) {
+                try WorktreeCreate.run(
+                    projectName: projectName,
+                    issueNumber: issueNumber,
+                    makeContainer: { container },
+                    runGH: { passed in
+                        arguments = passed
+                        return GHCommandResult(
+                            status: 1,
+                            standardError: "GraphQL: Could not resolve to an issue or pull request with the number of \(issueNumber). (repository.issue)\n"
+                        )
+                    }
+                )
+            }
+            #expect(error == .issueNotFound(170))
+            #expect(arguments.contains { $0.contains(repository) })
+        }
+
+        // WT-F-023 基準：RemoteHost の Project はローカル実行不可として gh を呼ばずエラーになる。
+        do {
+            let container = try makeContainer()
+            let remoteHost = try HostStore(context: container.mainContext).addRemote(
+                name: "remote", basePath: "/remote/workspace", hostname: "example.internal", user: "dev", identityFile: ""
+            )
+            _ = try ProjectStore(context: container.mainContext).add(name: projectName, gitURL: validGitURL, host: remoteHost)
+            var queriedGH = false
+            let error = #expect(throws: WorktreeCreateError.self) {
+                try WorktreeCreate.run(
+                    projectName: projectName,
+                    issueNumber: issueNumber,
+                    makeContainer: { container },
+                    runGH: { _ in queriedGH = true; return GHCommandResult(status: 0) }
+                )
+            }
+            #expect(error == .remoteHostUnsupported(projectName, host: "remote"))
+            #expect(error?.errorDescription?.contains(projectName) == true)
+            #expect(error?.errorDescription?.contains("remote") == true)
+            #expect(!queriedGH)
+        }
     }
 
     private func makeContainer() throws -> ModelContainer {
