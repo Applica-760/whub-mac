@@ -16,7 +16,6 @@ enum WorktreeCreateError: LocalizedError, Equatable {
     case ghCommandFailed(String)
     case issueBranchNotLinked(issueNumber: Int, branch: String)
     case pushVerificationFailed(String)
-    case notImplemented
 
     var errorDescription: String? {
         switch self {
@@ -35,13 +34,20 @@ enum WorktreeCreateError: LocalizedError, Equatable {
         case let .ghCommandFailed(reason): reason
         case let .issueBranchNotLinked(issueNumber, branch): "Branch \(branch) is not linked to issue \(issueNumber)."
         case let .pushVerificationFailed(status): "Branch tracking or push state could not be verified: \(status)"
-        case .notImplemented: "Worktree creation is not implemented yet."
         }
     }
 }
 
 @MainActor
 enum WorktreeCreate {
+    private struct Target {
+        let issueNumber: Int
+        let repository: String
+        let projectPath: String
+        let worktreePath: String
+        let branch: String
+    }
+
     static func run(
         projectName: String,
         issueNumber: String,
@@ -49,30 +55,45 @@ enum WorktreeCreate {
         runGH: GHCommand.Runner = GHCommand.run
     ) throws {
         let container = try makeContainer()
-        let store = ProjectStore(context: container.mainContext)
-        let projects = try store.fetchProjects().filter { $0.name == projectName }
-        guard let project = projects.first else { throw WorktreeCreateError.projectNotFound(projectName) }
-        guard projects.count == 1, let gitURL = project.gitURL,
-              let number = Int(issueNumber), number > 0 else {
-            throw WorktreeCreateError.notImplemented
-        }
-
-        let repository = repositoryArgument(from: gitURL)
-        try verifyIssue(number, repository: repository, runGH: runGH)
-        if let difference = try GitCommand.mainSyncDifference(at: project.path) {
-            throw WorktreeCreateError.mainNotSynced(difference)
-        }
-
-        let branch = "issue/\(number)"
-        let worktreePath = project.worktreePath(issueNumber: number)
-        try FileManager.default.createDirectory(
-            at: URL(fileURLWithPath: worktreePath).deletingLastPathComponent(),
-            withIntermediateDirectories: true
+        let target = try resolveTarget(
+            projectName: projectName,
+            issueNumber: issueNumber,
+            store: ProjectStore(context: container.mainContext)
         )
-        try GitCommand.run(["worktree", "add", "-b", branch, worktreePath, "main"], at: project.path)
-        try linkIssueBranch(number, branch: branch, repository: repository, runGH: runGH)
-        try GitCommand.run(["push", "-u", "origin", branch], at: worktreePath)
-        try verifyPushedBranch(branch, at: worktreePath)
+        try verifyIssue(target.issueNumber, repository: target.repository, runGH: runGH)
+        try verifyMainSynced(at: target.projectPath)
+        try verifyNotExists(branch: target.branch, worktreePath: target.worktreePath, in: target.projectPath)
+
+        try createWorktree(branch: target.branch, at: target.worktreePath, in: target.projectPath)
+        try linkIssueBranch(target.issueNumber, branch: target.branch, repository: target.repository, runGH: runGH)
+        try GitCommand.run(["push", "-u", "origin", target.branch], at: target.worktreePath)
+        try verifyPushedBranch(target.branch, at: target.worktreePath)
+    }
+
+    private static func resolveTarget(
+        projectName: String,
+        issueNumber: String,
+        store: ProjectStore
+    ) throws -> Target {
+        let projects = try store.fetchProjects().filter { $0.name == projectName }
+        guard !projects.isEmpty else { throw WorktreeCreateError.projectNotFound(projectName) }
+        guard let project = projects.first(where: { $0.host is LocalHost }) else {
+            throw WorktreeCreateError.remoteHostUnsupported(projectName, host: projects[0].host.name)
+        }
+        guard let gitURL = project.gitURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !gitURL.isEmpty else {
+            throw WorktreeCreateError.missingGitURL(projectName)
+        }
+        guard let number = Int(issueNumber), number > 0 else {
+            throw WorktreeCreateError.invalidIssueNumber(issueNumber)
+        }
+        return Target(
+            issueNumber: number,
+            repository: repositoryArgument(from: gitURL),
+            projectPath: project.path,
+            worktreePath: project.worktreePath(issueNumber: number),
+            branch: "issue/\(number)"
+        )
     }
 
     private static func repositoryArgument(from gitURL: String) -> String {
@@ -90,6 +111,32 @@ enum WorktreeCreate {
             throw WorktreeCreateError.issueNotFound(number)
         }
         throw WorktreeCreateError.issueLookupFailed(message)
+    }
+
+    private static func verifyMainSynced(at projectPath: String) throws {
+        if let difference = try GitCommand.mainSyncDifference(at: projectPath) {
+            throw WorktreeCreateError.mainNotSynced(difference)
+        }
+    }
+
+    private static func verifyNotExists(branch: String, worktreePath: String, in projectPath: String) throws {
+        guard !FileManager.default.fileExists(atPath: worktreePath) else {
+            throw WorktreeCreateError.worktreePathAlreadyExists(worktreePath)
+        }
+        guard try !GitCommand.refExists("refs/heads/\(branch)", at: projectPath) else {
+            throw WorktreeCreateError.localBranchAlreadyExists(branch)
+        }
+        guard try !GitCommand.refExists("refs/remotes/origin/\(branch)", at: projectPath) else {
+            throw WorktreeCreateError.remoteBranchAlreadyExists(branch)
+        }
+    }
+
+    private static func createWorktree(branch: String, at worktreePath: String, in projectPath: String) throws {
+        try FileManager.default.createDirectory(
+            at: URL(fileURLWithPath: worktreePath).deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try GitCommand.run(["worktree", "add", "-b", branch, worktreePath, "main"], at: projectPath)
     }
 
     private static func linkIssueBranch(
