@@ -39,15 +39,15 @@ GUIとCLIは同じ `workspace.store` を開く。WhubCoreの保存モデルを�
 
 ```sh
 xcodebuild build \
-  -scheme whub-mac \
+  -scheme whub \
   -configuration Debug \
   -destination 'platform=macOS' \
   -derivedDataPath "$PWD/.build/out" \
   CONFIGURATION_BUILD_DIR="$PWD/.build/out/Products/Debug"
 ```
 
-終了コードが0であることと、`command -v whub-mac` が更新した `.build/out/Products/Debug/whub-mac` を指すことを確認する。
-利用中のGUIはユーザに再起動を依頼し、`whub-mac host` でSSH接続後に⌘Tで新規タブを開いて停止しないことを確認してもらう。
+終了コードが0であることと、`command -v whub` が更新した `.build/out/Products/Debug/whub` を指すことを確認する。
+利用中のGUIはユーザに再起動を依頼し、`whub host <Host.name>` でSSH接続後に⌘Tで新規タブを開いて停止しないことを確認してもらう。
 このCLIのビルドと動作確認は2026-10-04にprojectで実施済み。
 
 ## Archive（projectのみ）
