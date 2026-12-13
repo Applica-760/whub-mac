@@ -31,8 +31,34 @@ enum GitCommand {
         }
     }
 
+    static func refExists(_ ref: String, at directory: String) throws -> Bool {
+        let result = try execute(["show-ref", "--verify", "--quiet", ref], at: directory)
+        if result.status == 0 { return true }
+        if result.status == 1 { return false }
+        throw GitCommandError(
+            message: result.standardError.isEmpty
+                ? "git show-ref --verify \(ref) failed with status \(result.status)."
+                : result.standardError
+        )
+    }
+
     @discardableResult
     static func run(_ arguments: [String], at directory: String) throws -> String {
+        let result = try execute(arguments, at: directory)
+        guard result.status == 0 else {
+            throw GitCommandError(
+                message: result.standardError.isEmpty
+                    ? "git \(arguments.joined(separator: " ")) failed with status \(result.status)."
+                    : result.standardError
+            )
+        }
+        return result.standardOutput
+    }
+
+    private static func execute(
+        _ arguments: [String],
+        at directory: String
+    ) throws -> (status: Int32, standardOutput: String, standardError: String) {
         let process = Process()
         let stdout = Pipe()
         let stderr = Pipe()
@@ -45,13 +71,6 @@ enum GitCommand {
         let errorMessage = String(decoding: stderr.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
-            throw GitCommandError(
-                message: errorMessage.isEmpty
-                    ? "git \(arguments.joined(separator: " ")) failed with status \(process.terminationStatus)."
-                    : errorMessage
-            )
-        }
-        return output
+        return (process.terminationStatus, output, errorMessage)
     }
 }
