@@ -4,6 +4,9 @@ import WhubCore
 
 enum WorktreeCreateError: LocalizedError, Equatable {
     case projectNotFound(String)
+    case missingGitURL(String)
+    case remoteHostUnsupported(String, host: String)
+    case invalidIssueNumber(String)
     case issueNotFound(Int)
     case issueLookupFailed(String)
     case mainNotSynced(MainSyncDifference)
@@ -15,6 +18,9 @@ enum WorktreeCreateError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case let .projectNotFound(name): "Project was not found: \(name)"
+        case let .missingGitURL(name): "Project Git URL is not configured: \(name)"
+        case let .remoteHostUnsupported(name, host): "Remote host is not supported for project \(name) (\(host))."
+        case let .invalidIssueNumber(raw): "Issue number must be a positive integer: \(raw)"
         case let .issueNotFound(number): "Issue was not found: \(number)"
         case let .issueLookupFailed(reason): reason
         case .mainNotSynced(.behind): "Local main is behind origin/main."
