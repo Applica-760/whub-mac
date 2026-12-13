@@ -10,6 +10,9 @@ enum WorktreeCreateError: LocalizedError, Equatable {
     case issueNotFound(Int)
     case issueLookupFailed(String)
     case mainNotSynced(MainSyncDifference)
+    case worktreePathAlreadyExists(String)
+    case localBranchAlreadyExists(String)
+    case remoteBranchAlreadyExists(String)
     case ghCommandFailed(String)
     case issueBranchNotLinked(issueNumber: Int, branch: String)
     case pushVerificationFailed(String)
@@ -26,6 +29,9 @@ enum WorktreeCreateError: LocalizedError, Equatable {
         case .mainNotSynced(.behind): "Local main is behind origin/main."
         case .mainNotSynced(.ahead): "Local main is ahead of origin/main."
         case .mainNotSynced(.diverged): "Local main and origin/main have diverged."
+        case let .worktreePathAlreadyExists(path): "Worktree path already exists: \(path)"
+        case let .localBranchAlreadyExists(branch): "Local branch already exists: \(branch)"
+        case let .remoteBranchAlreadyExists(branch): "Remote branch already exists: origin/\(branch)"
         case let .ghCommandFailed(reason): reason
         case let .issueBranchNotLinked(issueNumber, branch): "Branch \(branch) is not linked to issue \(issueNumber)."
         case let .pushVerificationFailed(status): "Branch tracking or push state could not be verified: \(status)"
