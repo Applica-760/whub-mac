@@ -353,131 +353,130 @@ import WhubCore
         }
     }
 
-    // WT-F-024：規約パス、ローカル `issue/ISSUE`、またはリモート `origin/issue/ISSUE` がすでに存在する場合は、作成前にエラー。
-    @Test func rejectsWhenWorktreePathOrBranchAlreadyExists() throws {
+    // WT-F-024：規約パスに既存のディレクトリや worktree があればエラーになり、既存のファイルはそのまま残る。
+    @Test(arguments: [true, false])
+    func rejectsExistingWorktreePath(_ isExistingWorktree: Bool) throws {
         let branchName = "issue/\(issueNumber)"
+        let container = try makeContainer()
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
 
-        // WT-F-024 基準：規約パスに既存のディレクトリや worktree があればエラーになり、既存のファイルはそのまま残る。
-        for isExistingWorktree in [true, false] {
-            let container = try makeContainer()
-            let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-            defer { try? FileManager.default.removeItem(at: base) }
+        let host = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: base.path)
+        let project = try ProjectStore(context: container.mainContext).add(
+            name: projectName, gitURL: "https://github.com/\(repository).git", host: host
+        )
+        let projectURL = URL(fileURLWithPath: project.path)
+        let worktreeURL = URL(fileURLWithPath: project.worktreePath(issueNumber: 170))
+        let (originURL, _) = try makeRepository(at: projectURL, base: base)
 
-            let host = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: base.path)
-            let project = try ProjectStore(context: container.mainContext).add(
-                name: projectName, gitURL: "https://github.com/\(repository).git", host: host
-            )
-            let projectURL = URL(fileURLWithPath: project.path)
-            let worktreeURL = URL(fileURLWithPath: project.worktreePath(issueNumber: 170))
-            let (originURL, _) = try makeRepository(at: projectURL, base: base)
-
-            if isExistingWorktree {
-                try FileManager.default.createDirectory(at: worktreeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try git(["worktree", "add", "-b", branchName, worktreeURL.path, "main"], at: projectURL)
-            } else {
-                try FileManager.default.createDirectory(at: worktreeURL, withIntermediateDirectories: true)
-            }
-            let markerFile = worktreeURL.appendingPathComponent("marker.txt")
-            try Data("keep".utf8).write(to: markerFile)
-
-            var developCalled = false
-            let error = #expect(throws: WorktreeCreateError.self) {
-                try WorktreeCreate.run(
-                    projectName: projectName,
-                    issueNumber: issueNumber,
-                    makeContainer: { container },
-                    runGH: { arguments in
-                        if arguments.starts(with: ["issue", "develop"]) { developCalled = true }
-                        return GHCommandResult(status: 0)
-                    }
-                )
-            }
-            #expect(error == .worktreePathAlreadyExists(worktreeURL.path))
-            #expect(error?.errorDescription?.contains(worktreeURL.path) == true)
-            #expect(try String(contentsOf: markerFile, encoding: .utf8) == "keep")
-            #expect(!developCalled)
-            #expect(!remoteBranchExists(branchName, in: originURL))
+        if isExistingWorktree {
+            try FileManager.default.createDirectory(at: worktreeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try git(["worktree", "add", "-b", branchName, worktreeURL.path, "main"], at: projectURL)
+        } else {
+            try FileManager.default.createDirectory(at: worktreeURL, withIntermediateDirectories: true)
         }
+        let markerFile = worktreeURL.appendingPathComponent("marker.txt")
+        try Data("keep".utf8).write(to: markerFile)
 
-        // WT-F-024 基準：ローカルの issue/ISSUE ブランチがすでにあればエラーになり、worktree は作られない。
-        do {
-            let container = try makeContainer()
-            let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-            defer { try? FileManager.default.removeItem(at: base) }
-
-            let host = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: base.path)
-            let project = try ProjectStore(context: container.mainContext).add(
-                name: projectName, gitURL: "https://github.com/\(repository).git", host: host
+        var developCalled = false
+        let error = #expect(throws: WorktreeCreateError.self) {
+            try WorktreeCreate.run(
+                projectName: projectName,
+                issueNumber: issueNumber,
+                makeContainer: { container },
+                runGH: { arguments in
+                    if arguments.starts(with: ["issue", "develop"]) { developCalled = true }
+                    return GHCommandResult(status: 0)
+                }
             )
-            let projectURL = URL(fileURLWithPath: project.path)
-            let worktreeURL = URL(fileURLWithPath: project.worktreePath(issueNumber: 170))
-            let (originURL, _) = try makeRepository(at: projectURL, base: base)
-
-            try git(["checkout", "-q", "-b", branchName], at: projectURL)
-            try commit("local-work.txt", content: "local", message: "local", in: projectURL)
-            let existingCommit = try git(["rev-parse", branchName], at: projectURL)
-            try git(["checkout", "-q", "main"], at: projectURL)
-
-            var developCalled = false
-            let error = #expect(throws: WorktreeCreateError.self) {
-                try WorktreeCreate.run(
-                    projectName: projectName,
-                    issueNumber: issueNumber,
-                    makeContainer: { container },
-                    runGH: { arguments in
-                        if arguments.starts(with: ["issue", "develop"]) { developCalled = true }
-                        return GHCommandResult(status: 0)
-                    }
-                )
-            }
-            #expect(error == .localBranchAlreadyExists(branchName))
-            #expect(error?.errorDescription?.contains(branchName) == true)
-            #expect(try git(["rev-parse", branchName], at: projectURL) == existingCommit)
-            #expect(!FileManager.default.fileExists(atPath: worktreeURL.path))
-            #expect(!developCalled)
-            #expect(!remoteBranchExists(branchName, in: originURL))
         }
+        #expect(error == .worktreePathAlreadyExists(worktreeURL.path))
+        #expect(error?.errorDescription?.contains(worktreeURL.path) == true)
+        #expect(try String(contentsOf: markerFile, encoding: .utf8) == "keep")
+        #expect(!developCalled)
+        #expect(!remoteBranchExists(branchName, in: originURL))
+    }
 
-        // WT-F-024 基準：リモートの origin/issue/ISSUE ブランチがすでにあればエラーになり、worktree は作られない。
-        do {
-            let container = try makeContainer()
-            let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-            defer { try? FileManager.default.removeItem(at: base) }
+    // WT-F-024：ローカルの issue/ISSUE ブランチがすでにあればエラーになり、worktree は作られない。
+    @Test func rejectsExistingLocalBranch() throws {
+        let branchName = "issue/\(issueNumber)"
+        let container = try makeContainer()
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
 
-            let host = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: base.path)
-            let project = try ProjectStore(context: container.mainContext).add(
-                name: projectName, gitURL: "https://github.com/\(repository).git", host: host
+        let host = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: base.path)
+        let project = try ProjectStore(context: container.mainContext).add(
+            name: projectName, gitURL: "https://github.com/\(repository).git", host: host
+        )
+        let projectURL = URL(fileURLWithPath: project.path)
+        let worktreeURL = URL(fileURLWithPath: project.worktreePath(issueNumber: 170))
+        let (originURL, _) = try makeRepository(at: projectURL, base: base)
+
+        try git(["checkout", "-q", "-b", branchName], at: projectURL)
+        try commit("local-work.txt", content: "local", message: "local", in: projectURL)
+        let existingCommit = try git(["rev-parse", branchName], at: projectURL)
+        try git(["checkout", "-q", "main"], at: projectURL)
+
+        var developCalled = false
+        let error = #expect(throws: WorktreeCreateError.self) {
+            try WorktreeCreate.run(
+                projectName: projectName,
+                issueNumber: issueNumber,
+                makeContainer: { container },
+                runGH: { arguments in
+                    if arguments.starts(with: ["issue", "develop"]) { developCalled = true }
+                    return GHCommandResult(status: 0)
+                }
             )
-            let projectURL = URL(fileURLWithPath: project.path)
-            let worktreeURL = URL(fileURLWithPath: project.worktreePath(issueNumber: 170))
-            let (originURL, seedURL) = try makeRepository(at: projectURL, base: base)
-
-            try git(["checkout", "-q", "-b", branchName], at: seedURL)
-            try commit("remote-work.txt", content: "remote", message: "remote", in: seedURL)
-            try git(["push", "-q", "origin", branchName], at: seedURL)
-            let existingRemoteCommit = try git(["rev-parse", "--verify", "refs/heads/\(branchName)"], at: originURL)
-
-            var developCalled = false
-            let error = #expect(throws: WorktreeCreateError.self) {
-                try WorktreeCreate.run(
-                    projectName: projectName,
-                    issueNumber: issueNumber,
-                    makeContainer: { container },
-                    runGH: { arguments in
-                        if arguments.starts(with: ["issue", "develop"]) { developCalled = true }
-                        return GHCommandResult(status: 0)
-                    }
-                )
-            }
-            #expect(error == .remoteBranchAlreadyExists(branchName))
-            #expect(error?.errorDescription?.contains("origin/\(branchName)") == true)
-            #expect(try git(["rev-parse", "--verify", "refs/heads/\(branchName)"], at: originURL) == existingRemoteCommit)
-            #expect(!FileManager.default.fileExists(atPath: worktreeURL.path))
-            #expect(!developCalled)
         }
+        #expect(error == .localBranchAlreadyExists(branchName))
+        #expect(error?.errorDescription?.contains(branchName) == true)
+        #expect(try git(["rev-parse", branchName], at: projectURL) == existingCommit)
+        #expect(!FileManager.default.fileExists(atPath: worktreeURL.path))
+        #expect(!developCalled)
+        #expect(!remoteBranchExists(branchName, in: originURL))
+    }
+
+    // WT-F-024：リモートの origin/issue/ISSUE ブランチがすでにあればエラーになり、worktree は作られない。
+    @Test func rejectsExistingRemoteBranch() throws {
+        let branchName = "issue/\(issueNumber)"
+        let container = try makeContainer()
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let host = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: base.path)
+        let project = try ProjectStore(context: container.mainContext).add(
+            name: projectName, gitURL: "https://github.com/\(repository).git", host: host
+        )
+        let projectURL = URL(fileURLWithPath: project.path)
+        let worktreeURL = URL(fileURLWithPath: project.worktreePath(issueNumber: 170))
+        let (originURL, seedURL) = try makeRepository(at: projectURL, base: base)
+
+        try git(["checkout", "-q", "-b", branchName], at: seedURL)
+        try commit("remote-work.txt", content: "remote", message: "remote", in: seedURL)
+        try git(["push", "-q", "origin", branchName], at: seedURL)
+        let existingRemoteCommit = try git(["rev-parse", "--verify", "refs/heads/\(branchName)"], at: originURL)
+
+        var developCalled = false
+        let error = #expect(throws: WorktreeCreateError.self) {
+            try WorktreeCreate.run(
+                projectName: projectName,
+                issueNumber: issueNumber,
+                makeContainer: { container },
+                runGH: { arguments in
+                    if arguments.starts(with: ["issue", "develop"]) { developCalled = true }
+                    return GHCommandResult(status: 0)
+                }
+            )
+        }
+        #expect(error == .remoteBranchAlreadyExists(branchName))
+        #expect(error?.errorDescription?.contains("origin/\(branchName)") == true)
+        #expect(try git(["rev-parse", "--verify", "refs/heads/\(branchName)"], at: originURL) == existingRemoteCommit)
+        #expect(!FileManager.default.fileExists(atPath: worktreeURL.path))
+        #expect(!developCalled)
     }
 
     private func makeContainer() throws -> ModelContainer {
