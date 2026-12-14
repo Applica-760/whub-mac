@@ -1,0 +1,96 @@
+included:
+  - whub
+  - whubTests
+  - whubUITests
+  - Packages/WhubPackage/Sources
+  - Packages/WhubPackage/Tests
+
+excluded:
+  - DerivedData
+  - .build
+  - Packages/WhubPackage/.build
+
+baseline: .swiftlint-baseline.json
+
+only_rules:
+  # 不具合の予防
+  - force_cast
+  - force_try
+  - force_unwrapping
+  - duplicate_conditions
+  - identical_operands
+  - duplicated_key_in_dictionary_literal
+  - discarded_notification_center_observer
+  - unhandled_throwing_task
+
+  # 状態管理と保守性
+  - private_swiftui_state
+  - weak_delegate
+  - cyclomatic_complexity
+  - function_body_length
+  - type_body_length
+  - file_length
+  - function_parameter_count
+  - nesting
+
+  # プロジェクト規約
+  - blanket_disable_command
+  - custom_rules
+
+force_cast: error
+force_try: error
+force_unwrapping: warning
+duplicate_conditions: error
+identical_operands: error
+duplicated_key_in_dictionary_literal: error
+discarded_notification_center_observer: error
+unhandled_throwing_task: warning
+private_swiftui_state: error
+weak_delegate: warning
+
+cyclomatic_complexity:
+  warning: 10
+  error: 20
+  ignores_case_statements: false
+
+function_body_length:
+  warning: 50
+  error: 100
+
+type_body_length:
+  warning: 300
+
+file_length:
+  warning: 500
+
+function_parameter_count:
+  warning: 5
+
+nesting:
+  type_level:
+    warning: 1
+  function_level:
+    warning: 2
+
+blanket_disable_command:
+  severity: error
+  allowed_rules: []
+
+custom_rules:
+  no_preview:
+    regex: '#Preview\b'
+    match_kinds: [identifier, attribute.builtin, attribute.id]
+    message: '#Preview は定義しないでください。'
+    severity: error
+
+  fixed_black_or_white:
+    regex: '\bColor\s*\.\s*(black|white)\b'
+    match_kinds: [identifier, typeidentifier]
+    message: '白・黒を固定する意図を確認し、ライト・ダーク両方で読める色を選んでください。'
+    severity: warning
+
+  debug_print:
+    regex: '(?<![\w.])(?:Swift\.)?print\s*\('
+    match_kinds: [identifier, typeidentifier]
+    message: 'デバッグ用の print が残っていないか確認してください。'
+    severity: warning
