@@ -1,0 +1,302 @@
+[
+  {
+    "violation": {
+      "ruleIdentifier": "cyclomatic_complexity",
+      "ruleDescription": "Complexity of function bodies should be limited.",
+      "location": {
+        "file": "Packages/WhubPackage/Sources/WhubAgent/AgentSession.swift",
+        "character": 13,
+        "line": 155
+      },
+      "reason": "Function should have complexity 10 or less; currently complexity is 27",
+      "ruleName": "Cyclomatic Complexity",
+      "severity": "error"
+    },
+    "text": "    private func perform(_ command: AgentCommand, exchangeID: UUID?, outputIndex: Int) async {"
+  },
+  {
+    "violation": {
+      "severity": "error",
+      "reason": "Function should have complexity 10 or less; currently complexity is 21",
+      "ruleIdentifier": "cyclomatic_complexity",
+      "location": {
+        "character": 13,
+        "file": "Packages/WhubPackage/Sources/WhubAgent/Antigravity/AntigravityAdapter.swift",
+        "line": 325
+      },
+      "ruleName": "Cyclomatic Complexity",
+      "ruleDescription": "Complexity of function bodies should be limited."
+    },
+    "text": "    private func receive(_ method: String, params: [String: Any], requestID: Any? = nil) {"
+  },
+  {
+    "violation": {
+      "reason": "Function should have complexity 10 or less; currently complexity is 23",
+      "location": {
+        "file": "Packages/WhubPackage/Sources/WhubAgent/ClaudeCode/ClaudeCodeAdapter.swift",
+        "character": 5,
+        "line": 233
+      },
+      "severity": "error",
+      "ruleIdentifier": "cyclomatic_complexity",
+      "ruleDescription": "Complexity of function bodies should be limited.",
+      "ruleName": "Cyclomatic Complexity"
+    },
+    "text": "    func receive(_ message: [String: Any]) {"
+  },
+  {
+    "violation": {
+      "ruleName": "Cyclomatic Complexity",
+      "location": {
+        "character": 5,
+        "file": "Packages/WhubPackage/Sources/WhubAgent/Codex/CodexAdapter.swift",
+        "line": 359
+      },
+      "ruleIdentifier": "cyclomatic_complexity",
+      "reason": "Function should have complexity 10 or less; currently complexity is 29",
+      "severity": "error",
+      "ruleDescription": "Complexity of function bodies should be limited."
+    },
+    "text": "    func receive(_ method: String, params: [String: Any], requestID: Any?) {"
+  },
+  {
+    "text": "    static func statusText(_ snapshot: CodexAgentStatusSnapshot, timeZone: TimeZone = .current) -> String {",
+    "violation": {
+      "ruleName": "Cyclomatic Complexity",
+      "ruleDescription": "Complexity of function bodies should be limited.",
+      "location": {
+        "line": 20,
+        "character": 5,
+        "file": "Packages/WhubPackage/Sources/WhubAgent/Codex/CodexStatus.swift"
+      },
+      "reason": "Function should have complexity 10 or less; currently complexity is 23",
+      "ruleIdentifier": "cyclomatic_complexity",
+      "severity": "error"
+    }
+  },
+  {
+    "violation": {
+      "reason": "Function body should span 100 lines or less excluding comments and whitespace: currently spans 145 lines",
+      "ruleDescription": "Function bodies should not span too many lines",
+      "ruleName": "Function Body Length",
+      "severity": "error",
+      "location": {
+        "character": 12,
+        "file": "Packages/WhubPackage/Sources/WhubGit/LineDiff.swift",
+        "line": 39
+      },
+      "ruleIdentifier": "function_body_length"
+    },
+    "text": "    static func diff(from original: String, to source: String,"
+  },
+  {
+    "violation": {
+      "ruleDescription": "Complexity of function bodies should be limited.",
+      "ruleIdentifier": "cyclomatic_complexity",
+      "severity": "error",
+      "ruleName": "Cyclomatic Complexity",
+      "location": {
+        "line": 16,
+        "character": 5,
+        "file": "Packages/WhubPackage/Sources/WhubServer/API/Agent/AgentAPI.swift"
+      },
+      "reason": "Function should have complexity 10 or less; currently complexity is 25"
+    },
+    "text": "    func handle(_ request: Request, action: Action) async throws -> Response {"
+  },
+  {
+    "violation": {
+      "severity": "error",
+      "location": {
+        "character": 20,
+        "line": 104,
+        "file": "Packages/WhubPackage/Sources/WhubServer/API/Files/FilesAPIError.swift"
+      },
+      "ruleDescription": "Force tries should be avoided",
+      "ruleName": "Force Try",
+      "reason": "Force tries should be avoided",
+      "ruleIdentifier": "force_try"
+    },
+    "text": "        let data = try! JSONEncoder().encode([\"error\": [\"code\": rawValue, \"message\": message]])"
+  },
+  {
+    "violation": {
+      "location": {
+        "file": "Packages/WhubPackage/Sources/WhubServer/API/Git/GitAPIError.swift",
+        "line": 28,
+        "character": 20
+      },
+      "ruleName": "Force Try",
+      "severity": "error",
+      "ruleIdentifier": "force_try",
+      "ruleDescription": "Force tries should be avoided",
+      "reason": "Force tries should be avoided"
+    },
+    "text": "        let data = try! JSONEncoder().encode([\"error\": [\"code\": rawValue, \"message\": message]])"
+  },
+  {
+    "violation": {
+      "ruleIdentifier": "force_try",
+      "ruleDescription": "Force tries should be avoided",
+      "ruleName": "Force Try",
+      "severity": "error",
+      "location": {
+        "character": 20,
+        "file": "Packages/WhubPackage/Sources/WhubServer/API/Manager/ManagerAPIError.swift",
+        "line": 52
+      },
+      "reason": "Force tries should be avoided"
+    },
+    "text": "        let data = try! JSONEncoder().encode([\"error\": [\"code\": rawValue, \"message\": message]])"
+  },
+  {
+    "violation": {
+      "ruleIdentifier": "function_body_length",
+      "ruleName": "Function Body Length",
+      "location": {
+        "file": "Packages/WhubPackage/Tests/WhubServerTests/AgentAPITests.swift",
+        "line": 304,
+        "character": 11
+      },
+      "ruleDescription": "Function bodies should not span too many lines",
+      "severity": "error",
+      "reason": "Function body should span 100 lines or less excluding comments and whitespace: currently spans 105 lines"
+    },
+    "text": "    @Test func pagedSnapshotsImagesAndDeltasReconstructState() async throws {"
+  },
+  {
+    "violation": {
+      "ruleName": "Function Body Length",
+      "ruleIdentifier": "function_body_length",
+      "severity": "error",
+      "location": {
+        "line": 20,
+        "character": 5,
+        "file": "whub/Components/Markdown/MarkdownBlockRenderer.swift"
+      },
+      "reason": "Initializer body should span 100 lines or less excluding comments and whitespace: currently spans 132 lines",
+      "ruleDescription": "Function bodies should not span too many lines"
+    },
+    "text": "    init(document: MarkdownDocument, width: CGFloat, colorScheme: ColorScheme, drawsQuoteBorder: Bool = true) {"
+  },
+  {
+    "violation": {
+      "ruleDescription": "Force casts should be avoided",
+      "ruleIdentifier": "force_cast",
+      "ruleName": "Force Cast",
+      "severity": "error",
+      "location": {
+        "line": 127,
+        "file": "whub/Components/Markdown/MarkdownBlockRenderer.swift",
+        "character": 104
+      },
+      "reason": "Force casts should be avoided"
+    },
+    "text": "                        let style = (output.attribute(.paragraphStyle, at: start, effectiveRange: nil) as! NSParagraphStyle).mutableCopy() as! NSMutableParagraphStyle"
+  },
+  {
+    "violation": {
+      "location": {
+        "file": "whub/Components/Markdown/MarkdownBlockRenderer.swift",
+        "line": 127,
+        "character": 140
+      },
+      "reason": "Force casts should be avoided",
+      "ruleIdentifier": "force_cast",
+      "ruleDescription": "Force casts should be avoided",
+      "ruleName": "Force Cast",
+      "severity": "error"
+    },
+    "text": "                        let style = (output.attribute(.paragraphStyle, at: start, effectiveRange: nil) as! NSParagraphStyle).mutableCopy() as! NSMutableParagraphStyle"
+  },
+  {
+    "text": "                let style = paragraph.mutableCopy() as! NSMutableParagraphStyle",
+    "violation": {
+      "ruleName": "Force Cast",
+      "ruleDescription": "Force casts should be avoided",
+      "reason": "Force casts should be avoided",
+      "severity": "error",
+      "location": {
+        "line": 346,
+        "file": "whub/Features/AgentBook/View/Exchange/Page/AgentBookPageLayout.swift",
+        "character": 53
+      },
+      "ruleIdentifier": "force_cast"
+    }
+  },
+  {
+    "text": "                let lastStyle = style.mutableCopy() as! NSMutableParagraphStyle",
+    "violation": {
+      "ruleDescription": "Force casts should be avoided",
+      "ruleIdentifier": "force_cast",
+      "location": {
+        "file": "whub/Features/AgentBook/View/Exchange/Page/AgentBookPageLayout.swift",
+        "line": 354,
+        "character": 53
+      },
+      "ruleName": "Force Cast",
+      "reason": "Force casts should be avoided",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "    override func layout() {",
+    "violation": {
+      "ruleIdentifier": "cyclomatic_complexity",
+      "ruleDescription": "Complexity of function bodies should be limited.",
+      "ruleName": "Cyclomatic Complexity",
+      "reason": "Function should have complexity 10 or less; currently complexity is 29",
+      "severity": "error",
+      "location": {
+        "line": 143,
+        "file": "whub/Features/AgentBook/View/Exchange/Page/AgentBookTextView.swift",
+        "character": 14
+      }
+    }
+  },
+  {
+    "text": "    override func layout() {",
+    "violation": {
+      "severity": "error",
+      "ruleName": "Function Body Length",
+      "ruleIdentifier": "function_body_length",
+      "ruleDescription": "Function bodies should not span too many lines",
+      "location": {
+        "line": 143,
+        "file": "whub/Features/AgentBook/View/Exchange/Page/AgentBookTextView.swift",
+        "character": 14
+      },
+      "reason": "Function body should span 100 lines or less excluding comments and whitespace: currently spans 196 lines"
+    }
+  },
+  {
+    "violation": {
+      "ruleDescription": "Force casts should be avoided",
+      "ruleName": "Force Cast",
+      "severity": "error",
+      "location": {
+        "file": "whub/Features/Files/Store/FileWatcher.swift",
+        "line": 69,
+        "character": 67
+      },
+      "reason": "Force casts should be avoided",
+      "ruleIdentifier": "force_cast"
+    },
+    "text": "            let paths = unsafeBitCast(rawPaths, to: NSArray.self) as! [String]"
+  },
+  {
+    "text": "                let storage = notification.object as! NSTextStorage",
+    "violation": {
+      "ruleName": "Force Cast",
+      "location": {
+        "line": 51,
+        "character": 51,
+        "file": "whubTests/Features/Files/View/CodeHighlighterTests.swift"
+      },
+      "reason": "Force casts should be avoided",
+      "ruleIdentifier": "force_cast",
+      "ruleDescription": "Force casts should be avoided",
+      "severity": "error"
+    }
+  }
+]

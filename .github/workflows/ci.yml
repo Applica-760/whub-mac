@@ -1,4 +1,4 @@
-name: Test
+name: CI
 
 on:
   pull_request:
@@ -12,6 +12,16 @@ permissions:
   contents: read
 
 jobs:
+  swiftlint:
+    name: SwiftLint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run SwiftLint
+        uses: docker://ghcr.io/realm/swiftlint:0.65.1
+        with:
+          args: lint --quiet --no-cache --reporter github-actions-logging
+
   whub-tests:
     name: whubTests
     runs-on: xcode-27
