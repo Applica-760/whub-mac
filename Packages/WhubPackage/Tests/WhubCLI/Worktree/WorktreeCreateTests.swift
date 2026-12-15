@@ -237,9 +237,7 @@ import WhubCore
 
         // WT-F-023 基準：不正な Issue 番号は gh を呼ばずエラーになる。
         for rawIssueNumber in ["abc", "0", "-1"] {
-            let container = try makeTestWorkspaceContainer()
-            let host = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: "/fixture-workspace")
-            _ = try ProjectStore(context: container.mainContext).add(name: projectName, gitURL: validGitURL, host: host)
+            let container = try makeTestProjectContainer(projectName: projectName, gitURL: validGitURL)
             var queriedGH = false
             let error = #expect(throws: WorktreeCreateError.self) {
                 try WorktreeCreate.run(
@@ -256,9 +254,7 @@ import WhubCore
 
         // WT-F-023 基準：GitURL 未設定の Project は gh を呼ばずエラーになる。
         for gitURL in [nil as String?, "", "   "] {
-            let container = try makeTestWorkspaceContainer()
-            let host = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: "/fixture-workspace")
-            _ = try ProjectStore(context: container.mainContext).add(name: projectName, gitURL: gitURL, host: host)
+            let container = try makeTestProjectContainer(projectName: projectName, gitURL: gitURL)
             var queriedGH = false
             let error = #expect(throws: WorktreeCreateError.self) {
                 try WorktreeCreate.run(
