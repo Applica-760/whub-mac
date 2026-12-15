@@ -16,6 +16,12 @@ func run() throws {
         try WorktreeCreate.run(projectName: operands[0], issueNumber: operands[1])
         return
     }
+    if arguments.starts(with: ["pr", "create"]) {
+        let operands = Array(arguments.dropFirst(2))
+        guard operands.count == 2 else { throw CLIError.usage }
+        try PRCreate.run(projectName: operands[0], issueNumber: operands[1])
+        return
+    }
     if arguments == ["projects"] {
         try printProjects()
         return
@@ -42,6 +48,7 @@ do {
     let usage = "usage: whub projects\n"
         + "       whub host <Host.name>\n"
         + "       whub wt create <Project.name> <Issue.number>\n"
+        + "       whub pr create <Project.name> <Issue.number>\n"
     FileHandle.standardError.write(Data(usage.utf8))
     exit(2)
 } catch {
