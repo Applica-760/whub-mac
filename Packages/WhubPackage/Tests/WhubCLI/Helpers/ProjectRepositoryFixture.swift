@@ -14,6 +14,18 @@ func makeTestWorkspaceContainer() throws -> ModelContainer {
 }
 
 @MainActor
+func makeTestProjectContainer(
+    projectName: String,
+    gitURL: String?,
+    basePath: String = "/fixture-workspace"
+) throws -> ModelContainer {
+    let container = try makeTestWorkspaceContainer()
+    let host = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: basePath)
+    _ = try ProjectStore(context: container.mainContext).add(name: projectName, gitURL: gitURL, host: host)
+    return container
+}
+
+@MainActor
 struct ProjectRepositoryFixture {
     let container: ModelContainer
     let base: URL
