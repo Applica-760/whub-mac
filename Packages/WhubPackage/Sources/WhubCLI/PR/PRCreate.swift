@@ -13,24 +13,127 @@ struct PRCreateResult: Equatable {
 }
 
 enum PRCreateError: LocalizedError, Equatable {
-    case notImplemented
+    case invalidTarget(String)
+    case ghCommandFailed(String)
+    case invalidGHOutput(String)
 
     var errorDescription: String? {
         switch self {
-        case .notImplemented: "whub pr create is not implemented yet."
+        case let .invalidTarget(reason): reason
+        case let .ghCommandFailed(reason): reason
+        case let .invalidGHOutput(reason): reason
         }
     }
 }
 
 @MainActor
 enum PRCreate {
+    private struct Target {
+        let issueNumber: Int
+        let repository: String
+        let worktreePath: String
+        let branch: String
+    }
+
     static func run(
         projectName: String,
         issueNumber: String,
         makeContainer: () throws -> ModelContainer = Container.make,
         runGH: GHCommand.Runner = GHCommand.run
     ) throws -> PRCreateResult {
-        _ = (projectName, issueNumber, makeContainer, runGH)
-        throw PRCreateError.notImplemented
+        let container = try makeContainer()
+        let target = try resolveTarget(
+            projectName: projectName,
+            issueNumber: issueNumber,
+            store: ProjectStore(context: container.mainContext)
+        )
+        let title = try fetchIssueTitle(target.issueNumber, repository: target.repository, runGH: runGH)
+        try GitCommand.run(["push", "origin", target.branch], at: target.worktreePath)
+        let createdURL = try createPullRequest(target, title: title, runGH: runGH)
+        let url = try fetchPullRequestURL(createdURL, repository: target.repository, runGH: runGH)
+        return PRCreateResult(url: url)
+    }
+
+    private static func resolveTarget(
+        projectName: String,
+        issueNumber: String,
+        store: ProjectStore
+    ) throws -> Target {
+        guard let project = try store.fetchProjects().first(where: { $0.name == projectName && $0.host is LocalHost }),
+              let gitURL = project.gitURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !gitURL.isEmpty,
+              let number = Int(issueNumber), number > 0 else {
+            throw PRCreateError.invalidTarget("Invalid project or issue target: \(projectName) \(issueNumber)")
+        }
+        return Target(
+            issueNumber: number,
+            repository: repositoryArgument(from: gitURL),
+            worktreePath: project.worktreePath(issueNumber: number),
+            branch: "issue/\(number)"
+        )
+    }
+
+    private static func repositoryArgument(from gitURL: String) -> String {
+        guard let url = URL(string: gitURL), let host = url.host() else { return gitURL }
+        let repositoryURL = url.pathExtension == "git" ? url.deletingPathExtension() : url
+        return host + repositoryURL.path()
+    }
+
+    private static func fetchIssueTitle(
+        _ number: Int,
+        repository: String,
+        runGH: GHCommand.Runner
+    ) throws -> String {
+        let result = try runGH(["issue", "view", String(number), "--repo", repository, "--json", "number,title"])
+        guard result.status == 0 else {
+            let reason = result.standardError.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw PRCreateError.ghCommandFailed(reason.isEmpty ? "gh issue view failed with status \(result.status)." : reason)
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: Data(result.standardOutput.utf8)) as? [String: Any],
+              let title = json["title"] as? String, !title.isEmpty else {
+            throw PRCreateError.invalidGHOutput("gh issue view did not return a title.")
+        }
+        return title
+    }
+
+    private static func createPullRequest(
+        _ target: Target,
+        title: String,
+        runGH: GHCommand.Runner
+    ) throws -> String {
+        let result = try runGH([
+            "pr", "create",
+            "--repo", target.repository,
+            "--base", "main",
+            "--head", target.branch,
+            "--title", title,
+            "--body", "Closes #\(target.issueNumber)",
+        ])
+        guard result.status == 0 else {
+            let reason = result.standardError.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw PRCreateError.ghCommandFailed(reason.isEmpty ? "gh pr create failed with status \(result.status)." : reason)
+        }
+        let url = result.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !url.isEmpty else {
+            throw PRCreateError.invalidGHOutput("gh pr create returned an empty URL.")
+        }
+        return url
+    }
+
+    private static func fetchPullRequestURL(
+        _ url: String,
+        repository: String,
+        runGH: GHCommand.Runner
+    ) throws -> String {
+        let result = try runGH(["pr", "view", url, "--repo", repository, "--json", "url,mergeable,statusCheckRollup"])
+        guard result.status == 0 else {
+            let reason = result.standardError.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw PRCreateError.ghCommandFailed(reason.isEmpty ? "gh pr view failed with status \(result.status)." : reason)
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: Data(result.standardOutput.utf8)) as? [String: Any],
+              let resolvedURL = json["url"] as? String, !resolvedURL.isEmpty else {
+            throw PRCreateError.invalidGHOutput("gh pr view did not return a URL.")
+        }
+        return resolvedURL
     }
 }
