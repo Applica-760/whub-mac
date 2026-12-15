@@ -56,6 +56,7 @@ enum PRCreate {
         let branch: String
     }
 
+    @discardableResult
     static func run(
         projectName: String,
         issueNumber: String,
@@ -74,7 +75,12 @@ enum PRCreate {
         let existingURL = try findMatchingOpenPullRequest(target, title: title, runGH: runGH)
         try GitCommand.run(["push", "origin", target.branch], at: target.worktreePath)
         let pullRequestURL = try existingURL ?? createPullRequest(target, title: title, runGH: runGH)
-        return try fetchPullRequestResult(pullRequestURL, repository: target.repository, runGH: runGH)
+        let result = try fetchPullRequestResult(pullRequestURL, repository: target.repository, runGH: runGH)
+        if let warning = result.warning {
+            FileHandle.standardError.write(Data("\(warning)\n".utf8))
+        }
+        FileHandle.standardOutput.write(Data("\(result.url)\n".utf8))
+        return result
     }
 
     private static func resolveTarget(
