@@ -71,10 +71,10 @@ enum PRCreate {
         let title = try fetchIssueTitle(target.issueNumber, repository: target.repository, runGH: runGH)
         try verifyWorktreeClean(target)
         try verifyMainPushable(at: target.projectPath)
+        let existingURL = try findMatchingOpenPullRequest(target, title: title, runGH: runGH)
         try GitCommand.run(["push", "origin", target.branch], at: target.worktreePath)
-        let createdURL = try createPullRequest(target, title: title, runGH: runGH)
-        let url = try fetchPullRequestURL(createdURL, repository: target.repository, runGH: runGH)
-        return PRCreateResult(url: url)
+        let pullRequestURL = try existingURL ?? createPullRequest(target, title: title, runGH: runGH)
+        return try fetchPullRequestResult(pullRequestURL, repository: target.repository, runGH: runGH)
     }
 
     private static func resolveTarget(
@@ -152,6 +152,41 @@ enum PRCreate {
         }
     }
 
+    private static func findMatchingOpenPullRequest(
+        _ target: Target,
+        title: String,
+        runGH: GHCommand.Runner
+    ) throws -> String? {
+        let result = try runGH([
+            "pr", "list",
+            "--repo", target.repository,
+            "--state", "open",
+            "--head", target.branch,
+            "--json", "url,title,body,baseRefName",
+        ])
+        guard result.status == 0 else {
+            let reason = result.standardError.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw PRCreateError.ghCommandFailed(reason.isEmpty ? "gh pr list failed with status \(result.status)." : reason)
+        }
+        guard let items = try? JSONSerialization.jsonObject(with: Data(result.standardOutput.utf8)) as? [[String: Any]] else {
+            throw PRCreateError.invalidGHOutput("gh pr list did not return a pull request list.")
+        }
+        guard let openPR = items.first else { return nil }
+        guard let url = openPR["url"] as? String, !url.isEmpty,
+              let prTitle = openPR["title"] as? String,
+              let body = openPR["body"] as? String,
+              let baseRefName = openPR["baseRefName"] as? String else {
+            throw PRCreateError.invalidGHOutput("gh pr list returned an incomplete pull request.")
+        }
+        let expectedBody = "Closes #\(target.issueNumber)"
+        guard baseRefName == "main",
+              prTitle == title,
+              body.trimmingCharacters(in: .whitespacesAndNewlines) == expectedBody else {
+            throw PRCreateError.unexpectedOpenPullRequest(url: url)
+        }
+        return url
+    }
+
     private static func createPullRequest(
         _ target: Target,
         title: String,
@@ -176,11 +211,11 @@ enum PRCreate {
         return url
     }
 
-    private static func fetchPullRequestURL(
+    private static func fetchPullRequestResult(
         _ url: String,
         repository: String,
         runGH: GHCommand.Runner
-    ) throws -> String {
+    ) throws -> PRCreateResult {
         let result = try runGH(["pr", "view", url, "--repo", repository, "--json", "url,mergeable,statusCheckRollup"])
         guard result.status == 0 else {
             let reason = result.standardError.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -190,6 +225,8 @@ enum PRCreate {
               let resolvedURL = json["url"] as? String, !resolvedURL.isEmpty else {
             throw PRCreateError.invalidGHOutput("gh pr view did not return a URL.")
         }
-        return resolvedURL
+        let mergeable = json["mergeable"] as? String
+        let warning = mergeable == "CONFLICTING" ? "warning: Pull request has merge conflicts." : nil
+        return PRCreateResult(url: resolvedURL, warning: warning)
     }
 }
