@@ -18,6 +18,10 @@ enum PRCreateError: LocalizedError, Equatable {
     case invalidIssueNumber(String)
     case issueNotFound(Int)
     case issueLookupFailed(String)
+    case worktreeNotFound(String)
+    case unexpectedWorktreeBranch(expected: String, actual: String)
+    case dirtyWorktree(String)
+    case mainNotSynced(MainSyncDifference)
     case ghCommandFailed(String)
     case invalidGHOutput(String)
 
@@ -28,6 +32,12 @@ enum PRCreateError: LocalizedError, Equatable {
         case let .invalidIssueNumber(raw): "Issue number must be a positive integer: \(raw)"
         case let .issueNotFound(number): "Issue was not found: \(number)"
         case let .issueLookupFailed(reason): reason
+        case let .worktreeNotFound(path): "Worktree was not found: \(path)"
+        case let .unexpectedWorktreeBranch(expected, actual): "Worktree branch mismatch: expected \(expected), got \(actual)"
+        case let .dirtyWorktree(path): "Worktree has uncommitted or untracked changes: \(path)"
+        case .mainNotSynced(.behind): "Local main is behind origin/main."
+        case .mainNotSynced(.ahead): "Local main is ahead of origin/main."
+        case .mainNotSynced(.diverged): "Local main and origin/main have diverged."
         case let .ghCommandFailed(reason): reason
         case let .invalidGHOutput(reason): reason
         }
