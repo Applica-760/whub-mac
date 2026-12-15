@@ -13,12 +13,22 @@ struct PRCreateResult: Equatable {
 }
 
 enum PRCreateError: LocalizedError, Equatable {
+    case projectNotFound(String)
+    case missingGitURL(String)
+    case invalidIssueNumber(String)
+    case issueNotFound(Int)
+    case issueLookupFailed(String)
     case invalidTarget(String)
     case ghCommandFailed(String)
     case invalidGHOutput(String)
 
     var errorDescription: String? {
         switch self {
+        case let .projectNotFound(name): "Project was not found: \(name)"
+        case let .missingGitURL(name): "Project Git URL is not configured: \(name)"
+        case let .invalidIssueNumber(raw): "Issue number must be a positive integer: \(raw)"
+        case let .issueNotFound(number): "Issue was not found: \(number)"
+        case let .issueLookupFailed(reason): reason
         case let .invalidTarget(reason): reason
         case let .ghCommandFailed(reason): reason
         case let .invalidGHOutput(reason): reason
