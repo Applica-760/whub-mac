@@ -1,11 +1,13 @@
 import Foundation
 import SwiftData
 import Testing
+@testable import WhubCLI
 import WhubCore
 
 @Suite final class WhubCLIIntegrationTests {
     private let home: URL
     private let projectName = "fixture-project"
+    private let repository = "fixture-owner/fixture-repository"
     private let issueNumber = "170"
 
     init() throws {
@@ -18,15 +20,68 @@ import WhubCore
     }
 
     @Test @MainActor func wtCreateLoadsWorkspaceStoreAndReportsError() throws {
-        try registerProject(gitURL: "https://github.com/fixture-owner/fixture-repository.git")
-        let result = try runCreate()
+        _ = try registerProject(gitURL: "https://github.com/\(repository).git")
+        let result = try runWhub(
+            ["wt", "create", projectName, issueNumber],
+            ghScript: missingIssueScript(issueNumber: issueNumber)
+        )
 
         #expect(result.exitedNormally && result.status == 1)
         #expect(result.standardError.contains("whub: Issue was not found: \(issueNumber)"))
     }
 
+    // PR-F-001・PR-F-010：whub pr create で PR 作成し、CONFLICTING の場合は警告を標準エラー・URL を標準出力へ出して exit 0。
+    @Test @MainActor func prCreatePrintsURLToStdoutAndConflictWarningToStderr() throws {
+        let paths = try registerProject(gitURL: "https://github.com/\(repository).git", issueNumber: 173)
+        try prepareWorktree(projectPath: paths.projectPath, worktreePath: paths.worktreePath, branch: "issue/173")
+        let expectedURL = "https://github.com/\(repository)/pull/207"
+        let ghScript = #"""
+        #!/bin/sh
+        case "$1 $2" in
+          "issue view") printf '%s\n' '{"number":173,"title":"CLI：whub pr create を実装する"}' ;;
+          "pr list") printf '%s\n' '[]' ;;
+          "pr create") printf '%s\n' '\#(expectedURL)' ;;
+          "pr view") printf '%s\n' '{"url":"\#(expectedURL)","mergeable":"CONFLICTING","statusCheckRollup":[]}' ;;
+          *) printf 'Unexpected gh call: %s\n' "$*" >&2; exit 1 ;;
+        esac
+        """#
+
+        let result = try runWhub(["pr", "create", projectName, "173"], ghScript: ghScript)
+
+        // PR-F-010 基準：CONFLICTING の警告（warning:）を標準エラーに、PR の URL を標準出力に出して exit 0。
+        #expect(result.exitedNormally && result.status == 0)
+        #expect(result.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines) == expectedURL)
+        #expect(result.standardError.hasPrefix("warning:"))
+        #expect(result.standardError.localizedCaseInsensitiveContains("conflict"))
+    }
+
+    // PR-F-003：whub pr create でエラー時は理由を標準エラーへ出して exit 1。
+    @Test @MainActor func prCreateReportsErrorToStderrAndExitsOne() throws {
+        _ = try registerProject(gitURL: "https://github.com/\(repository).git")
+        let result = try runWhub(
+            ["pr", "create", projectName, "173"],
+            ghScript: missingIssueScript(issueNumber: "173")
+        )
+
+        // PR-F-003 基準：エラー時は標準出力を出さず、理由を標準エラーに出して exit 1。
+        #expect(result.exitedNormally && result.status == 1)
+        #expect(result.standardOutput.isEmpty)
+        #expect(result.standardError.contains("whub: Issue was not found: 173"))
+    }
+
+    // PR-F-001：whub pr create に余分な引数・オプションを渡した場合は usage を標準エラーへ出して exit 2。
+    @Test func prCreateRejectsExtraArgumentsWithUsage() throws {
+        let result = try runWhub(["pr", "create", projectName, "173", "--draft"])
+
+        // PR-F-001 基準：引数過不足時は標準出力を出さず、pr create の usage を標準エラーに出して exit 2。
+        #expect(result.exitedNormally && result.status == 2)
+        #expect(result.standardOutput.isEmpty)
+        #expect(result.standardError.contains("whub pr create <Project.name> <Issue.number>"))
+    }
+
     @MainActor
-    private func registerProject(gitURL: String) throws {
+    @discardableResult
+    private func registerProject(gitURL: String, issueNumber: Int = 170) throws -> (projectPath: String, worktreePath: String) {
         let storeDirectory = home.appendingPathComponent("Library/Application Support/whub")
         try FileManager.default.createDirectory(at: storeDirectory, withIntermediateDirectories: true)
         let configuration = ModelConfiguration(
@@ -39,34 +94,80 @@ import WhubCore
             configurations: configuration
         )
         let host = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: home.path)
-        _ = try ProjectStore(context: container.mainContext).add(name: projectName, gitURL: gitURL, host: host)
+        let project = try ProjectStore(context: container.mainContext).add(name: projectName, gitURL: gitURL, host: host)
+        return (project.path, project.worktreePath(issueNumber: issueNumber))
     }
 
-    private func runCreate() throws -> (exitedNormally: Bool, status: Int32, standardError: String) {
-        let gh = home.appendingPathComponent("gh")
-        let script = #"""
+    private func prepareWorktree(projectPath: String, worktreePath: String, branch: String) throws {
+        let originURL = home.appendingPathComponent("origin.git")
+        let seedURL = home.appendingPathComponent("seed")
+        let projectURL = URL(fileURLWithPath: projectPath)
+        let worktreeURL = URL(fileURLWithPath: worktreePath)
+        try FileManager.default.createDirectory(at: originURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: seedURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: projectURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: worktreeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        try GitCommand.run(["init", "--bare", "-q", "-b", "main"], at: originURL.path)
+        try GitCommand.run(["init", "-q", "-b", "main"], at: seedURL.path)
+        try configureGit(at: seedURL)
+        try GitCommand.run(["remote", "add", "origin", originURL.path], at: seedURL.path)
+        try commitFile("README.md", content: "initial", message: "initial", in: seedURL)
+        try GitCommand.run(["push", "-q", "-u", "origin", "main"], at: seedURL.path)
+
+        try GitCommand.run(["clone", "-q", originURL.path, projectURL.path], at: home.path)
+        try configureGit(at: projectURL)
+        try GitCommand.run(["worktree", "add", "-b", branch, worktreeURL.path, "main"], at: projectURL.path)
+        try commitFile("change.txt", content: "updated", message: "feat:change", in: worktreeURL)
+    }
+
+    private func configureGit(at directory: URL) throws {
+        try GitCommand.run(["config", "user.name", "Test"], at: directory.path)
+        try GitCommand.run(["config", "user.email", "test@example.invalid"], at: directory.path)
+        try GitCommand.run(["config", "commit.gpgsign", "false"], at: directory.path)
+        try GitCommand.run(["config", "core.hooksPath", "/dev/null"], at: directory.path)
+    }
+
+    private func commitFile(_ file: String, content: String, message: String, in directory: URL) throws {
+        try Data(content.utf8).write(to: directory.appendingPathComponent(file))
+        try GitCommand.run(["add", file], at: directory.path)
+        try GitCommand.run(["commit", "-q", "-m", message], at: directory.path)
+    }
+
+    private func missingIssueScript(issueNumber: String) -> String {
+        #"""
         #!/bin/sh
         printf '%s\n' 'GraphQL: Could not resolve to an issue or pull request with the number of \#(issueNumber). (repository.issue)' >&2
         exit 1
         """#
-        try script.write(to: gh, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: gh.path)
+    }
+
+    private func runWhub(
+        _ arguments: [String],
+        ghScript: String? = nil
+    ) throws -> (exitedNormally: Bool, status: Int32, standardOutput: String, standardError: String) {
+        if let ghScript {
+            let gh = home.appendingPathComponent("gh")
+            try ghScript.write(to: gh, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: gh.path)
+        }
 
         let products = Bundle(for: WhubCLIIntegrationTests.self).bundleURL.deletingLastPathComponent()
         let executable = products.appendingPathComponent("whub")
         try #require(FileManager.default.isExecutableFile(atPath: executable.path), "whub が見つかりません \(executable.path)")
 
         let process = Process()
+        let stdout = Pipe()
         let stderr = Pipe()
         let exited = DispatchSemaphore(value: 0)
         process.executableURL = executable
-        process.arguments = ["wt", "create", projectName, issueNumber]
+        process.arguments = arguments
         process.currentDirectoryURL = home
         process.environment = [
             "CFFIXED_USER_HOME": home.path,
             "PATH": "\(home.path):/usr/bin:/bin",
         ]
-        process.standardOutput = FileHandle.nullDevice
+        process.standardOutput = stdout
         process.standardError = stderr
         process.terminationHandler = { _ in exited.signal() }
         try process.run()
@@ -76,8 +177,9 @@ import WhubCore
             process.terminate()
             process.waitUntilExit()
         }
-        try #require(didExit, "whub wt create が10秒以内に終了しませんでした")
+        try #require(didExit, "whub \(arguments.joined(separator: " ")) が10秒以内に終了しませんでした")
+        let output = String(decoding: stdout.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         let errorMessage = String(decoding: stderr.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        return (process.terminationReason == .exit, process.terminationStatus, errorMessage)
+        return (process.terminationReason == .exit, process.terminationStatus, output, errorMessage)
     }
 }
