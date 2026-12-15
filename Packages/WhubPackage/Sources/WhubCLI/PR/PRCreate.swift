@@ -18,7 +18,6 @@ enum PRCreateError: LocalizedError, Equatable {
     case invalidIssueNumber(String)
     case issueNotFound(Int)
     case issueLookupFailed(String)
-    case invalidTarget(String)
     case ghCommandFailed(String)
     case invalidGHOutput(String)
 
@@ -29,7 +28,6 @@ enum PRCreateError: LocalizedError, Equatable {
         case let .invalidIssueNumber(raw): "Issue number must be a positive integer: \(raw)"
         case let .issueNotFound(number): "Issue was not found: \(number)"
         case let .issueLookupFailed(reason): reason
-        case let .invalidTarget(reason): reason
         case let .ghCommandFailed(reason): reason
         case let .invalidGHOutput(reason): reason
         }
@@ -69,11 +67,15 @@ enum PRCreate {
         issueNumber: String,
         store: ProjectStore
     ) throws -> Target {
-        guard let project = try store.fetchProjects().first(where: { $0.name == projectName && $0.host is LocalHost }),
-              let gitURL = project.gitURL?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !gitURL.isEmpty,
-              let number = Int(issueNumber), number > 0 else {
-            throw PRCreateError.invalidTarget("Invalid project or issue target: \(projectName) \(issueNumber)")
+        guard let project = try store.fetchProjects().first(where: { $0.name == projectName && $0.host is LocalHost }) else {
+            throw PRCreateError.projectNotFound(projectName)
+        }
+        guard let gitURL = project.gitURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !gitURL.isEmpty else {
+            throw PRCreateError.missingGitURL(projectName)
+        }
+        guard let number = Int(issueNumber), number > 0 else {
+            throw PRCreateError.invalidIssueNumber(issueNumber)
         }
         return Target(
             issueNumber: number,
@@ -96,8 +98,11 @@ enum PRCreate {
     ) throws -> String {
         let result = try runGH(["issue", "view", String(number), "--repo", repository, "--json", "number,title"])
         guard result.status == 0 else {
-            let reason = result.standardError.trimmingCharacters(in: .whitespacesAndNewlines)
-            throw PRCreateError.ghCommandFailed(reason.isEmpty ? "gh issue view failed with status \(result.status)." : reason)
+            let message = result.standardError.trimmingCharacters(in: .whitespacesAndNewlines)
+            if message.contains("Could not resolve to an issue or pull request with the number of \(number). (repository.issue)") {
+                throw PRCreateError.issueNotFound(number)
+            }
+            throw PRCreateError.issueLookupFailed(message)
         }
         guard let json = try? JSONSerialization.jsonObject(with: Data(result.standardOutput.utf8)) as? [String: Any],
               let title = json["title"] as? String, !title.isEmpty else {
