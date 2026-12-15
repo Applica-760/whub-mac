@@ -49,6 +49,7 @@ enum PRCreate {
     private struct Target {
         let issueNumber: Int
         let repository: String
+        let projectPath: String
         let worktreePath: String
         let branch: String
     }
@@ -66,6 +67,8 @@ enum PRCreate {
             store: ProjectStore(context: container.mainContext)
         )
         let title = try fetchIssueTitle(target.issueNumber, repository: target.repository, runGH: runGH)
+        try verifyWorktreeClean(target)
+        try verifyMainPushable(at: target.projectPath)
         try GitCommand.run(["push", "origin", target.branch], at: target.worktreePath)
         let createdURL = try createPullRequest(target, title: title, runGH: runGH)
         let url = try fetchPullRequestURL(createdURL, repository: target.repository, runGH: runGH)
@@ -90,6 +93,7 @@ enum PRCreate {
         return Target(
             issueNumber: number,
             repository: repositoryArgument(from: gitURL),
+            projectPath: project.path,
             worktreePath: project.worktreePath(issueNumber: number),
             branch: "issue/\(number)"
         )
@@ -119,6 +123,31 @@ enum PRCreate {
             throw PRCreateError.invalidGHOutput("gh issue view did not return a title.")
         }
         return title
+    }
+
+    private static func verifyWorktreeClean(_ target: Target) throws {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: target.worktreePath, isDirectory: &isDirectory),
+              isDirectory.boolValue else {
+            throw PRCreateError.worktreeNotFound(target.worktreePath)
+        }
+        let currentBranch = try GitCommand.run(["branch", "--show-current"], at: target.worktreePath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard currentBranch == target.branch else {
+            throw PRCreateError.unexpectedWorktreeBranch(expected: target.branch, actual: currentBranch)
+        }
+        let status = try GitCommand.run(["status", "--porcelain"], at: target.worktreePath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard status.isEmpty else {
+            throw PRCreateError.dirtyWorktree(target.worktreePath)
+        }
+    }
+
+    private static func verifyMainPushable(at projectPath: String) throws {
+        if let difference = try GitCommand.mainSyncDifference(at: projectPath),
+           difference == .ahead || difference == .diverged {
+            throw PRCreateError.mainNotSynced(difference)
+        }
     }
 
     private static func createPullRequest(
