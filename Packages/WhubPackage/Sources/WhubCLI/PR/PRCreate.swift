@@ -22,6 +22,7 @@ enum PRCreateError: LocalizedError, Equatable {
     case unexpectedWorktreeBranch(expected: String, actual: String)
     case dirtyWorktree(String)
     case mainNotSynced(MainSyncDifference)
+    case unexpectedOpenPullRequest(url: String)
     case ghCommandFailed(String)
     case invalidGHOutput(String)
 
@@ -38,6 +39,7 @@ enum PRCreateError: LocalizedError, Equatable {
         case .mainNotSynced(.behind): "Local main is behind origin/main."
         case .mainNotSynced(.ahead): "Local main is ahead of origin/main."
         case .mainNotSynced(.diverged): "Local main and origin/main have diverged."
+        case let .unexpectedOpenPullRequest(url): "Existing open pull request does not match expected format: \(url)"
         case let .ghCommandFailed(reason): reason
         case let .invalidGHOutput(reason): reason
         }
