@@ -29,6 +29,11 @@ public struct FilesAPI: Sendable {
         return try await client.request("files/read-image", query: query(root: root, path: path))
     }
 
+    public func download(root: String, path: String, to destination: URL) async throws {
+        guard !path.isEmpty else { throw WhubClientError.invalidPath }
+        try await client.download("files/download", query: query(root: root, path: path), to: destination)
+    }
+
     public func writeText(root: String, path: String, expectedText: String, text: String) async throws -> String {
         guard !path.isEmpty else { throw WhubClientError.invalidPath }
         struct Reply: Decodable { let text: String }
