@@ -1,28 +1,9 @@
 import Foundation
-import SwiftUI
 import Testing
 @testable import WhubAgent
-@testable import whub
 
 @Suite @MainActor
 struct CodexAgentStatusTests {
-    @Test func commandResultsUseCommonStructuredContent() async throws {
-        let store = AgentStore(kind: .codex, target: testAgentTarget(TestAgentSession()))
-        defer { store.disconnect() }
-        await store.interrupt(recordResult: true)
-        let output = try #require(store.exchanges.last?.answers.first)
-        guard case .slashCommandResult(let result) = output else {
-            Issue.record("Expected structured command result"); return
-        }
-        #expect(result.command == .stop)
-        #expect(result.content == [.text("実行中の作業はありません。")])
-        let source = "value\n```\ninjected\n````"
-        let markdown = whub.AgentContent.code(source).agentBookMarkdown
-        #expect(markdown.hasPrefix("`````\n") && markdown.hasSuffix("\n`````"))
-        let document = MarkdownBlockRenderer(document: MarkdownDocument(source: markdown), width: 600, colorScheme: .dark)
-        #expect(document.codes.map(\.text).joined().trimmingCharacters(in: .newlines) == source)
-    }
-
     @Test func showsSessionValuesAndRemainingQuotaWithoutSecrets() {
         let output = CodexMapping.statusText(CodexAgentStatusSnapshot(directory: "/project", threadID: "thread-1",
             settings: ["model": "session-model", "effort": "high", "instructionSources": ["/project/AGENTS.md"]],
@@ -71,7 +52,7 @@ struct CodexAgentStatusTests {
         #expect(!text.contains("SECRET"))
     }
 
-    @Test func statusFailuresKeepAvailableInformationAndStoreRecordsResult() async throws {
+    @Test func statusFailuresKeepAvailableInformationWithoutLeakingErrors() async throws {
         let session = CodexAdapter(request: { method, _, _ in
             switch method {
             case "config/read": return ["config": ["model": "configured"]]
@@ -80,16 +61,12 @@ struct CodexAgentStatusTests {
             }
         })
         defer { session.close() }
-        let store = AgentStore(kind: .codex, target: testAgentTarget(session))
-        await store.connect(directory: FileManager.default.currentDirectoryPath)
-        await store.loadStatus(recordResult: true)
-        let text = store.statusContent.map(\.agentBookText).joined()
+        try await session.connect(directory: FileManager.default.currentDirectoryPath)
+        let content = try await session.loadStatus()
+        guard case .code(let text) = try #require(content.first) else {
+            Issue.record("Status must be formatted common content"); return
+        }
         #expect(text.contains("configured") && text.contains("Unable to retrieve"))
         #expect(!text.contains("SECRET"))
-        let output = try #require(store.exchanges.last?.answers.first)
-        guard case .slashCommandResult(let result) = output else { Issue.record("Missing status result"); return }
-        #expect(result.command == .status && result.content == store.statusContent)
-        #expect(!store.isLoadingStatus)
-        store.disconnect()
     }
 }

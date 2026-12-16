@@ -1,18 +1,11 @@
-import AppKit
-import Combine
-import SwiftData
-import SwiftUI
+import Foundation
 import Testing
-import WhubCore
 @testable import WhubAgent
-@testable import whub
 
 @Suite @MainActor
 struct CodexAgentHistoryAndRequestTests {
     @Test func historyKeepsAdditionalInputsImagesAndCommentaryOrdering() throws {
-        let image = try #require(try testImage().tiffRepresentation)
-        let bitmap = try #require(NSBitmapImageRep(data: image))
-        let png = try #require(bitmap.representation(using: .png, properties: [:]))
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
         let turns: [[String: Any]] = [["id": "turn-1", "status": "completed", "items": [
             ["id": "u1", "type": "userMessage", "content": [["type": "text", "text": "first"]]],
             ["id": "p", "type": "agentMessage", "phase": "commentary", "text": "progress"],
@@ -41,7 +34,9 @@ struct CodexAgentHistoryAndRequestTests {
 
     @Test func paginatedResumeReadsEveryTurnAndDoesNotInfer() async throws {
         var methods: [String] = []
-        let entry = testHistoryEntry()
+        let entry = AgentHistoryEntry(id: "thread-1", name: "History", preview: "Preview",
+                                      directory: FileManager.default.currentDirectoryPath,
+                                      updatedAt: Date(timeIntervalSince1970: 123))
         let session = CodexAdapter(request: { method, params, _ in
             methods.append(method)
             switch method {

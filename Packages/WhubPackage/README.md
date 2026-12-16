@@ -21,7 +21,7 @@ GUIはWhubCore・WhubGit・WhubAgent・WhubClientを利用する。WhubClientか
 | --- | --- |
 | `Package.swift` | 製品・ターゲット・依存関係の定義 |
 | `Sources/<ターゲット名>/` | 各ターゲットの実装 |
-| `Tests/WhubAgentTests/` | Antigravityアダプターの単体テスト |
+| `Tests/WhubAgentTests/` | Antigravity・Claude Code・Codexアダプターの単体テスト |
 | `Tests/WhubCoreTests/` | SSH接続状態のテスト |
 | `Tests/WhubGitTests/` | Gitファイル差分・差分ツリーのテスト |
 | `Tests/WhubServerTests/` | Files／Git／Agent／Manager API、ビルド・リリース処理のテスト |

@@ -178,6 +178,92 @@ struct AgentStoreTests {
             store.disconnect()
         }
     }
+
+    @Test func storeKeepsSelectionAndDraftWhenModelUpdateFails() async {
+        let backend = TestAgentSession()
+        let old = AgentModelOption(id: "old", modelID: "old-model", displayName: "Old", description: "", effort: "medium", isDefaultEffort: true)
+        let next = AgentModelOption(id: "new", modelID: "new-model", displayName: "New", description: "", effort: "high", isDefaultEffort: true)
+        let store = AgentStore(kind: .codex, target: testAgentTarget(backend))
+        defer { store.disconnect() }
+        await store.connect(directory: "/project")
+        backend.emit(.modelOptionChanged(old))
+        #expect(await testEventually { store.selectedModelOption?.id == "old" })
+        store.draft = [.text("unfinished prompt")]
+        backend.changeModelAction = { _ in throw AgentError(.unsupported, "unsupported") }
+        await store.changeModel(next)
+        #expect(store.selectedModelOption?.id == "old")
+        #expect(store.draft == [.text("unfinished prompt")])
+        #expect(store.errorMessage == "unsupported")
+        #expect(!store.isChangingModel)
+    }
+
+    @Test func storeBlocksConcurrentModelChangesAndIgnoresLateResponse() async throws {
+        let backend = TestAgentSession()
+        var reply: CheckedContinuation<Void, Never>?
+        backend.changeModelAction = { _ in await withCheckedContinuation { reply = $0 } }
+        let store = AgentStore(kind: .codex, target: testAgentTarget(backend))
+        await store.connect(directory: "/project")
+        let option = AgentModelOption(id: "new", modelID: "new", displayName: "New", description: "", effort: "high", isDefaultEffort: true)
+        let changing = Task { await store.changeModel(option) }
+        defer {
+            store.disconnect()
+            reply?.resume()
+        }
+        try #require(await testEventually { reply != nil && store.isChangingModel })
+        #expect(!store.canSend)
+        await store.changeModel(option)
+        #expect(backend.changedOptions.count == 1)
+        store.disconnect()
+        backend.emit(.modelOptionChanged(option))
+        reply?.resume()
+        reply = nil
+        await changing.value
+        #expect(store.selectedModelOption == nil)
+    }
+
+    @Test func failedSendKeepsDraftAndClearsBusyState() async throws {
+        let backend = TestAgentSession()
+        backend.sendAction = { _ in throw AgentError(.invalidInput, "unsupported") }
+        let store = AgentStore(kind: .codex, target: testAgentTarget(backend))
+        defer { store.disconnect() }
+        await store.connect(directory: "/project")
+        let image = whub.AgentImageAttachment(image: try testImage())
+        store.draft = [.text("describe"), .image(image)]
+        await store.send(store.draft)
+        #expect(store.draft == [.text("describe"), .image(image)])
+        #expect(!store.isBusy && store.errorMessage == "unsupported")
+    }
+
+    @Test func commandResultsUseCommonStructuredContent() async throws {
+        let store = AgentStore(kind: .codex, target: testAgentTarget(TestAgentSession()))
+        defer { store.disconnect() }
+        await store.interrupt(recordResult: true)
+        let output = try #require(store.exchanges.last?.answers.first)
+        guard case .slashCommandResult(let result) = output else {
+            Issue.record("Expected structured command result"); return
+        }
+        #expect(result.command == .stop)
+        #expect(result.content == [.text("実行中の作業はありません。")])
+        let source = "value\n```\ninjected\n````"
+        let markdown = whub.AgentContent.code(source).agentBookMarkdown
+        #expect(markdown.hasPrefix("`````\n") && markdown.hasSuffix("\n`````"))
+        let document = MarkdownBlockRenderer(document: MarkdownDocument(source: markdown), width: 600, colorScheme: .dark)
+        #expect(document.codes.map(\.text).joined().trimmingCharacters(in: .newlines) == source)
+    }
+
+    @Test func loadStatusRecordsCommandResultAndClearsLoadingState() async throws {
+        let backend = TestAgentSession()
+        backend.status = [.code("Status: ready")]
+        let store = AgentStore(kind: .codex, target: testAgentTarget(backend))
+        defer { store.disconnect() }
+        await store.connect(directory: "/project")
+        await store.loadStatus(recordResult: true)
+        let output = try #require(store.exchanges.last?.answers.first)
+        guard case .slashCommandResult(let result) = output else { Issue.record("Missing status result"); return }
+        #expect(result.command == .status && result.content == store.statusContent)
+        #expect(store.statusContent.map(\.agentBookText) == ["Status: ready"])
+        #expect(!store.isLoadingStatus)
+    }
 }
 
 @MainActor
