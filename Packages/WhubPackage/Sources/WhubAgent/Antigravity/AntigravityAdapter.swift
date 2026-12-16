@@ -98,7 +98,8 @@ final class AntigravityAdapter: AgentAdapter {
             throw AgentError(.closed, "Antigravityに接続されていません。")
         }
         guard turn == nil, replay == nil else { throw AgentError(.conflict, "Antigravityの会話は実行中です。") }
-        let prompt = try AntigravityMapping.prompt(input)
+        let skills = session.id.flatMap { skillsBySession[$0] } ?? []
+        let prompt = try AntigravityMapping.prompt(input, skills: skills)
         turn = Turn()
         promptTask = Task { [weak self] in
             await self?.runPrompt(prompt, directory: directory)
