@@ -20,6 +20,7 @@ final class ClaudeCodeClient {
     }
 
     var onEvent: (([String: Any]) -> Void)?
+    var onAdditionalInputAccepted: ((String) -> Void)?
     var onDisconnect: ((String) -> Void)?
     private var connecting: Task<Void, Error>?
     private var pending: [String: CheckedContinuation<Data, Error>] = [:]
@@ -137,8 +138,10 @@ final class ClaudeCodeClient {
         if message["type"] as? String == "command_lifecycle",
            let commandUUID = message["command_uuid"] as? String,
            let state = message["state"] as? String,
-           ["queued", "started"].contains(state) {
-            pendingQueued.removeValue(forKey: commandUUID)?.resume()
+           ["queued", "started"].contains(state),
+           let continuation = pendingQueued.removeValue(forKey: commandUUID) {
+            onAdditionalInputAccepted?(commandUUID)
+            continuation.resume()
         }
         if message["type"] as? String == "control_response", let response = message["response"] as? [String: Any],
            let id = response["request_id"] as? String, let continuation = pending.removeValue(forKey: id) {
