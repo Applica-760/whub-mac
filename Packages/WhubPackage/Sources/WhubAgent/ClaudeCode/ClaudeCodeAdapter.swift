@@ -69,7 +69,12 @@ final class ClaudeCodeAdapter: AgentAdapter {
         }
     }
 
-    func sendAdditionalInput(_ input: [AgentInput]) async throws { throw unsupported("追加送信") }
+    func sendAdditionalInput(_ input: [AgentInput]) async throws {
+        guard !stopRequested, turn != nil else {
+            throw AgentError(.conflict, "追加送信できる実行がありません。")
+        }
+        try await client.sendAndWaitForQueued(try inputPayload(input))
+    }
 
     func interrupt() async throws {
         guard turn != nil else { return }
@@ -226,10 +231,6 @@ final class ClaudeCodeAdapter: AgentAdapter {
         if let option = selectedOption { emitter.yield(.modelOptionChanged(option)) }
     }
 
-    private func unsupported(_ operation: String) -> AgentError {
-        AgentError(.unsupported, "Claude Codeの\(operation)は未実装です。")
-    }
-
     func receive(_ message: [String: Any]) {
         guard !isClosed else { return }
         if message["type"] as? String == "control_request", let controlID = message["request_id"] as? String {
@@ -297,6 +298,7 @@ final class ClaudeCodeAdapter: AgentAdapter {
     }
 
     private func finish(_ event: AgentEvent) {
+        client.failPendingQueued(AgentError(.conflict, "追加送信できる実行がありません。"))
         for id in Array(pendingRequests.keys) { resolve(id, outcome: .unanswered) }
         turn = nil
         stopRequested = false
