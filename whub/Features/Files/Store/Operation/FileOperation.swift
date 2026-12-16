@@ -58,6 +58,32 @@ enum FileOperation {
         return result as URL?
     }
 
+    static func downloadDirectory(
+        localBasePath: String,
+        remoteRoot: FileLocation,
+        projects: [Project],
+        date: Date = Date()
+    ) -> URL? {
+        guard case let .remote(hostID, path) = remoteRoot else { return nil }
+        let scopeName = projects.first { project in
+            project.host.persistentModelID == hostID
+                && (project.path == path || project.worktreeIssueNumber(for: path) != nil)
+        }?.name ?? "BasePath"
+        return URL(fileURLWithPath: localBasePath)
+            .appendingPathComponent("downloads")
+            .appendingPathComponent(scopeName)
+            .appendingPathComponent(downloadTimestamp(from: date))
+    }
+
+    private static func downloadTimestamp(from date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        return formatter.string(from: date)
+    }
+
     enum NameOperation { case newFile, newFolder, rename }
 
     static func commitRemoteName(_ operation: NameOperation, target: FileLocation, name: String,
