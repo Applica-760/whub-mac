@@ -6,9 +6,6 @@ import struct WhubClient.WhubClient
 import enum WhubClient.WhubClientError
 @testable import WhubServer
 
-// DL-F-017：通信が途中で切れたとき、受信した一部のデータを取得成功として扱わない。
-// DL-N-001：ダウンロードには固定のサイズ上限を設けず、画像取得の上限である8 MiBを超えても全バイトを受信できる。
-// 未作成：DL-F-017、DL-N-001
 @Suite struct FilesDownloadAPITests {
     // DL-F-015：空ファイル、テキスト、バイナリのいずれも、元のバイト列のまま受信できる。
     @Test func downloadsEmptyTextAndBinaryFilesWithExactBytes() async throws {
@@ -103,6 +100,51 @@ import enum WhubClient.WhubClientError
                 }
                 #expect(!FileManager.default.fileExists(atPath: destination.path))
             }
+        }
+    }
+
+    // DL-N-001：ダウンロードには固定のサイズ上限を設けず、画像取得の上限である8 MiBを超えても全バイトを受信できる。
+    @Test func downloadsFileLargerThanEightMiBWithoutLoss() async throws {
+        let fixture = try await FilesFixture()
+        let size = 9 * 1_048_576 + 123
+        let pattern = Data(0..<251)
+        let expected: Data = {
+            var data = Data()
+            data.reserveCapacity(size)
+            while data.count < size {
+                data.append(pattern.prefix(size - data.count))
+            }
+            return data
+        }()
+        try expected.write(to: fixture.first.appendingPathComponent("large.bin"))
+        try await fixture.app.test(.live) { transport in
+            let client = try Self.makeClient(port: transport.port)
+            let destination = fixture.directory.appendingPathComponent("large-out.bin")
+            try await client.files.download(root: fixture.first.path, path: "large.bin", to: destination)
+            // DL-N-001 基準：8 MiB を超えるファイルでも全バイト一致で受信できる。
+            #expect(try Data(contentsOf: destination) == expected)
+        }
+    }
+
+    // DL-F-017：通信が途中で切れたとき、受信した一部のデータを取得成功として扱わない。
+    @Test func failsAndLeavesNoFileWhenTransferDisconnectsMidStream() async throws {
+        let fixture = try await FilesFixture()
+        let router = Router()
+        router.get("files/download") { _, _ -> Response in
+            let body = ResponseBody(contentLength: 1_048_576) { writer in
+                try await writer.write(ByteBuffer(bytes: Data(repeating: 0xAB, count: 65_536)))
+                throw URLError(.networkConnectionLost)
+            }
+            return Response(status: .ok, headers: [.contentType: "application/octet-stream"], body: body)
+        }
+        try await Application(router: router).test(.live) { transport in
+            let client = try Self.makeClient(port: transport.port)
+            let destination = fixture.directory.appendingPathComponent("partial.bin")
+            // DL-F-017 基準：途中切断時はエラーとなり、部分受信データを保存先に残さない。
+            await #expect(throws: (any Error).self) {
+                try await client.files.download(root: fixture.first.path, path: "partial.bin", to: destination)
+            }
+            #expect(!FileManager.default.fileExists(atPath: destination.path))
         }
     }
 
