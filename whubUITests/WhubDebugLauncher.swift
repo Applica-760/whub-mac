@@ -40,6 +40,7 @@ private struct MarkdownUITestApp: App {
                 """)
         }
         .defaultSize(width: 640, height: 360)
+        .restorationBehavior(.disabled)
     }
 }
 
@@ -55,6 +56,7 @@ private struct DownloadUITestApp: App {
                 .environmentObject(connections)
         }
         .defaultSize(width: 1000, height: 550)
+        .restorationBehavior(.disabled)
         .modelContainer(for: [WhubCore.Host.self, LocalHost.self, RemoteHost.self, Project.self], inMemory: true)
     }
 }
