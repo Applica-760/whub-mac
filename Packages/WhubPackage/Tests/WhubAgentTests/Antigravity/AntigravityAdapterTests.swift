@@ -373,6 +373,46 @@ struct AntigravityAdapterTests {
         #expect(skills == [AgentSkill(id: "delayed-skill", name: "delayed-skill", description: "遅延通知")])
     }
 
+    // AG-F-021：取得済みスキルを1つ指定して送信すると、本文の $name を除き /name 形式で session/prompt に送られる。未取得・複数指定は .invalidInput で拒否する。
+    @Test(.timeLimit(.minutes(1)))
+    func sendsSelectedSkillAsSlashCommandAndRejectsInvalidSelections() async throws {
+        var sentPrompts: [[[String: Any]]] = []
+        let adapter = AntigravityAdapter(request: { method, params, receive in
+            switch method {
+            case "initialize": return ["protocolVersion": 1]
+            case "session/new":
+                try receive(try Self.updateLine(sessionID: "s1", update: [
+                    "sessionUpdate": "available_commands_update",
+                    "availableCommands": [["name": "plan", "description": "計画"], ["name": "goal", "description": "目標"]],
+                ]))
+                return ["sessionId": "s1"]
+            case "session/prompt":
+                sentPrompts.append(try #require(params["prompt"] as? [[String: Any]]))
+                return ["stopReason": "end_turn"]
+            default: throw AgentError(.unsupported, method)
+            }
+        })
+        defer { adapter.close() }
+        try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
+        let skills = try await adapter.loadSkills()
+        let plan = try #require(skills.first { $0.name == "plan" })
+        let goal = try #require(skills.first { $0.name == "goal" })
+
+        try await adapter.send([.text("$plan 実装方針を整理して"), .skill(plan)])
+        for await event in adapter.events { if case .completed = event { break } }
+
+        // AG-F-021 基準：本文の $name を除き /name 形式のテキストとして session/prompt に送られる。
+        #expect(sentPrompts.count == 1 && sentPrompts[0].count == 1)
+        #expect(sentPrompts[0][0]["type"] as? String == "text" && sentPrompts[0][0]["text"] as? String == "/plan 実装方針を整理して")
+
+        // AG-F-021 基準：複数指定や未取得スキルは .invalidInput で拒否し、session/prompt を送らない。
+        let unknown = AgentSkill(id: "unknown", name: "unknown", description: "")
+        for invalid: [AgentInput] in [[.skill(plan), .skill(goal)], [.skill(unknown)]] {
+            await #expect { try await adapter.send(invalid) } throws: { ($0 as? AgentError)?.code == .invalidInput }
+        }
+        #expect(sentPrompts.count == 1)
+    }
+
     private func replay(_ updates: [(sessionID: String, update: [String: Any])]) async throws -> [AgentOutput] {
         let sessionID = "session-1"
         let adapter = AntigravityAdapter(request: { method, _, receive in
