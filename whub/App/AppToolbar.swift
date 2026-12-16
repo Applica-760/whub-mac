@@ -26,6 +26,10 @@ struct AppToolbar: ToolbarContent {
         RemoteConnectionToolbar()
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
+            DownloadToolbarView()
+        }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) {
             Button("Toggle AgentBook", systemImage: "sidebar.right") {
                 showsAgentBook.toggle()
             }

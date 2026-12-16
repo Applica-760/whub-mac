@@ -19,14 +19,14 @@ struct AppLayout<Content: View, Sidebar: View, Bottom: View, Inspector: View, To
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 640)
         } detail: {
             BottomSplit(showsBottom: showsBottom, content: content, bottom: bottom)
+                .toolbar {
+                    toolbar
+                }
         }
         .navigationSplitViewStyle(.balanced)
         .inspector(isPresented: $showsInspector) {
             inspector
                 .inspectorColumnWidth(min: 500, ideal: 600, max: 1200)
-        }
-        .toolbar {
-            toolbar
         }
         .background(WindowResizeObserver(collapseWidth: inspectorCollapseWidth) {
             if showsInspector {
