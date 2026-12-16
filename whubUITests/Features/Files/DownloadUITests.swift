@@ -16,6 +16,7 @@ final class DownloadUITests: XCTestCase {
     @MainActor
     func testOpensDownloadsFromToolbarWithEmptyHistory() {
         let app = XCUIApplication()
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
         app.launchEnvironment["WHUB_UI_TEST"] = "download"
         app.launch()
         addTeardownBlock { () async throws in await app.terminate() }
