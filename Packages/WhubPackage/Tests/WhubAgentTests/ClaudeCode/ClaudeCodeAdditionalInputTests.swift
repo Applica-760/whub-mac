@@ -3,7 +3,7 @@ import Testing
 @testable import WhubAgent
 
 @Suite @MainActor
-final class ClaudeCodeAdapterTests {
+final class ClaudeCodeAdditionalInputTests {
     private var sentUsers: [[String: Any]] = []
     private lazy var client = ClaudeCodeClient(write: { [unowned self] in try self.write($0) })
 
