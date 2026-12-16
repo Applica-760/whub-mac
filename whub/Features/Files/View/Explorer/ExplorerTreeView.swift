@@ -215,6 +215,7 @@ struct ExplorerOutlineView: NSViewRepresentable {
             isRestoring = true
             defer { isRestoring = false }
             outlineView.window?.makeFirstResponder(outlineView)
+            guard !outlineView.isRowSelected(row) else { return }
             outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         }
 
