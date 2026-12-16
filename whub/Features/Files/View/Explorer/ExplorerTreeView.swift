@@ -307,9 +307,7 @@ struct ExplorerOutlineView: NSViewRepresentable {
             let rootChanged = renderedRootLocation != store.treeLocation
             updateNameEditingDisplay()
             if nameEdit != nil { return }
-            let selectedLocations = outlineView.selectedRowIndexes.compactMap {
-                (outlineView.item(atRow: $0) as? ExplorerItem)?.location
-            }
+            let selectedLocations = outlineView.selectedExplorerLocations
             let clipView = outlineView.enclosingScrollView?.contentView
             let origin = clipView?.bounds.origin ?? .zero
             let topRow = outlineView.row(at: NSPoint(x: 0, y: origin.y + 1))
@@ -501,12 +499,19 @@ struct ExplorerOutlineView: NSViewRepresentable {
     }
 }
 
+private extension NSOutlineView {
+    var selectedExplorerLocations: [FileLocation] {
+        selectedRowIndexes.compactMap { (item(atRow: $0) as? ExplorerItem)?.location }
+    }
+}
+
 final class FileOutlineControl: NSOutlineView {
     var dragStarted = false
     var basePath: String?
     weak var store: ExplorerStore?
     var onShowDiff: (FileLocation) -> Void = { _ in }
     var onAction: (ExplorerContextMenu.Action, FileLocation) -> Void = { _, _ in }
+    var onDownload: (([FileLocation]) -> Void)?
 
     var onEdit: (ExplorerStore.NameEdit.Operation, ExplorerItem) -> Void = { _, _ in }
     var onOpenSelection: () -> Void = {}
@@ -546,11 +551,15 @@ final class FileOutlineControl: NSOutlineView {
         }
         guard row >= 0, let item = item(atRow: row) as? ExplorerItem else { return nil }
         onSelectContextRow(row)
+        let download = onDownload.map { action in
+            let locations = selectedExplorerLocations
+            return { action(locations) }
+        }
 
         return ExplorerContextMenu(location: item.location, isDirectory: item.isDirectory,
                                    basePath: basePath, allowsActions: store?.isUnavailable(item) != true,
                                    onEdit: { [weak self] operation in self?.onEdit(operation, item) },
-                                   onAction: onAction, onShowDiff: onShowDiff)
+                                   onAction: onAction, onDownload: download, onShowDiff: onShowDiff)
     }
 
     override func mouseDown(with event: NSEvent) {
