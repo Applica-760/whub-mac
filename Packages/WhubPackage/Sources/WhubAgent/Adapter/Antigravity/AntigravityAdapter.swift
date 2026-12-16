@@ -29,7 +29,7 @@ final class AntigravityAdapter: AgentAdapter {
         let answerID = UUID().uuidString
         var markdown = ""
         var toolUses: [String: AgentToolUse] = [:]
-        var hasSentPrompt = false
+        var inFlightPrompts = 0
         var stopRequested = false
 
         func output(status: AgentExecutionStatus) -> AgentEvent {
@@ -55,7 +55,7 @@ final class AntigravityAdapter: AgentAdapter {
     private var usageBySession: [String: (used: Int, size: Int)] = [:]
     private var replay: (sessionID: String, updates: [[String: Any]])?
     private var turn: Turn?
-    private var promptTask: Task<Void, Never>?
+    private var promptTasks: [Task<Void, Never>] = []
     private var pendingRequests: [String: PendingRequest] = [:]
 
     convenience init(executable: String? = nil, request: AntigravityClient.Request? = nil) {
@@ -100,10 +100,27 @@ final class AntigravityAdapter: AgentAdapter {
         guard turn == nil, replay == nil else { throw AgentError(.conflict, "Antigravityの会話は実行中です。") }
         let skills = session.id.flatMap { skillsBySession[$0] } ?? []
         let prompt = try AntigravityMapping.prompt(input, skills: skills)
-        turn = Turn()
-        promptTask = Task { [weak self] in
-            await self?.runPrompt(prompt, directory: directory)
+        let active = Turn()
+        turn = active
+        promptTasks = [Task { [weak self] in
+            await self?.runPrompt(prompt, directory: directory, turnID: active.answerID)
+        }]
+    }
+
+    func sendAdditionalInput(_ input: [AgentInput]) async throws {
+        guard case .connected = connection else {
+            throw AgentError(.closed, "Antigravityに接続されていません。")
         }
+        guard var active = turn, !active.stopRequested, active.inFlightPrompts > 0, let sessionID = session.id else {
+            throw AgentError(.conflict, "追加送信できる実行がありません。")
+        }
+        let prompt = try AntigravityMapping.prompt(input, skills: skillsBySession[sessionID] ?? [])
+        active.inFlightPrompts += 1
+        turn = active
+        let turnID = active.answerID
+        promptTasks.append(Task { [weak self] in
+            await self?.executePrompt(prompt, sessionID: sessionID, turnID: turnID)
+        })
     }
 
     func interrupt() async throws {
@@ -113,7 +130,7 @@ final class AntigravityAdapter: AgentAdapter {
         guard var active = turn else { return }
         active.stopRequested = true
         turn = active
-        guard active.hasSentPrompt, let sessionID = session.id else { return }
+        guard active.inFlightPrompts > 0, let sessionID = session.id else { return }
         do {
             try client.notify("session/cancel", ["sessionId": sessionID])
         } catch {
@@ -291,34 +308,48 @@ final class AntigravityAdapter: AgentAdapter {
         selectedModelOption = catalog.selected
     }
 
-    private func runPrompt(_ prompt: [[String: String]], directory: String) async {
-        guard let active = turn else { return }
+    private func runPrompt(_ prompt: [[String: String]], directory: String, turnID: String) async {
+        guard let active = turn, active.answerID == turnID else { return }
         if active.stopRequested {
             finish(.interrupted, status: .interrupted)
             return
         }
         do {
             let activeSessionID = try await prepareSession(directory: directory)
+            guard var current = turn, current.answerID == turnID else { return }
             if !session.isActive {
                 session = .active(activeSessionID)
                 emitter.yield(.conversationIDChanged(activeSessionID))
             }
-            if turn?.stopRequested == true {
+            if current.stopRequested {
                 finish(.interrupted, status: .interrupted)
                 return
             }
-            guard var current = turn else { return }
-            current.hasSentPrompt = true
+            current.inFlightPrompts += 1
             turn = current
+            await executePrompt(prompt, sessionID: activeSessionID, turnID: turnID)
+        } catch {
+            guard turn?.answerID == turnID else { return }
+            finish(.failed(error.localizedDescription), status: .failed)
+        }
+    }
+
+    private func executePrompt(_ prompt: [[String: String]], sessionID: String, turnID: String) async {
+        do {
             try Task.checkCancellation()
-            let result = try await client.request("session/prompt", ["sessionId": activeSessionID, "prompt": prompt], timeout: nil)
+            let result = try await client.request("session/prompt", ["sessionId": sessionID, "prompt": prompt], timeout: nil)
+            guard var current = turn, current.answerID == turnID else { return }
+            current.inFlightPrompts -= 1
+            turn = current
             switch result["stopReason"] as? String {
-            case "end_turn": finish(.completed, status: .completed)
+            case "end_turn":
+                if current.inFlightPrompts == 0 { finish(.completed, status: .completed) }
             case "cancelled": finish(.interrupted, status: .interrupted)
             case let reason?: finish(.failed("Antigravityが回答を終了しました（\(reason)）。"), status: .failed)
             case nil: finish(.failed("Antigravityの終了理由を確認できませんでした。"), status: .failed)
             }
         } catch {
+            guard turn?.answerID == turnID else { return }
             finish(.failed(error.localizedDescription), status: .failed)
         }
     }
@@ -395,7 +426,8 @@ final class AntigravityAdapter: AgentAdapter {
         guard let active = turn else { return }
         for id in Array(pendingRequests.keys) { resolve(id, outcome: .unanswered) }
         turn = nil
-        promptTask = nil
+        promptTasks.forEach { $0.cancel() }
+        promptTasks.removeAll()
         if !active.markdown.isEmpty { emitter.yield(active.output(status: status)) }
         emitter.yield(event)
     }
@@ -412,15 +444,9 @@ final class AntigravityAdapter: AgentAdapter {
         replay = nil
         pendingRequests.removeAll()
         turn = nil
-        promptTask?.cancel()
-        promptTask = nil
+        promptTasks.forEach { $0.cancel() }
+        promptTasks.removeAll()
         client.close()
         emitter.finish()
-    }
-
-    func sendAdditionalInput(_ input: [AgentInput]) async throws { throw unsupported("追加送信") }
-
-    private func unsupported(_ operation: String) -> AgentError {
-        AgentError(.unsupported, "Antigravityの\(operation)には対応していません。")
     }
 }
