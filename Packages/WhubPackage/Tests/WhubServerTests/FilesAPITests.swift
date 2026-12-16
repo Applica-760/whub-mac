@@ -12,7 +12,7 @@ import Darwin
 #endif
 @testable import WhubServer
 
-private final class FilesFixture: Sendable {
+final class FilesFixture: Sendable {
     let directory: URL
     let first: URL
     let second: URL
