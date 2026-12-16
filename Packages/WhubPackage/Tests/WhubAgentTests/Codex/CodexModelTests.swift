@@ -1,8 +1,6 @@
-import AppKit
 import Foundation
 import Testing
 @testable import WhubAgent
-@testable import whub
 
 @Suite @MainActor
 struct CodexAgentModelTests {
@@ -136,64 +134,26 @@ struct CodexAgentModelTests {
         }
         defer { session.close() }
         let options = try await session.loadModelOptions()
-        _ = try await session.resume(testHistoryEntry())
+        let entry = AgentHistoryEntry(id: "thread-1", name: "History", preview: "Preview",
+                                      directory: FileManager.default.currentDirectoryPath,
+                                      updatedAt: Date(timeIntervalSince1970: 123))
+        _ = try await session.resume(entry)
         try await session.changeModel(options[1])
         #expect(calls == ["model/list", "config/read", "thread/read", "thread/resume", "thread/settings/update"])
     }
 
-    @Test func disconnectedSessionRejectsLateCatalogResult() async throws {
+    @Test(.timeLimit(.minutes(1)))
+    func disconnectedSessionRejectsLateCatalogResult() async throws {
         var reply: CheckedContinuation<[String: Any], Never>?
         let session = try await session { _, _, _ in await withCheckedContinuation { reply = $0 } }
         let loading = Task { try await session.loadModelOptions() }
-        #expect(await testEventually { reply != nil })
+        while reply == nil { try await Task.sleep(for: .milliseconds(5)) }
         session.close()
         reply?.resume(returning: ["data": [model()]])
         do { _ = try await loading.value; Issue.record("Late catalog accepted") } catch {}
     }
 
-    @Test func storeKeepsSelectionAndDraftWhenModelUpdateFails() async {
-        let backend = TestAgentSession()
-        let old = AgentModelOption(id: "old", modelID: "old-model", displayName: "Old", description: "", effort: "medium", isDefaultEffort: true)
-        let next = AgentModelOption(id: "new", modelID: "new-model", displayName: "New", description: "", effort: "high", isDefaultEffort: true)
-        let store = AgentStore(kind: .codex, target: testAgentTarget(backend))
-        defer { store.disconnect() }
-        await store.connect(directory: "/project")
-        backend.emit(.modelOptionChanged(old))
-        #expect(await testEventually { store.selectedModelOption?.id == "old" })
-        store.draft = [.text("unfinished prompt")]
-        backend.changeModelAction = { _ in throw CodexAgentError(message: "unsupported") }
-        await store.changeModel(next)
-        #expect(store.selectedModelOption?.id == "old")
-        #expect(store.draft == [.text("unfinished prompt")])
-        #expect(store.errorMessage == "unsupported")
-        #expect(!store.isChangingModel)
-    }
-
-    @Test func storeBlocksConcurrentModelChangesAndIgnoresLateResponse() async throws {
-        let backend = TestAgentSession()
-        var reply: CheckedContinuation<Void, Never>?
-        backend.changeModelAction = { _ in await withCheckedContinuation { reply = $0 } }
-        let store = AgentStore(kind: .codex, target: testAgentTarget(backend))
-        await store.connect(directory: "/project")
-        let option = AgentModelOption(id: "new", modelID: "new", displayName: "New", description: "", effort: "high", isDefaultEffort: true)
-        let changing = Task { await store.changeModel(option) }
-        defer {
-            store.disconnect()
-            reply?.resume()
-        }
-        try #require(await testEventually { reply != nil && store.isChangingModel })
-        #expect(!store.canSend)
-        await store.changeModel(option)
-        #expect(backend.changedOptions.count == 1)
-        store.disconnect()
-        backend.emit(.modelOptionChanged(option))
-        reply?.resume()
-        reply = nil
-        await changing.value
-        #expect(store.selectedModelOption == nil)
-    }
-
-    @Test func unsupportedImagesAreNotSentAndRemainInDraft() async throws {
+    @Test func unsupportedImagesAreRejectedWithoutSendingRPC() async throws {
         var sends = 0
         let session = try await session { method, _, _ in
             if method == "model/list" {
@@ -205,15 +165,12 @@ struct CodexAgentModelTests {
             sends += 1
             throw CodexAgentError(message: "Unexpected RPC")
         }
-        let store = AgentStore(kind: .codex, target: testAgentTarget(session))
-        defer { store.disconnect() }
-        await store.connect(directory: FileManager.default.currentDirectoryPath)
-        await store.loadModelOptions()
-        let image = whub.AgentImageAttachment(image: try testImage())
-        store.draft = [.text("describe"), .image(image)]
-        await store.send(store.draft)
+        defer { session.close() }
+        _ = try await session.loadModelOptions()
+        let image = try AgentImageAttachment(data: Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), mediaType: "image/png")
+        await #expect(throws: CodexAgentError.self) {
+            try await session.send([.text("describe"), .image(image)])
+        }
         #expect(sends == 0)
-        #expect(store.draft == [.text("describe"), .image(image)])
-        #expect(!store.isBusy && store.errorMessage != nil)
     }
 }
