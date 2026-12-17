@@ -45,6 +45,7 @@
 		4FB25A6F94C54DE6BCBE41B1 /* Exceptions for "whubUITests" folder in "whub" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Components/Markdown/MarkdownUITestApp.swift,
 				Features/Files/DownloadUITestApp.swift,
 				WhubDebugLauncher.swift,
 			);
@@ -53,6 +54,7 @@
 		4FB25A6F94C54DE6BCBE41B2 /* Exceptions for "whubUITests" folder in "whubUITests" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Components/Markdown/MarkdownUITestApp.swift,
 				Features/Files/DownloadUITestApp.swift,
 				WhubDebugLauncher.swift,
 			);
