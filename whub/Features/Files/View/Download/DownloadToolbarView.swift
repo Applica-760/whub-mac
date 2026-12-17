@@ -137,6 +137,7 @@ private struct DownloadRowView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .focusable(false)
                 .accessibilityIdentifier("downloads.row.reveal.\(row.id.uuidString)")
             } else {
                 summary
