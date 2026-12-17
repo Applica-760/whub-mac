@@ -1,11 +1,11 @@
 #if DEBUG
-import Combine
 import SwiftData
 import SwiftUI
 import WhubClient
 import WhubCore
 
 struct DownloadUITestApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var connections = RemoteConnectionStore()
     @StateObject private var downloads = DownloadStore()
 
@@ -17,6 +17,7 @@ struct DownloadUITestApp: App {
                 }
                 .environmentObject(connections)
                 .environmentObject(downloads)
+                .onAppear { appDelegate.downloads = downloads }
         }
         .defaultSize(width: 1000, height: 550)
         .restorationBehavior(.disabled)
@@ -30,12 +31,10 @@ private struct DownloadUITestContent: View {
 
     var body: some View {
         Color.clear
-            .task { await runDownloadIfRequested() }
+            .task { startDownloadIfRequested() }
     }
 
-    /// Replaces the network with closures: `a.txt` is saved, `b.txt` waits until stopped, and `c.txt` stays queued.
-    /// The app removes the saved files itself because the sandboxed UI test runner cannot.
-    private func runDownloadIfRequested() async {
+    private func startDownloadIfRequested() {
         guard ProcessInfo.processInfo.environment["WHUB_UI_TEST_ACTIVE_DOWNLOAD"] == "1",
               let host = try? HostStore(context: context).addRemote(
                   name: "remote", basePath: "/remote/base", hostname: "example", user: "dev", identityFile: ""
@@ -47,9 +46,8 @@ private struct DownloadUITestContent: View {
             .deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("DerivedData/DownloadUITests/" + UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
         let root = FileLocation.remote(hostID: host.persistentModelID, path: "/remote/base/projects/app")
-        let id = downloads.start(.init(
+        downloads.start(.init(
             projectName: "app",
             targets: entries.map { root.appending($0.name) },
             remoteRoot: root,
@@ -57,15 +55,13 @@ private struct DownloadUITestContent: View {
             listDirectory: { _ in entries },
             downloadFile: { path, tempURL in
                 guard path == "a.txt" else {
+                    try? FileManager.default.removeItem(at: directory)
                     try await Task.sleep(for: .seconds(3600))
                     return
                 }
                 try Data("a".utf8).write(to: tempURL)
             }
         ))
-        for await records in downloads.$records.values where records.first(where: { $0.id == id })?.isActive == false {
-            break
-        }
     }
 }
 #endif
