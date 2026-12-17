@@ -7,9 +7,11 @@ final class CopilotTestACP {
     enum Reply {
         case result([String: Any])
         case error(code: Int, message: String)
+        case holdPrompt
     }
 
     private(set) var requests: [(method: String, params: [String: Any])] = []
+    private var heldPrompt: (id: Any, receive: CopilotAdapter.Incoming)?
 
     func makeAdapter(startError: AgentError? = nil,
                      reply: @escaping (String, CopilotAdapter.Incoming) throws -> Reply) -> CopilotAdapter {
@@ -24,18 +26,40 @@ final class CopilotTestACP {
             switch try reply(method, receive) {
             case .result(let result): response["result"] = result
             case .error(let code, let message): response["error"] = ["code": code, "message": message]
+            case .holdPrompt:
+                try #require(method == "session/prompt" && self.heldPrompt == nil)
+                self.heldPrompt = (id, receive)
+                return
             }
             try receive(JSONSerialization.data(withJSONObject: response))
         })
     }
 
-    static func textUpdate(_ text: String, sessionID: String) throws -> Data {
+    func finishPrompt() throws {
+        let prompt = try #require(heldPrompt)
+        heldPrompt = nil
+        try prompt.receive(JSONSerialization.data(withJSONObject: [
+            "jsonrpc": "2.0", "id": prompt.id, "result": ["stopReason": "end_turn"],
+        ]))
+    }
+
+    static func textUpdate(_ text: String, sessionID: String, messageID: String? = nil) throws -> Data {
+        var update: [String: Any] = ["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": text]]
+        if let messageID { update["messageId"] = messageID }
+        return try sessionUpdate(update, sessionID: sessionID)
+    }
+
+    static func sessionUpdate(_ update: [String: Any], sessionID: String) throws -> Data {
+        try notification("session/update", params: ["sessionId": sessionID, "update": update])
+    }
+
+    static func sessionEvent(_ type: String, data: [String: Any], sessionID: String) throws -> Data {
+        try notification("github.com/copilot/sessionEvent", params: ["sessionId": sessionID, "type": type, "data": data])
+    }
+
+    private static func notification(_ method: String, params: [String: Any]) throws -> Data {
         try JSONSerialization.data(withJSONObject: [
-            "jsonrpc": "2.0", "method": "session/update",
-            "params": [
-                "sessionId": sessionID,
-                "update": ["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": text]],
-            ],
+            "jsonrpc": "2.0", "method": method, "params": params,
         ])
     }
 }
@@ -67,8 +91,6 @@ func collectTurn(_ adapter: CopilotAdapter) async throws -> [AgentOutput] {
 // その場合もテスト側はmakeAdapterで通信を差し替え、Antigravityのテストとは共有しない。
 
 // @MainActor final class CopilotTestACP
-//   func holdPrompt() -> CopilotPromptGate
-//     要求の到着を待ち、追送や中断の操作が済むまで応答を保留する。
 //   func push(_ update: [String: Any]) throws
 //   func pushSessionEvent(_ type: String, data: [String: Any]) throws
 //     ACP標準のsession/updateとCopilot固有の通知をそれぞれ受信処理に渡す。
