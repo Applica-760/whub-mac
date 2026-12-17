@@ -1,11 +1,51 @@
+import Foundation
 import Testing
+@testable import WhubAgent
 
 @Suite @MainActor
 struct CopilotAdapterTests {
     // CP-F-002：接続できないとき、CLIが見つからない場合とサインインが必要な場合を区別できる。
-    @Test(.disabled("未作成"))
+    @Test(.timeLimit(.minutes(1)))
     func distinguishesMissingCLIFromSignInRequired() async throws {
-        // 実行ファイルが見つからない場合と、セッション開始時に認証を求められた場合のエラーを比較する。
+        let directory = FileManager.default.currentDirectoryPath
+        let missingCLI = CopilotTestACP()
+        let unavailable = missingCLI.makeAdapter(startError: AgentError(.adapterFailed, "Copilot CLIが見つかりません。")) { method, _ in
+            throw AgentError(.unsupported, "想定外のACP要求: \(method)")
+        }
+        defer { unavailable.close() }
+
+        // CP-F-002 基準：CLIがなければ接続時にその理由が分かり、ACP通信は始まらない。
+        await #expect { try await unavailable.connect(directory: directory) } throws: {
+            guard let error = $0 as? AgentError else { return false }
+            return error.message.contains("CLIが見つかりません")
+        }
+        #expect(missingCLI.requests.isEmpty)
+
+        let signedOut = CopilotTestACP()
+        let needsSignIn = signedOut.makeAdapter { method, _ in
+            switch method {
+            case "initialize":
+                .result(["protocolVersion": 1, "authMethods": [[
+                    "id": "copilot-login", "name": "Log in with Copilot CLI", "description": "Run `copilot login` in the terminal",
+                ]]])
+            case "session/new":
+                .error(code: -32000, message: "Authentication required")
+            default:
+                throw AgentError(.unsupported, "想定外のACP要求: \(method)")
+            }
+        }
+        defer { needsSignIn.close() }
+
+        // CP-F-002 基準：セッション開始に認証が必要なら copilot login が案内され、本文は送信されない。
+        await #expect {
+            try await needsSignIn.connect(directory: directory)
+            try await needsSignIn.send([.text("こんにちは")])
+            _ = try await collectTurn(needsSignIn)
+        } throws: {
+            guard let error = $0 as? AgentError else { return false }
+            return error.message.contains("copilot login") && !error.message.contains("CLIが見つかりません")
+        }
+        #expect(signedOut.requests.map(\.method) == ["initialize", "session/new"])
     }
 
     // CP-F-005：実行中にCLIとの接続が切れると、失敗したことが分かり、実行中や承認待ちの状態が残らない。
@@ -23,9 +63,47 @@ struct CopilotAdapterTests {
     }
 
     // CP-F-007：送信した本文が依頼として記録され、対応する回答を受け取れる。
-    @Test(.disabled("未作成"))
+    @Test(.timeLimit(.minutes(1)))
     func sendsTextAndReceivesAnswer() async throws {
-        // session/promptの本文と、その依頼に対して受け取った回答を照合する。
+        let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).standardizedFileURL.path
+        let sessionID = "copilot-text-session"
+        let input = "設定について教えて"
+        let acp = CopilotTestACP()
+        let adapter = acp.makeAdapter { method, receive in
+            switch method {
+            case "initialize":
+                return .result(["protocolVersion": 1])
+            case "session/new":
+                return .result(["sessionId": sessionID])
+            case "session/prompt":
+                try receive(CopilotTestACP.textUpdate("# 設定\n", sessionID: sessionID))
+                try receive(CopilotTestACP.textUpdate("設定を確認しました。", sessionID: sessionID))
+                return .result(["stopReason": "end_turn"])
+            default:
+                throw AgentError(.unsupported, "想定外のACP要求: \(method)")
+            }
+        }
+        defer { adapter.close() }
+
+        try await adapter.connect(directory: directory)
+        try await adapter.send([.text(input)])
+        let outputs = try await collectTurn(adapter)
+
+        // CP-F-007 基準：指定したディレクトリで会話を始め、その会話へ指定の本文を1回送る。
+        let starts = acp.requests.filter { $0.method == "session/new" }
+        #expect(starts.count == 1)
+        #expect(starts.first?.params["cwd"] as? String == directory)
+        let prompts = acp.requests.filter { $0.method == "session/prompt" }
+        #expect(prompts.count == 1)
+        #expect(prompts.first?.params["sessionId"] as? String == sessionID)
+        #expect(prompts.first?.params["prompt"] as? [[String: String]] == [["type": "text", "text": input]])
+
+        // CP-F-007 基準：送った依頼に対応する回答をMarkdownで受け取り、ターンが完了する。
+        let answers = outputs.compactMap { output -> AgentMessage? in
+            guard case .message(let message) = output, message.role == .answer, message.status == .completed else { return nil }
+            return message
+        }
+        #expect(answers.map(\.content) == [.markdown("# 設定\n設定を確認しました。")])
     }
 
     // CP-F-008：添付画像が本文と同じ依頼に含まれ、Copilotが参照できる。
