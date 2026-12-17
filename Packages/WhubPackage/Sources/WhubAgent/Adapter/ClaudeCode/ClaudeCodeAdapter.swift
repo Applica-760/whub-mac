@@ -30,6 +30,7 @@ final class ClaudeCodeAdapter: AgentAdapter {
         events = stream.stream
         emitter = stream.continuation
         client.onEvent = { [weak self] in self?.receive($0) }
+        client.onAdditionalInputAccepted = { [weak self] in self?.turn?.trackCommand($0, additional: true) }
         client.onDisconnect = { [weak self] message in
             guard let self, !self.isClosed else { return }
             self.needsResume = self.sessionID != nil
@@ -58,7 +59,8 @@ final class ClaudeCodeAdapter: AgentAdapter {
             try await connectClient()
             guard turn?.id == active.id else { throw CancellationError() }
             if stopRequested { finish(.interrupted); return }
-            try client.send(payload)
+            let commandID = try client.send(payload)
+            turn?.trackCommand(commandID, additional: false)
         } catch {
             if turn?.id == active.id {
                 for id in Array(pendingRequests.keys) { resolve(id, outcome: .unanswered) }
@@ -69,7 +71,12 @@ final class ClaudeCodeAdapter: AgentAdapter {
         }
     }
 
-    func sendAdditionalInput(_ input: [AgentInput]) async throws { throw unsupported("追加送信") }
+    func sendAdditionalInput(_ input: [AgentInput]) async throws {
+        guard !stopRequested, turn != nil else {
+            throw AgentError(.conflict, "追加送信できる実行がありません。")
+        }
+        try await client.sendAndWaitForQueued(try inputPayload(input))
+    }
 
     func interrupt() async throws {
         guard turn != nil else { return }
@@ -226,31 +233,28 @@ final class ClaudeCodeAdapter: AgentAdapter {
         if let option = selectedOption { emitter.yield(.modelOptionChanged(option)) }
     }
 
-    private func unsupported(_ operation: String) -> AgentError {
-        AgentError(.unsupported, "Claude Codeの\(operation)は未実装です。")
+    private func receiveControlRequest(_ params: [String: Any], id: String) throws {
+        guard params["subtype"] as? String == "can_use_tool" else {
+            try client.rejectUnsupported(requestID: id)
+            return
+        }
+        do {
+            guard turn != nil else { throw AgentError(.adapterFailed, "要求の対象となる実行を確認できませんでした。") }
+            let request = try ClaudeCodeMapping.request(params, controlID: id)
+            guard pendingRequests[request.id] == nil else { return }
+            pendingRequests[request.id] = PendingRequest(controlID: id,
+                input: params["input"] as? [String: Any] ?? [:], request: request)
+            emitter.yield(.output(.request(request)))
+        } catch {
+            try client.respond(requestID: id, response: ["behavior": "deny", "message": error.localizedDescription])
+        }
     }
 
     func receive(_ message: [String: Any]) {
         guard !isClosed else { return }
         if message["type"] as? String == "control_request", let controlID = message["request_id"] as? String {
-            let params = message["request"] as? [String: Any] ?? [:]
-            do {
-                guard params["subtype"] as? String == "can_use_tool" else {
-                    try client.rejectUnsupported(requestID: controlID)
-                    return
-                }
-                do {
-                    guard turn != nil else { throw AgentError(.adapterFailed, "要求の対象となる実行を確認できませんでした。") }
-                    let request = try ClaudeCodeMapping.request(params, controlID: controlID)
-                    guard pendingRequests[request.id] == nil else { return }
-                    pendingRequests[request.id] = PendingRequest(controlID: controlID,
-                        input: params["input"] as? [String: Any] ?? [:], request: request)
-                    emitter.yield(.output(.request(request)))
-                } catch {
-                    try client.respond(requestID: controlID,
-                                       response: ["behavior": "deny", "message": error.localizedDescription])
-                }
-            } catch { finish(.failed(error.localizedDescription)) }
+            do { try receiveControlRequest(message["request"] as? [String: Any] ?? [:], id: controlID) }
+            catch { finish(.failed(error.localizedDescription)) }
             return
         }
         if message["type"] as? String == "control_cancel_request", let controlID = message["request_id"] as? String {
@@ -277,10 +281,15 @@ final class ClaudeCodeAdapter: AgentAdapter {
             let ids = blocks.filter { $0["type"] as? String == "tool_result" }.compactMap { active.completeTool($0) }
             turn = active
             for item in active.items where ids.contains(item.id) { emitter.yield(.output(ClaudeCodeMapping.output(item))) }
-        case "result":
+        case "command_lifecycle", "result":
+            let failed = message["type"] as? String == "result" && message["is_error"] as? Bool != false
+            guard failed || active.canFinish(after: message) else {
+                turn = active
+                return
+            }
             active.inferFinalAnswerIfNeeded()
             for item in active.items { emitter.yield(.output(ClaudeCodeMapping.output(item))) }
-            if message["is_error"] as? Bool == false { finish(.completed) }
+            if !failed { finish(.completed) }
             else if stopRequested { finish(.interrupted) }
             else {
                 let errors = (message["errors"] as? [String])?.joined(separator: "\n")
@@ -297,6 +306,7 @@ final class ClaudeCodeAdapter: AgentAdapter {
     }
 
     private func finish(_ event: AgentEvent) {
+        client.failPendingQueued(AgentError(.conflict, "追加送信できる実行がありません。"))
         for id in Array(pendingRequests.keys) { resolve(id, outcome: .unanswered) }
         turn = nil
         stopRequested = false

@@ -2,11 +2,8 @@ import Foundation
 import Testing
 @testable import WhubAgent
 
-// #### CC-F-015：状態表示に接続先アドレスを出さず、取得できない項目を明示する
-// - 前提：Claude Codeに接続している
-// - 操作：`/status`を入力する
-// - 期待結果：バージョン・作業フォルダ・effort・残りの制限などが表示され、接続先アドレスは表示されない。取得できない項目は取得できないと表示される
-// - 対応テスト：`ClaudeCodeStatusTests.showsSessionValuesAndRemainingLimitsWithoutPeerAddress()`、`ClaudeCodeStatusTests.failuresAndUnavailableLimitsAreShownExplicitly()`
+// CC-F-015：状態表示にバージョン・作業フォルダ・effort・残り制限を示し、接続先アドレスは出さず、取得失敗項目を明示する。
+// - 対応テスト：showsSessionValuesAndRemainingLimitsWithoutPeerAddress / failuresAndUnavailableLimitsAreShownExplicitly
 @Suite @MainActor
 struct ClaudeCodeStatusTests {
     @Test func showsSessionValuesAndRemainingLimitsWithoutPeerAddress() {
@@ -25,6 +22,7 @@ struct ClaudeCodeStatusTests {
 
         let output = ClaudeCodeMapping.statusText(snapshot, timeZone: TimeZone(secondsFromGMT: 0)!)
 
+        // CC-F-015 基準：バージョン・cwd・effort・権限・5h制限・コストが含まれ、Peer address と uds: は含まれない。
         #expect(output.contains("2.1.323") && output.contains("/project"))
         #expect(!output.contains("Peer address") && !output.contains("uds:"))
         #expect(output.contains("high") && output.contains("default"))
@@ -38,6 +36,7 @@ struct ClaudeCodeStatusTests {
 
         let lines = ClaudeCodeMapping.statusText(snapshot).components(separatedBy: "\n")
 
+        // CC-F-015 基準：利用不可の制限と取得失敗した Status・Context window がそれぞれ明示される。
         #expect(lines.count == 3)
         #expect(lines.contains { $0.hasPrefix("Rate limits:") && $0.hasSuffix("Not available") })
         #expect(lines.contains { $0.hasPrefix("Status:") && $0.hasSuffix("Unable to retrieve") })

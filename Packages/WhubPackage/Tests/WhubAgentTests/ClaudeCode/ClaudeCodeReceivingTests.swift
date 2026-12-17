@@ -1,18 +1,10 @@
 import Testing
 @testable import WhubAgent
 
-// # Claude Codeの要求仕様
-//
-// ## 機能要件
-//
-// ### 受信
 @Suite @MainActor
 struct ClaudeCodeReceivingTests {
-    // #### CC-F-001：部分応答を確定した応答で置き換える
-    // - 前提：Claude Codeが応答を生成している
-    // - 操作：部分応答の後に、確定した応答を受信する
-    // - 期待結果：同じ本文が1つだけ表示され、確定した内容になる
-    // - 対応テスト：`ClaudeCodeReceivingTests.streamedTextIsReplacedByCompletedAssistant()`（1つのテキストブロックの置き換えと回答の推定を検証）
+    // CC-F-001：部分応答のあとに確定応答を受信すると、同じ本文が1件の確定回答に置き換わる。
+    // 未検証：複数ブロックを含む応答全体やAdapter経由のストリーム配信。
     @Test func streamedTextIsReplacedByCompletedAssistant() throws {
         var turn = ClaudeCodeTurn()
 
@@ -22,17 +14,14 @@ struct ClaudeCodeReceivingTests {
         _ = turn.complete(["id": "m1", "content": [["type": "text", "text": "Hello"]]])
         turn.inferFinalAnswerIfNeeded()
 
+        // CC-F-001 基準：部分応答が重複せず1件のまま確定テキストへ置き換わり、最終回答になる。
         let item = try #require(turn.items.first)
         #expect(turn.items.count == 1)
         #expect(item.text == "Hello")
         #expect(item.status == .completed && item.isAnswer)
     }
 
-    // #### CC-F-002：ツールの結果を対応する呼び出しに表示する
-    // - 前提：1つの応答で複数のツールが呼び出されている
-    // - 操作：各ツールの結果を、呼び出しと異なる順序で受信する
-    // - 期待結果：結果がそれぞれの呼び出しに表示され、エラーの結果は失敗として表示される
-    // - 対応テスト：`ClaudeCodeReceivingTests.toolResultCompletesMatchingToolUse()`
+    // CC-F-002：複数ツールの結果が順不同で届いても、対応するツール呼び出しへ結果と成功・失敗状態が反映される。
     @Test func toolResultCompletesMatchingToolUse() {
         var turn = ClaudeCodeTurn()
         _ = turn.complete(["id": "m1", "content": [
@@ -46,6 +35,7 @@ struct ClaudeCodeReceivingTests {
             turn.completeTool(["tool_use_id": "unknown", "content": "x"])
         ]
 
+        // CC-F-002 基準：各結果が tool_use_id ごとに紐づき、未知IDは無視され、エラー結果は .failed になる。
         #expect(completed == ["t2", "t1", nil])
         #expect(turn.items.map(\.status) == [.completed, .failed])
         #expect(turn.items.map(\.result) == ["a.txt", "missing"])
