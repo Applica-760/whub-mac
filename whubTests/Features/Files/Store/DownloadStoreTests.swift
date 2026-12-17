@@ -5,11 +5,6 @@ import WhubClient
 import WhubCore
 @testable import whub
 
-// DL-F-021：一括停止すると、指定した1回のDownloadに含まれるディレクトリ探索と転送をすべて止め、待機中の項目は開始しない。
-// DL-F-022：一括停止すると、保存済みのファイルを残し、転送途中のファイルだけを削除する。
-// - 例：Aは保存済み、Bは転送中、Cは待機中なら、停止後に残るのはAだけ。
-// DL-F-023：同じProjectで別に開始したDownloadは、一括停止の影響を受けずに続く。
-// 未作成：DL-F-021〜DL-F-023
 @Suite @MainActor
 struct DownloadStoreTests {
     // DL-F-018：Workspaceを切り替えても、開始時のHost、取得元、保存先のまま転送を続ける。
@@ -138,6 +133,137 @@ struct DownloadStoreTests {
         #expect(retryAll.completedCount == 3 && retryAll.failures.isEmpty)
     }
 
+    // DL-F-021：一括停止すると、指定した1回のDownloadに含まれるディレクトリ探索と転送をすべて止め、待機中の項目は開始しない。
+    @Test func cancellingDuringDiscoveryStopsTraversalAndStartsNoTransfers() async throws {
+        let (_, host) = try makeRemoteHost()
+        let root = FileLocation.remote(hostID: host.persistentModelID, path: "/remote/base/projects/app")
+        let destination = try makeTempDirectory().appendingPathComponent("2026-12-16_14-30-05")
+        defer { try? FileManager.default.removeItem(at: destination.deletingLastPathComponent()) }
+
+        let store = DownloadStore()
+        let rootEntries = try entries([("dir", "directory")])
+        let subEntries = try entries([("sub", "directory"), ("a.txt", "file")])
+        let gate = AsyncGate()
+        var listed: [String] = []
+        var downloaded: [String] = []
+
+        let id = store.start(.init(
+            projectName: "app",
+            targets: [root.appending("dir")],
+            remoteRoot: root,
+            destinationDirectory: destination,
+            listDirectory: { path in
+                listed.append(path)
+                if path == "dir" { try await gate.waitCancellable() }
+                return path.isEmpty ? rootEntries : subEntries
+            },
+            downloadFile: { path, _ in downloaded.append(path) }
+        ))
+
+        try #require(await testEventually { listed.contains("dir") })
+        store.cancel(id: id)
+        try #require(await testEventually { store.records.first { $0.id == id }?.status == .cancelled })
+
+        // DL-F-021 基準：探索中の停止で下位探索も転送も開始されない。
+        #expect(!listed.contains("dir/sub"))
+        #expect(downloaded.isEmpty)
+    }
+
+    // DL-F-021：一括停止すると、指定した1回のDownloadに含まれるディレクトリ探索と転送をすべて止め、待機中の項目は開始しない。
+    // DL-F-022：一括停止すると、保存済みのファイルを残し、転送途中のファイルだけを削除する。
+    @Test func cancellingDuringTransferKeepsSavedDeletesPartialAndSkipsQueued() async throws {
+        let (_, host) = try makeRemoteHost()
+        let root = FileLocation.remote(hostID: host.persistentModelID, path: "/remote/base/projects/app")
+        let destination = try makeTempDirectory().appendingPathComponent("2026-12-16_14-30-05")
+        defer { try? FileManager.default.removeItem(at: destination.deletingLastPathComponent()) }
+
+        let store = DownloadStore()
+        let rootEntries = try entries([("a.txt", "file"), ("b.txt", "file"), ("c.txt", "file")])
+        let gateB = AsyncGate()
+        var started: [String] = []
+
+        let id = store.start(.init(
+            projectName: "app",
+            targets: [root.appending("a.txt"), root.appending("b.txt"), root.appending("c.txt")],
+            remoteRoot: root,
+            destinationDirectory: destination,
+            listDirectory: { _ in rootEntries },
+            downloadFile: { path, tempURL in
+                started.append(path)
+                if path == "b.txt" {
+                    try Data("partial".utf8).write(to: tempURL)
+                    try await gateB.waitCancellable()
+                }
+                try Data(path.utf8).write(to: tempURL)
+            }
+        ))
+
+        try #require(await testEventually { started.contains("b.txt") })
+        store.cancel(id: id)
+        let record = try #require(store.records.first { $0.id == id })
+        try #require(await testEventually {
+            (try? FileManager.default.contentsOfDirectory(atPath: record.destinationURL.path)) == ["a.txt"]
+        })
+
+        // DL-F-021・022 基準：A だけ残り、B の途中ファイルは削除され、待機中 C は開始されない。
+        #expect(store.records.first { $0.id == id }?.status == .cancelled)
+        #expect(started == ["a.txt", "b.txt"])
+        #expect(try Data(contentsOf: record.destinationURL.appendingPathComponent("a.txt")) == Data("a.txt".utf8))
+    }
+
+    // DL-F-023：同じProjectで別に開始したDownloadは、一括停止の影響を受けずに続く。
+    @Test func cancellingOneDownloadDoesNotAffectAnotherInSameProject() async throws {
+        let (_, host) = try makeRemoteHost()
+        let root = FileLocation.remote(hostID: host.persistentModelID, path: "/remote/base/projects/app")
+        let base = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let timestampDir = base.appendingPathComponent("2026-12-16_14-30-05")
+
+        let store = DownloadStore()
+        let rootEntries = try entries([("first.txt", "file"), ("second.txt", "file")])
+        let firstGate = AsyncGate()
+        let secondGate = AsyncGate()
+        var started: Set<String> = []
+
+        let firstID = store.start(.init(
+            projectName: "app",
+            targets: [root.appending("first.txt")],
+            remoteRoot: root,
+            destinationDirectory: timestampDir,
+            listDirectory: { _ in rootEntries },
+            downloadFile: { path, tempURL in
+                started.insert(path)
+                try await firstGate.waitCancellable()
+                try Data(path.utf8).write(to: tempURL)
+            }
+        ))
+        let secondID = store.start(.init(
+            projectName: "app",
+            targets: [root.appending("second.txt")],
+            remoteRoot: root,
+            destinationDirectory: timestampDir,
+            listDirectory: { _ in rootEntries },
+            downloadFile: { path, tempURL in
+                started.insert(path)
+                try await secondGate.waitCancellable()
+                try Data(path.utf8).write(to: tempURL)
+            }
+        ))
+
+        try #require(await testEventually { started == ["first.txt", "second.txt"] })
+        store.cancel(id: firstID)
+        secondGate.release()
+        try #require(await testEventually { store.records.first { $0.id == secondID }?.status == .completed })
+
+        // DL-F-023 基準：1件目を停止しても、同じ Project の2件目は影響を受けず完走する。
+        let first = try #require(store.records.first { $0.id == firstID })
+        let second = try #require(store.records.first { $0.id == secondID })
+        #expect(first.status == .cancelled)
+        #expect(!FileManager.default.fileExists(atPath: first.destinationURL.appendingPathComponent("first.txt").path))
+        #expect(second.status == .completed && second.completedCount == 1)
+        #expect(try Data(contentsOf: second.destinationURL.appendingPathComponent("second.txt")) == Data("second.txt".utf8))
+    }
+
     private func makeRemoteHost() throws -> (ModelContainer, RemoteHost) {
         let container = try ModelContainer(
             for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
@@ -166,17 +292,38 @@ struct DownloadStoreTests {
 
 @MainActor
 private final class AsyncGate {
-    private var continuation: CheckedContinuation<Void, Never>?
-    private var released = false
+    private var continuation: CheckedContinuation<Void, any Error>?
+    private var finished: Result<Void, any Error>?
 
     func wait() async {
-        guard !released else { return }
-        await withCheckedContinuation { continuation = $0 }
+        _ = try? await waitCancellable()
     }
 
-    func release() {
-        released = true
-        continuation?.resume()
+    func waitCancellable() async throws {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if let finished {
+                    continuation.resume(with: finished)
+                } else if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                } else {
+                    self.continuation = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.finish(.failure(CancellationError()))
+            }
+        }
+    }
+
+    func release() { finish(.success(())) }
+
+    private func finish(_ result: Result<Void, any Error>) {
+        guard finished == nil else { return }
+        finished = result
+        let cont = continuation
         continuation = nil
+        cont?.resume(with: result)
     }
 }
