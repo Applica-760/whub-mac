@@ -1,13 +1,14 @@
 import Foundation
 
 @MainActor
-final class CopilotAdapter {
+final class CopilotAdapter: AgentAdapter {
     typealias Incoming = CopilotClient.Incoming
 
     private enum Connection {
         case idle, connecting, connected(directory: URL), closed
     }
 
+    let kind = AgentKind.copilot
     let events: AsyncStream<AgentEvent>
     private let emitter: AsyncStream<AgentEvent>.Continuation
     private let client: CopilotClient
@@ -91,6 +92,20 @@ final class CopilotAdapter {
         answer = nil
         client.close()
         emitter.finish()
+    }
+
+    func sendAdditionalInput(_ input: [AgentInput]) async throws { throw unsupported("追送") }
+    func interrupt() async throws { throw unsupported("中断") }
+    func loadModelOptions() async throws -> [AgentModelOption] { throw unsupported("モデルの取得") }
+    func loadSkills() async throws -> [AgentSkill] { throw unsupported("スキルの取得") }
+    func loadStatus() async throws -> [AgentContent] { throw unsupported("利用状況の取得") }
+    func changeModel(_ option: AgentModelOption) async throws { throw unsupported("モデルの変更") }
+    func respond(to requestID: String, with response: AgentResponse) async throws { throw unsupported("承認・質問への応答") }
+    func loadHistory(cursor: String?) async throws -> AgentHistoryPage { throw unsupported("履歴の取得") }
+    func resume(_ entry: AgentHistoryEntry) async throws -> AgentHistorySnapshot { throw unsupported("会話の再開") }
+
+    private func unsupported(_ operation: String) -> AgentError {
+        AgentError(.unsupported, "Copilotは現在、\(operation)に対応していません。")
     }
 
     private func prepareSession(directory: URL) async throws -> String {
