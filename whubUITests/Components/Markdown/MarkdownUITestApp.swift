@@ -1,30 +1,7 @@
 #if DEBUG
 import SwiftUI
 
-@main
-@MainActor
-enum WhubDebugLauncher {
-    static func main() {
-        if CommandLine.arguments.contains("--markdown-ui-test") {
-            MarkdownUITestApp.main()
-            return
-        }
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
-            UnitTestHostApp.main()
-            return
-        }
-        WhubApp.main()
-    }
-}
-
-/// Hosts unit tests without opening the main window or the workspace store.
-private struct UnitTestHostApp: App {
-    var body: some Scene {
-        Settings { EmptyView() }
-    }
-}
-
-private struct MarkdownUITestApp: App {
+struct MarkdownUITestApp: App {
     var body: some Scene {
         Window("Markdown UI Test", id: "markdown-ui-test") {
             MarkdownView(source: """
@@ -34,6 +11,7 @@ private struct MarkdownUITestApp: App {
                 """)
         }
         .defaultSize(width: 640, height: 360)
+        .restorationBehavior(.disabled)
     }
 }
 #endif

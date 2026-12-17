@@ -112,6 +112,38 @@ struct FilesAPI: Sendable {
         }
     }
 
+    func download(query: String?) async -> Response {
+        do {
+            let (root, path) = try Self.parameters(from: query)
+            guard !path.isEmpty else { throw FilesAPIError.invalidPath }
+            let stream = try await Task.detached {
+                try FilesReader(files: FilesService(root: root)).openDownload(path: path)
+            }.value
+            let body = ResponseBody(contentLength: stream.size) { writer in
+                defer { stream.close() }
+                var remaining = stream.size
+                while remaining > 0 {
+                    try Task.checkCancellation()
+                    let chunkSize = min(65_536, remaining)
+                    let chunk = try await Task.detached {
+                        try stream.readChunk(maxBytes: chunkSize)
+                    }.value
+                    guard !chunk.isEmpty else { throw FilesError.readFailed }
+                    try await writer.write(ByteBuffer(bytes: chunk))
+                    remaining -= chunk.count
+                }
+                try await writer.finish(nil)
+            }
+            return Response(status: .ok, headers: [.contentType: "application/octet-stream"], body: body)
+        } catch let error as FilesAPIError {
+            return error.response
+        } catch let error as FilesError {
+            return FilesAPIError(error).response
+        } catch {
+            return FilesAPIError.readFailed.response
+        }
+    }
+
     func writeText(_ request: Request) async -> Response {
         do {
             let (root, path) = try Self.parameters(from: request.uri.query)

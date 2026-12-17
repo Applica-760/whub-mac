@@ -5,10 +5,77 @@ import Glibc
 import Darwin
 #endif
 
+final class FilesDownloadStream: @unchecked Sendable {
+    let size: Int
+    private let lock = NSLock()
+    private var fd: Int32
+
+    init(fd: Int32, size: Int) {
+        self.fd = fd
+        self.size = size
+    }
+
+    deinit { close() }
+
+    func readChunk(maxBytes: Int = 65_536) throws -> [UInt8] {
+        guard maxBytes > 0 else { return [] }
+        return try lock.withLock {
+            guard fd >= 0 else { return [] }
+            var buffer = [UInt8](repeating: 0, count: maxBytes)
+            while true {
+                let count = buffer.withUnsafeMutableBytes {
+                    read(fd, $0.baseAddress, $0.count)
+                }
+                if count < 0 {
+                    if errno == EINTR { continue }
+                    throw FilesError.system(errno)
+                }
+                if count == 0 { return [] }
+                if count < buffer.count { buffer.removeLast(buffer.count - count) }
+                return buffer
+            }
+        }
+    }
+
+    func close() {
+        let descriptor = lock.withLock {
+            let current = fd
+            fd = -1
+            return current
+        }
+        if descriptor >= 0 {
+            #if os(Linux)
+            Glibc.close(descriptor)
+            #else
+            Darwin.close(descriptor)
+            #endif
+        }
+    }
+}
+
 struct FilesReader: Sendable {
     let files: FilesService
     static let maxTextBytes = 1_048_576
     static let maxImageBytes = 8 * 1_048_576
+
+    func openDownload(path: String) throws -> FilesDownloadStream {
+        let fd = try files.openTarget(path: path, directory: false)
+        var info = stat()
+        guard fstat(fd, &info) == 0 else {
+            let number = errno
+            close(fd)
+            throw FilesError.system(number)
+        }
+        guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else {
+            close(fd)
+            throw FilesError.notRegularFile
+        }
+        guard info.st_size >= 0, let size = Int(exactly: info.st_size) else {
+            close(fd)
+            throw FilesError.readFailed
+        }
+        return FilesDownloadStream(fd: fd, size: size)
+    }
 
     func readImage(path: String) throws -> Data {
         let fd = try files.openTarget(path: path, directory: false)
