@@ -10,10 +10,16 @@ enum DownloadOperation {
         let failures: [DownloadRecord.Failure]
     }
 
-    private struct PlannedFile {
+    nonisolated struct PlannedFile: Equatable, Sendable {
         let remotePath: String
         let localParent: URL
         let fileName: String
+    }
+
+    nonisolated struct Plan: Equatable, Sendable {
+        let directories: [URL]
+        let files: [PlannedFile]
+        let failures: [DownloadRecord.Failure]
     }
 
     private struct DiscoveryPlan {
@@ -71,6 +77,34 @@ enum DownloadOperation {
         listDirectory: @escaping (String) async throws -> [FilesAPI.FileEntry],
         downloadFile: @escaping (String, URL) async throws -> Void
     ) async throws -> TransferResult {
+        let plan = try await preparePlan(
+            targets: targets,
+            remoteRoot: remoteRoot,
+            destinationDirectory: destinationDirectory,
+            listDirectory: listDirectory
+        )
+        for directory in plan.directories {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        var savedFiles: [URL] = []
+        var failures = plan.failures
+        for file in plan.files {
+            do {
+                savedFiles.append(try await saveFile(file, downloadFile: downloadFile))
+            } catch {
+                if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                failures.append(.init(id: UUID(), path: file.remotePath, reason: error.localizedDescription))
+            }
+        }
+        return TransferResult(savedFiles: savedFiles, failures: failures)
+    }
+
+    static func preparePlan(
+        targets: [FileLocation],
+        remoteRoot: FileLocation,
+        destinationDirectory: URL,
+        listDirectory: @escaping (String) async throws -> [FilesAPI.FileEntry]
+    ) async throws -> Plan {
         guard case let .remote(rootHostID, rootPath) = remoteRoot else {
             throw WhubClientError.invalidPath
         }
@@ -90,11 +124,27 @@ enum DownloadOperation {
                 plan: &plan
             )
         }
-        for directory in plan.directories {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return Plan(directories: plan.directories, files: plan.files, failures: plan.failures)
+    }
+
+    static func saveFile(
+        _ file: PlannedFile,
+        downloadFile: @escaping (String, URL) async throws -> Void
+    ) async throws -> URL {
+        try Task.checkCancellation()
+        try FileManager.default.createDirectory(at: file.localParent, withIntermediateDirectories: true)
+        let tempURL = file.localParent.appendingPathComponent(".whub-download-\(UUID().uuidString).part")
+        do {
+            try await downloadFile(file.remotePath, tempURL)
+            try Task.checkCancellation()
+            let finalURL = uniqueDestinationURL(in: file.localParent, name: file.fileName)
+            try FileManager.default.moveItem(at: tempURL, to: finalURL)
+            return finalURL
+        } catch {
+            try? FileManager.default.removeItem(at: tempURL)
+            if error is CancellationError || Task.isCancelled { throw CancellationError() }
+            throw error
         }
-        let savedFiles = try await downloadPlannedFiles(plan.files, downloadFile: downloadFile, failures: &plan.failures)
-        return TransferResult(savedFiles: savedFiles, failures: plan.failures)
     }
 
     private static func collectTarget(
@@ -170,31 +220,6 @@ enum DownloadOperation {
                 continue
             }
         }
-    }
-
-    private static func downloadPlannedFiles(
-        _ files: [PlannedFile],
-        downloadFile: @escaping (String, URL) async throws -> Void,
-        failures: inout [DownloadRecord.Failure]
-    ) async throws -> [URL] {
-        var savedFiles: [URL] = []
-        for file in files {
-            try Task.checkCancellation()
-            try FileManager.default.createDirectory(at: file.localParent, withIntermediateDirectories: true)
-            let tempURL = file.localParent.appendingPathComponent(".whub-download-\(UUID().uuidString).part")
-            do {
-                try await downloadFile(file.remotePath, tempURL)
-                try Task.checkCancellation()
-                let finalURL = uniqueDestinationURL(in: file.localParent, name: file.fileName)
-                try FileManager.default.moveItem(at: tempURL, to: finalURL)
-                savedFiles.append(finalURL)
-            } catch {
-                try? FileManager.default.removeItem(at: tempURL)
-                if error is CancellationError || Task.isCancelled { throw CancellationError() }
-                failures.append(.init(id: UUID(), path: file.remotePath, reason: error.localizedDescription))
-            }
-        }
-        return savedFiles
     }
 
     private static func relativePath(of location: FileLocation, hostID: PersistentIdentifier, rootPath: String) -> String? {

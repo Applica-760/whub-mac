@@ -5,6 +5,7 @@ import WhubCore
 @MainActor
 final class FilesStore: ObservableObject {
     let explorer = ExplorerStore()
+    let downloads = DownloadStore()
     @Published private(set) var activeEditor = EditorStore()
     private var editorsByWorkspace: [FileLocation?: EditorStore] = [:]
     private var workspaceChanges: AnyCancellable?

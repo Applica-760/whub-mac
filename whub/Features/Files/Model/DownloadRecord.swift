@@ -18,10 +18,10 @@ nonisolated struct DownloadRecord: Identifiable, Equatable, Sendable {
     let projectName: String
     let startedAt: Date
     let destinationURL: URL
-    let status: Status
-    let completedCount: Int
-    let totalCount: Int?
-    let failures: [Failure]
+    var status: Status
+    var completedCount: Int
+    var totalCount: Int?
+    var failures: [Failure]
 
     var isActive: Bool {
         status == .discovering || status == .downloading
