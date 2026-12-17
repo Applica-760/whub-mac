@@ -68,9 +68,19 @@ struct ExplorerView: View {
                 files.open(location, hosts: hosts, connections: connections, servers: servers)
                 pages.page = .editor
             },
-            onShowDiff: { openDiff($0, temporary: false) }, onAction: performAction, onCommitName: commitName,
+            onShowDiff: { openDiff($0, temporary: false) }, onAction: performAction,
+            onDownload: download, onCommitName: commitName,
             onMove: move
         )
+    }
+
+    private func download(_ locations: [FileLocation]) {
+        do {
+            try files.downloadRemote(locations, projects: projects, hosts: hosts,
+                                     connections: connections, servers: servers)
+        } catch {
+            EditorDialogs.show(error: error)
+        }
     }
 
     private func move(_ locations: [FileLocation], to destination: FileLocation) {

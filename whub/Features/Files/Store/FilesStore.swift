@@ -1,5 +1,7 @@
 import Combine
 import Foundation
+import SwiftData
+import WhubClient
 import WhubCore
 
 @MainActor
@@ -80,11 +82,13 @@ final class FilesStore: ObservableObject {
     enum OperationError: LocalizedError {
         case editing(String)
         case operationInProgress
+        case missingLocalBasePath
 
         var errorDescription: String? {
             switch self {
             case let .editing(name): "\(name)は未保存・入力中・保存中です。保存してから操作してください。"
             case .operationInProgress: "リモートファイルの操作中です。"
+            case .missingLocalBasePath: "ローカルのBasePathが設定されていません。"
             }
         }
     }
@@ -187,6 +191,53 @@ final class FilesStore: ObservableObject {
         for (editor, tab) in affected { editor.closeAfterFileOperation(tab) }
         refreshID += 1
         if let root = explorer.selectedLocation { git.remoteGitStores[root]?.refresh() }
+    }
+
+    @discardableResult
+    func downloadRemote(
+        _ targets: [FileLocation],
+        projects: [Project],
+        hosts: [WhubCore.Host],
+        connections: RemoteConnectionStore,
+        servers: RemoteServerStore
+    ) throws -> UUID {
+        guard let remoteRoot = explorer.selectedLocation,
+              case let .remote(hostID, rootPath) = remoteRoot,
+              let host = hosts.compactMap({ $0 as? RemoteHost }).first(where: { $0.persistentModelID == hostID }),
+              let connection = connections.connection(for: host) else {
+            throw SSHError.disconnected
+        }
+        guard let localBasePath = explorer.localBasePath else {
+            throw OperationError.missingLocalBasePath
+        }
+        guard let destinationDirectory = DownloadOperation.downloadDirectory(
+            localBasePath: localBasePath,
+            remoteRoot: remoteRoot,
+            projects: projects
+        ) else {
+            throw WhubClientError.invalidPath
+        }
+        let projectName = destinationDirectory.deletingLastPathComponent().lastPathComponent
+        let serverURL = servers.configuredURL(for: host)
+        func resolveClient() async throws -> WhubClient {
+            guard connections.connection(for: host) === connection,
+                  servers.configuredURL(for: host) == serverURL else {
+                throw SSHError.disconnected
+            }
+            return try await servers.client(for: host)
+        }
+        return downloads.start(.init(
+            projectName: projectName,
+            targets: targets,
+            remoteRoot: remoteRoot,
+            destinationDirectory: destinationDirectory,
+            listDirectory: { path in
+                try await resolveClient().files.listDirectory(root: rootPath, path: path)
+            },
+            downloadFile: { path, tempURL in
+                try await resolveClient().files.download(root: rootPath, path: path, to: tempURL)
+            }
+        ))
     }
 
     @discardableResult

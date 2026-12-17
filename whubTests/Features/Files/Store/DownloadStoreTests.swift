@@ -264,6 +264,39 @@ struct DownloadStoreTests {
         #expect(try Data(contentsOf: second.destinationURL.appendingPathComponent("second.txt")) == Data("second.txt".utf8))
     }
 
+    // DL-F-034：転送中にアプリを終了しようとすると、終了確認にダウンロード中である旨が表示される。
+    @Test func terminationAlertWarnsOnlyWhenDownloadsAreActive() async throws {
+        // DL-F-034 基準：転送中のみダウンロード中である旨を含め、非転送時は通常文言のままにする。
+        #expect(AppDelegate.terminationInformativeText(hasActiveDownloads: true).contains("ダウンロード中"))
+        #expect(!AppDelegate.terminationInformativeText(hasActiveDownloads: false).contains("ダウンロード中"))
+
+        let (_, host) = try makeRemoteHost()
+        let root = FileLocation.remote(hostID: host.persistentModelID, path: "/remote/base/projects/app")
+        let destination = try makeTempDirectory().appendingPathComponent("2026-12-16_14-30-05")
+        defer { try? FileManager.default.removeItem(at: destination.deletingLastPathComponent()) }
+        let store = DownloadStore()
+        let rootEntries = try entries([("a.txt", "file")])
+        let gate = AsyncGate()
+        var started = false
+
+        _ = store.start(.init(
+            projectName: "app",
+            targets: [root.appending("a.txt")],
+            remoteRoot: root,
+            destinationDirectory: destination,
+            listDirectory: { _ in rootEntries },
+            downloadFile: { _, tempURL in
+                started = true
+                try await gate.waitCancellable()
+                try Data("a".utf8).write(to: tempURL)
+            }
+        ))
+        try #require(await testEventually { started })
+        #expect(store.hasActiveDownloads)
+        store.cancelAll()
+        #expect(!store.hasActiveDownloads)
+    }
+
     private func makeRemoteHost() throws -> (ModelContainer, RemoteHost) {
         let container = try ModelContainer(
             for: Host.self, LocalHost.self, RemoteHost.self, Project.self,

@@ -46,6 +46,7 @@ private struct MarkdownUITestApp: App {
 
 private struct DownloadUITestApp: App {
     @StateObject private var connections = RemoteConnectionStore()
+    @StateObject private var downloads = DownloadStore()
 
     var body: some Scene {
         Window("Download UI Test", id: "download-ui-test") {
@@ -54,6 +55,7 @@ private struct DownloadUITestApp: App {
                     AppToolbar(selection: .constant(.editor), showsAgentBook: .constant(false))
                 }
                 .environmentObject(connections)
+                .environmentObject(downloads)
         }
         .defaultSize(width: 1000, height: 550)
         .restorationBehavior(.disabled)

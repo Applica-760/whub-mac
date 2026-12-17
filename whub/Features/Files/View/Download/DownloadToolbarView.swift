@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct DownloadToolbarView: View {
+    @EnvironmentObject private var downloads: DownloadStore
     @State private var isPresented = false
 
     var body: some View {
@@ -12,7 +13,8 @@ struct DownloadToolbarView: View {
         .help("Downloads")
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             DownloadListView(
-                records: [],
+                records: downloads.records,
+                onCancel: { downloads.cancel(id: $0) },
                 onRevealInFinder: { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
             )
         }
