@@ -106,6 +106,36 @@ struct CopilotAdapterTests {
         #expect(answers.map(\.content) == [.markdown("# 設定\n設定を確認しました。")])
     }
 
+    // CP-F-003：回答後の追質問を同じACPセッションに送る。
+    @Test(.timeLimit(.minutes(1)))
+    func reusesACPSessionForFollowUp() async throws {
+        let acp = CopilotTestACP()
+        let sessionID = "copilot-follow-up-session"
+        let adapter = acp.makeAdapter { method, _ in
+            switch method {
+            case "initialize": .result(["protocolVersion": 1])
+            case "session/new": .result(["sessionId": sessionID])
+            case "session/prompt": .result(["stopReason": "end_turn"])
+            default: throw AgentError(.unsupported, "想定外のACP要求: \(method)")
+            }
+        }
+        defer { adapter.close() }
+        try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
+        let first = "最初の質問"
+        let second = "続きの質問"
+        try await adapter.send([.text(first)])
+        _ = try await collectTurn(adapter)
+        try await adapter.send([.text(second)])
+        _ = try await collectTurn(adapter)
+
+        // CP-F-003 基準：会話を作るのは1回だけで、最初の質問と続きが同じセッションに送信順で届く。
+        #expect(acp.requests.filter { $0.method == "session/new" }.count == 1)
+        let prompts = acp.requests.filter { $0.method == "session/prompt" }
+        #expect(prompts.compactMap { $0.params["sessionId"] as? String } == [sessionID, sessionID])
+        let sent = prompts.compactMap { $0.params["prompt"] as? [[String: String]] }
+        #expect(sent == [[["type": "text", "text": first]], [["type": "text", "text": second]]])
+    }
+
     // CP-F-008：添付画像が本文と同じ依頼に含まれ、Copilotが参照できる。
     @Test(.disabled("未作成"))
     func sendsAttachedImageInACPPrompt() async throws {
