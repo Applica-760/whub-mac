@@ -1,16 +1,38 @@
 import Foundation
 
 enum AntigravityMapping {
-    static func prompt(_ input: [AgentInput]) throws -> [[String: String]] {
+    static func prompt(_ input: [AgentInput], skills: [AgentSkill] = []) throws -> [[String: String]] {
         guard !input.isEmpty else { throw AgentError(.invalidInput, "入力が空です。") }
-        return try input.map { part in
+        var texts: [String] = []
+        var images: [[String: String]] = []
+        var selected: [AgentSkill] = []
+        for part in input {
             switch part {
-            case .text(let text): ["type": "text", "text": text]
+            case .text(let text): texts.append(text)
             case .image(let attachment):
-                ["type": "image", "mimeType": attachment.mediaType, "data": attachment.data.base64EncodedString()]
-            case .skill: throw AgentError(.unsupported, "Antigravityのスキル入力には対応していません。")
+                images.append(["type": "image", "mimeType": attachment.mediaType, "data": attachment.data.base64EncodedString()])
+            case .skill(let skill):
+                guard skills.contains(where: { $0.id == skill.id && $0.name == skill.name }) else {
+                    throw AgentError(.invalidInput, "この接続で利用できるSkillを選び直してください。")
+                }
+                selected.append(skill)
             }
         }
+        let text = try applyingSkill(selected, to: texts.joined(separator: "\n"))
+        if text.isEmpty && !images.isEmpty { return images }
+        return [["type": "text", "text": text]] + images
+    }
+
+    private static func applyingSkill(_ selected: [AgentSkill], to text: String) throws -> String {
+        guard selected.count <= 1 else {
+            throw AgentError(.invalidInput, "Antigravityでは1回に1つのSkillだけ指定できます。")
+        }
+        guard let skill = selected.first else { return text }
+        var body = text
+        let mention = "(?<!\\S)\\$" + NSRegularExpression.escapedPattern(for: skill.name) + "(?![\\p{L}\\p{N}_-])"
+        if let range = body.range(of: mention, options: .regularExpression) { body.removeSubrange(range) }
+        let rest = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        return rest.isEmpty ? "/\(skill.name)" : "/\(skill.name) \(rest)"
     }
 
     static func toolUse(id: String, update: [String: Any], previous: AgentToolUse?) -> AgentToolUse? {

@@ -35,9 +35,28 @@ struct ClaudeCodeItem: Identifiable {
 
 struct ClaudeCodeTurn: Identifiable {
     let id = UUID()
+    private var pendingCommandIDs: Set<String> = []
+    private var hasAdditionalInput = false
+    private var receivedResult = false
     var messageID: String?
     var blocks: [Int: String] = [:]
     var items: [ClaudeCodeItem] = []
+
+    mutating func trackCommand(_ id: String, additional: Bool) {
+        pendingCommandIDs.insert(id)
+        hasAdditionalInput = hasAdditionalInput || additional
+        receivedResult = false
+    }
+
+    // 追送時は複数のコマンドに対して result が1回だけ届くこともある。
+    mutating func canFinish(after message: [String: Any]) -> Bool {
+        if message["type"] as? String == "result" {
+            receivedResult = true
+        } else if message["state"] as? String == "completed", let id = message["command_uuid"] as? String {
+            pendingCommandIDs.remove(id)
+        }
+        return receivedResult && (!hasAdditionalInput || pendingCommandIDs.isEmpty)
+    }
 
     mutating func stream(_ event: [String: Any]) -> String? {
         switch event["type"] as? String {

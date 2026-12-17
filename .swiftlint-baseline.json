@@ -4,7 +4,7 @@
       "ruleIdentifier": "cyclomatic_complexity",
       "ruleDescription": "Complexity of function bodies should be limited.",
       "location": {
-        "file": "Packages/WhubPackage/Sources/WhubAgent/AgentSession.swift",
+        "file": "Packages/WhubPackage/Sources/WhubAgent/Runtime/AgentSession.swift",
         "character": 13,
         "line": 155
       },
@@ -21,7 +21,7 @@
       "ruleIdentifier": "cyclomatic_complexity",
       "location": {
         "character": 13,
-        "file": "Packages/WhubPackage/Sources/WhubAgent/Antigravity/AntigravityAdapter.swift",
+        "file": "Packages/WhubPackage/Sources/WhubAgent/Adapter/Antigravity/AntigravityAdapter.swift",
         "line": 325
       },
       "ruleName": "Cyclomatic Complexity",
@@ -31,25 +31,10 @@
   },
   {
     "violation": {
-      "reason": "Function should have complexity 10 or less; currently complexity is 23",
-      "location": {
-        "file": "Packages/WhubPackage/Sources/WhubAgent/ClaudeCode/ClaudeCodeAdapter.swift",
-        "character": 5,
-        "line": 233
-      },
-      "severity": "error",
-      "ruleIdentifier": "cyclomatic_complexity",
-      "ruleDescription": "Complexity of function bodies should be limited.",
-      "ruleName": "Cyclomatic Complexity"
-    },
-    "text": "    func receive(_ message: [String: Any]) {"
-  },
-  {
-    "violation": {
       "ruleName": "Cyclomatic Complexity",
       "location": {
         "character": 5,
-        "file": "Packages/WhubPackage/Sources/WhubAgent/Codex/CodexAdapter.swift",
+        "file": "Packages/WhubPackage/Sources/WhubAgent/Adapter/Codex/CodexAdapter.swift",
         "line": 359
       },
       "ruleIdentifier": "cyclomatic_complexity",
@@ -67,7 +52,7 @@
       "location": {
         "line": 20,
         "character": 5,
-        "file": "Packages/WhubPackage/Sources/WhubAgent/Codex/CodexStatus.swift"
+        "file": "Packages/WhubPackage/Sources/WhubAgent/Adapter/Codex/CodexStatus.swift"
       },
       "reason": "Function should have complexity 10 or less; currently complexity is 23",
       "ruleIdentifier": "cyclomatic_complexity",

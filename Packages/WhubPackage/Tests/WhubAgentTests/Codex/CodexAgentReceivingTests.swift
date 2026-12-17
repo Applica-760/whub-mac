@@ -1,11 +1,6 @@
-import AppKit
-import Combine
-import SwiftData
-import SwiftUI
+import Foundation
 import Testing
-import WhubCore
 @testable import WhubAgent
-@testable import whub
 
 @Suite @MainActor
 struct CodexAgentReceivingTests {
@@ -76,7 +71,8 @@ struct CodexAgentReceivingTests {
         try await session.connect(directory: FileManager.default.currentDirectoryPath)
         let skill = try #require(try await session.loadSkills().first)
         try await session.send([.text("first")])
-        try await session.sendAdditionalInput(AgentModelMapping().input([.text("more"), .image(whub.AgentImageAttachment(image: try testImage())), .skill(skill)]))
+        let image = try AgentImageAttachment(data: Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), mediaType: "image/png")
+        try await session.sendAdditionalInput([.text("more"), .image(image), .skill(skill)])
         #expect(calls.filter { $0 == "turn/start" }.count == 1)
         #expect(steer["expectedTurnId"] as? String == "turn-1")
         let inputs = try #require(steer["input"] as? [[String: Any]])
@@ -85,20 +81,28 @@ struct CodexAgentReceivingTests {
         #expect(inputs[2]["path"] as? String == "/skills/review")
     }
 
-    @Test func foreignThreadEventsAreIgnoredAndCompletedTurnCannotBeSteered() async throws {
+    @Test(.timeLimit(.minutes(1)))
+    func foreignThreadEventsAreIgnoredAndCompletedTurnCannotBeSteered() async throws {
         let session = CodexAdapter(request: { method, _, _ in
             method == "thread/start" ? ["thread": ["id": "thread-1"]] : ["turn": ["id": "turn-1"]]
         })
-        let store = AgentStore(kind: .codex, target: testAgentTarget(session))
-        defer { store.disconnect() }
-        await store.connect(directory: FileManager.default.currentDirectoryPath)
-        await store.send([.text("first")])
+        defer { session.close() }
+        try await session.connect(directory: FileManager.default.currentDirectoryPath)
+        try await session.send([.text("first")])
         session.receive("item/completed", params: ["threadId": "other", "item": ["id": "wrong", "type": "agentMessage", "text": "wrong"]], requestID: nil)
         session.receive("item/completed", params: ["threadId": "thread-1", "turnId": "turn-1", "item": ["id": "answer", "type": "agentMessage", "text": "answer"]], requestID: nil)
         session.receive("turn/completed", params: ["threadId": "thread-1", "turn": ["id": "turn-1", "status": "completed"]], requestID: nil)
-        #expect(await testEventually { !store.isBusy })
-        #expect(store.exchanges.first?.outputs.map(\.id) == ["answer"])
-        #expect(store.exchanges.first?.answers.count == 1)
+        var outputs: [String: AgentOutput] = [:]
+        for await event in session.events {
+            if case .output(let output) = event { outputs[output.id] = output }
+            if case .completed = event { break }
+        }
+        #expect(Array(outputs.keys) == ["answer"])
+        let answers = outputs.values.compactMap { output -> AgentMessage? in
+            guard case .message(let message) = output, message.role == .answer else { return nil }
+            return message
+        }
+        #expect(answers.count == 1)
         await #expect(throws: CodexAgentError.self) { try await session.sendAdditionalInput([.text("late")]) }
     }
 }
