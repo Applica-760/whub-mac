@@ -8,13 +8,18 @@ final class CopilotAdapter: AgentAdapter {
         case idle, connecting, connected(directory: URL), closed
     }
 
+    private struct Turn {
+        var plainAnswer: String? = ""
+        var tools: [String: AgentToolUse] = [:]
+    }
+
     let kind = AgentKind.copilot
     let events: AsyncStream<AgentEvent>
     private let emitter: AsyncStream<AgentEvent>.Continuation
     private let client: CopilotClient
     private var connection = Connection.idle
     private var sessionID: String?
-    private var answer: String?
+    private var turn: Turn?
     private var promptTask: Task<Void, Never>?
 
     convenience init(executable: String? = nil) {
@@ -49,7 +54,9 @@ final class CopilotAdapter: AgentAdapter {
             guard case .connecting = connection else { throw CancellationError() }
             let initialized = try await client.request("initialize", [
                 "protocolVersion": 1,
-                "clientCapabilities": ["_meta": ["github.com/copilot": ["interactive": true]]],
+                "clientCapabilities": ["_meta": ["github.com/copilot": [
+                    "interactive": true, "events": ["assistant.message"],
+                ]]],
             ])
             try Task.checkCancellation()
             guard case .connecting = connection else { throw CancellationError() }
@@ -67,7 +74,7 @@ final class CopilotAdapter: AgentAdapter {
         guard case .connected(let directory) = connection else {
             throw AgentError(.closed, "Copilotに接続されていません。")
         }
-        guard answer == nil else { throw AgentError(.conflict, "Copilotの会話は実行中です。") }
+        guard turn == nil else { throw AgentError(.conflict, "Copilotの会話は実行中です。") }
         let texts = try input.map { part in
             guard case .text(let text) = part else {
                 throw AgentError(.unsupported, "Copilotには現在テキストだけを送信できます。")
@@ -78,7 +85,7 @@ final class CopilotAdapter: AgentAdapter {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw AgentError(.invalidInput, "入力が空です。")
         }
-        answer = ""
+        turn = Turn()
         promptTask = Task { [weak self] in
             await self?.runPrompt(text, directory: directory)
         }
@@ -89,7 +96,7 @@ final class CopilotAdapter: AgentAdapter {
         promptTask?.cancel()
         promptTask = nil
         sessionID = nil
-        answer = nil
+        turn = nil
         client.close()
         emitter.finish()
     }
@@ -143,18 +150,44 @@ final class CopilotAdapter: AgentAdapter {
     }
 
     private func receive(_ method: String, params: [String: Any]) {
-        guard method == "session/update", let sessionID, params["sessionId"] as? String == sessionID,
-              let update = params["update"] as? [String: Any], update["sessionUpdate"] as? String == "agent_message_chunk",
-              let content = update["content"] as? [String: Any], content["type"] as? String == "text",
-              let text = content["text"] as? String else { return }
-        answer?.append(text)
+        guard turn != nil, let sessionID, params["sessionId"] as? String == sessionID else { return }
+        switch method {
+        case "session/update":
+            guard let update = params["update"] as? [String: Any] else { return }
+            receiveUpdate(update)
+        case "github.com/copilot/sessionEvent":
+            guard params["agentId"] == nil, params["type"] as? String == "assistant.message",
+                  let data = params["data"] as? [String: Any], let message = CopilotMapping.message(data) else { return }
+            turn?.plainAnswer = nil
+            emitter.yield(.output(.message(message)))
+        default:
+            break
+        }
+    }
+
+    private func receiveUpdate(_ update: [String: Any]) {
+        switch update["sessionUpdate"] as? String {
+        case "agent_message_chunk":
+            // CopilotのID付き断片は、進捗か回答かを区別できるassistant.messageを待つ。
+            guard update["messageId"] == nil, let content = update["content"] as? [String: Any],
+                  content["type"] as? String == "text", let text = content["text"] as? String else { return }
+            turn?.plainAnswer?.append(text)
+        case "tool_call", "tool_call_update":
+            turn?.plainAnswer = nil
+            guard let id = update["toolCallId"] as? String,
+                  let tool = CopilotMapping.toolUse(id: id, update: update, previous: turn?.tools[id]) else { return }
+            turn?.tools[id] = tool
+            emitter.yield(.output(.toolUse(tool)))
+        default:
+            break
+        }
     }
 
     private func finish(_ event: AgentEvent) {
-        guard let answer else { return }
-        self.answer = nil
+        guard let turn else { return }
+        self.turn = nil
         promptTask = nil
-        if case .completed = event, !answer.isEmpty {
+        if case .completed = event, let answer = turn.plainAnswer, !answer.isEmpty {
             emitter.yield(.output(.message(AgentMessage(id: UUID().uuidString, role: .answer, title: "回答",
                                                         content: .markdown(answer), status: .completed))))
         }

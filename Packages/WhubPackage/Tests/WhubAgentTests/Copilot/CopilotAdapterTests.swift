@@ -162,21 +162,100 @@ struct CopilotAdapterTests {
     }
 
     // CP-F-016：途中の応答は作業履歴の「進捗メッセージ」にだけ残り、回答本文には一時的にも表示されない。
-    @Test(.disabled("未作成"))
+    @Test(.timeLimit(.minutes(1)))
     func keepsProgressMessagesOutOfAnswer() async throws {
-        // ツール実行前後の途中の応答が進捗として届き、一度も回答として通知されないことを確認する。
+        let adapter = workDisplayAdapter(CopilotTestACP())
+        defer { adapter.close() }
+        try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
+        try await adapter.send([.text("2つのファイルを確認して")])
+        let outputs = try await collectTurn(adapter)
+
+        let messages = outputs.compactMap { output -> AgentMessage? in
+            guard case .message(let message) = output else { return nil }
+            return message
+        }
+        let progress = messages.filter { $0.role == .progress && $0.title == "進捗メッセージ" }
+        let answers = messages.filter { $0.role == .answer }
+        try #require(!answers.isEmpty)
+        for text in ["最初のファイルを確認します。", "次のファイルも確認します。"] {
+            // CP-F-016 基準：各途中文は進捗メッセージに残り、回答として通知された本文には一度も含まれない。
+            #expect(progress.contains { contains(text, in: $0.content) })
+            #expect(!answers.contains { contains(text, in: $0.content) })
+        }
     }
 
     // CP-F-017：最終回答が確定した時点で、途中の応答を含まない回答が1件のMarkdownとして届く。
-    @Test(.disabled("未作成"))
+    @Test(.timeLimit(.minutes(1)))
     func publishesOnlyFinalMarkdownAnswer() async throws {
-        // 確定前に回答を公開せず、確定時に最終回答の断片だけが1件のMarkdownにまとまることを確認する。
+        let acp = CopilotTestACP()
+        let adapter = workDisplayAdapter(acp, holdReply: true)
+        let timeout = Task {
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            adapter.close()
+        }
+        defer {
+            timeout.cancel()
+            adapter.close()
+        }
+        try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
+        try await adapter.send([.text("2つのファイルを確認して")])
+
+        var answers: [AgentContent] = []
+        for await event in adapter.events {
+            switch event {
+            case .output(.message(let message)) where message.role == .answer:
+                answers.append(message.content)
+                if answers.count == 1 {
+                    // CP-F-017 基準：end_turn 前に、最終文の断片だけをつないだMarkdownが届く。
+                    #expect(message.content == .markdown("# 確認結果\n2つのファイルを確認しました。"))
+                    try acp.finishPrompt()
+                }
+            case .completed:
+                // CP-F-017 基準：断片の途中や、end_turn の受信時に、別の回答が追加されない。
+                #expect(answers == [.markdown("# 確認結果\n2つのファイルを確認しました。")])
+                let initialize = acp.requests.first { $0.method == "initialize" }
+                let capabilities = initialize?.params["clientCapabilities"] as? [String: Any]
+                let metadata = capabilities?["_meta"] as? [String: Any]
+                let copilot = metadata?["github.com/copilot"] as? [String: Any]
+                #expect((copilot?["events"] as? [String])?.contains("assistant.message") == true)
+                return
+            case .failed(let reason):
+                throw AgentError(.adapterFailed, reason)
+            default:
+                break
+            }
+        }
+        Issue.record("assistant.message の確定後、end_turn を返す前に最終回答が届かなかった")
     }
 
     // CP-F-018：作業履歴でツールの実行内容を確認でき、同じ項目に成功・失敗と結果が反映される。
-    @Test(.disabled("未作成"))
+    @Test(.timeLimit(.minutes(1)))
     func convertsACPToolCallIntoOneCompletedToolUse() async throws {
-        // 同じツールIDの表示名を保ち、実行中から成功または失敗に更新して、対応する結果を残すことを確認する。
+        let adapter = workDisplayAdapter(CopilotTestACP())
+        defer { adapter.close() }
+        try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
+        try await adapter.send([.text("2つのファイルを確認して")])
+        let outputs = try await collectTurn(adapter)
+        let updates = outputs.compactMap { output -> AgentToolUse? in
+            guard case .toolUse(let use) = output else { return nil }
+            return use
+        }
+        let tools = Dictionary(grouping: updates, by: \.id)
+        let expected: [(name: String, status: AgentExecutionStatus, result: String)] = [
+            ("Viewing sample.txt", .completed, "確認用の本文"),
+            ("Viewing missing.txt", .failed, "Path does not exist"),
+        ]
+
+        // CP-F-018 基準：各ツールは1項目で、操作名を保ったまま実行中から成否と結果が反映される。
+        #expect(tools.count == expected.count)
+        for item in expected {
+            let history = try #require(tools.values.first { $0.first?.tool.name == item.name })
+            #expect(history.first?.status == .running)
+            let last = try #require(history.last)
+            #expect(last.tool.name == item.name)
+            #expect(last.status == item.status)
+            #expect(last.result?.contains { contains(item.result, in: $0) } == true)
+        }
     }
 
     // CP-F-019：並列実行したツールの結果が逆順に届いても、それぞれの操作に正しい結果が反映される。
@@ -197,5 +276,59 @@ struct CopilotAdapterTests {
     @Test(.disabled("未作成"))
     func interruptsRunningACPTurn() async throws {
         // 対象セッションに中断を送り、受信済みの出力が残ることと、次の依頼が同じセッションに届くことを確認する。
+    }
+
+    private func workDisplayAdapter(_ acp: CopilotTestACP, holdReply: Bool = false) -> CopilotAdapter {
+        let sessionID = "copilot-work-display"
+        return acp.makeAdapter { method, receive in
+            switch method {
+            case "initialize":
+                return .result(["protocolVersion": 1])
+            case "session/new":
+                return .result(["sessionId": sessionID])
+            case "session/prompt":
+                try Self.sendWorkUpdates(to: receive, sessionID: sessionID)
+                return holdReply ? .holdPrompt : .result(["stopReason": "end_turn"])
+            default:
+                throw AgentError(.unsupported, "想定外のACP要求: \(method)")
+            }
+        }
+    }
+
+    private static func sendWorkUpdates(to receive: CopilotAdapter.Incoming, sessionID: String) throws {
+        let calls: [(file: String, progress: String, status: String, result: [String: String])] = [
+            ("sample.txt", "最初のファイルを確認します。", "completed", ["content": "確認用の本文"]),
+            ("missing.txt", "次のファイルも確認します。", "failed", ["message": "Path does not exist", "code": "failure"]),
+        ]
+        for (index, call) in calls.enumerated() {
+            let messageID = "progress-\(index)"
+            let toolID = "read-\(index)"
+            let path = "/workspace/\(call.file)"
+            try receive(CopilotTestACP.textUpdate(call.progress, sessionID: sessionID, messageID: messageID))
+            try receive(CopilotTestACP.sessionEvent("assistant.message", data: [
+                "messageId": messageID, "content": call.progress,
+                "toolRequests": [["toolCallId": toolID, "name": "view", "arguments": ["path": path], "type": "function"]],
+            ], sessionID: sessionID))
+            try receive(CopilotTestACP.sessionUpdate([
+                "sessionUpdate": "tool_call", "toolCallId": toolID, "title": "Viewing \(call.file)",
+                "kind": "read", "status": "pending", "rawInput": ["path": path],
+            ], sessionID: sessionID))
+            try receive(CopilotTestACP.sessionUpdate([
+                "sessionUpdate": "tool_call_update", "toolCallId": toolID,
+                "status": call.status, "rawOutput": call.result,
+            ], sessionID: sessionID))
+        }
+        try receive(CopilotTestACP.textUpdate("# 確認結果\n", sessionID: sessionID, messageID: "final"))
+        try receive(CopilotTestACP.textUpdate("2つのファイルを確認しました。", sessionID: sessionID, messageID: "final"))
+        try receive(CopilotTestACP.sessionEvent("assistant.message", data: [
+            "messageId": "final", "content": "# 確認結果\n2つのファイルを確認しました。", "toolRequests": [],
+        ], sessionID: sessionID))
+    }
+
+    private func contains(_ text: String, in content: AgentContent) -> Bool {
+        switch content {
+        case .text(let value), .code(let value), .markdown(let value): value.contains(text)
+        case .image: false
+        }
     }
 }

@@ -4,7 +4,7 @@ import Foundation
 final class CopilotClient {
     typealias Incoming = @MainActor (Data) throws -> Void
     typealias Start = @MainActor (URL) async throws -> Void
-    typealias Write = @MainActor ([String: Any], Incoming) throws -> Void
+    typealias Write = @MainActor ([String: Any], @escaping Incoming) throws -> Void
 
     struct RPCError: LocalizedError {
         let code: Int
