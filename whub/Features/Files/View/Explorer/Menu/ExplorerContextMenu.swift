@@ -12,6 +12,7 @@ final class ExplorerContextMenu: NSMenu {
         case copyPath
         case copyRelativePath
         case showDiff
+        case download
         case rename
         case trash
         case showPreview
@@ -23,6 +24,7 @@ final class ExplorerContextMenu: NSMenu {
             case .copyPath: "Copy path"
             case .copyRelativePath: "Copy relative path"
             case .showDiff: "View Diffs"
+            case .download: "Download"
             case .rename: "Rename"
             case .trash: "Move to Trash"
             case .showPreview: "Show Preview"
@@ -36,6 +38,7 @@ final class ExplorerContextMenu: NSMenu {
             case .copyPath: #selector(ExplorerContextMenu.copyAbsolutePath)
             case .copyRelativePath: #selector(ExplorerContextMenu.copyRelativePath)
             case .showDiff: #selector(ExplorerContextMenu.showDiff)
+            case .download: #selector(ExplorerContextMenu.download)
             case .rename: #selector(ExplorerContextMenu.rename)
             case .trash: #selector(ExplorerContextMenu.trash)
             case .showPreview: #selector(ExplorerContextMenu.showPreview)
@@ -45,6 +48,7 @@ final class ExplorerContextMenu: NSMenu {
 
     private let onEdit: (ExplorerStore.NameEdit.Operation) -> Void
     private let onAction: (Action, FileLocation) -> Void
+    private let onDownload: (() -> Void)?
     private let location: FileLocation
     private let onShowDiff: (FileLocation) -> Void
     private let relativePath: String?
@@ -53,9 +57,11 @@ final class ExplorerContextMenu: NSMenu {
          allowsFileOperations: Bool = true, createsOnly: Bool = false, tabMenu: Bool = false, previewVisible: Bool = false,
          onEdit: @escaping (ExplorerStore.NameEdit.Operation) -> Void = { _ in },
          onAction: @escaping (Action, FileLocation) -> Void = { _, _ in },
+         onDownload: (() -> Void)? = nil,
          onShowDiff: @escaping (FileLocation) -> Void) {
         self.onEdit = onEdit
         self.onAction = onAction
+        self.onDownload = onDownload
         self.location = location
         self.onShowDiff = onShowDiff
         if let basePath {
@@ -67,8 +73,8 @@ final class ExplorerContextMenu: NSMenu {
         }
         super.init(title: "")
         autoenablesItems = false
-        let localActions = allowsActions && allowsFileOperations && !tabMenu
-        if localActions {
+        let fileActions = allowsActions && allowsFileOperations && !tabMenu
+        if fileActions {
             add(.newFile)
             add(.newFolder)
             if createsOnly { return }
@@ -78,7 +84,8 @@ final class ExplorerContextMenu: NSMenu {
         add(.copyRelativePath, enabled: relativePath != nil)
         addItem(.separator())
         add(.showDiff, enabled: !isDirectory)
-        if localActions {
+        if fileActions {
+            if case .remote = location, onDownload != nil { add(.download) }
             add(.rename)
             add(.trash)
         }
@@ -108,6 +115,8 @@ final class ExplorerContextMenu: NSMenu {
     @objc private func copyRelativePath() { copyPath(relativePath) }
 
     @objc private func showDiff() { onShowDiff(location) }
+
+    @objc private func download() { onDownload?() }
 
     @objc private func rename() { onEdit(.rename) }
 

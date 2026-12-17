@@ -8,15 +8,19 @@
 Files/
 ├── README.md
 ├── Model/
+│   ├── DownloadRecord.swift       // ダウンロード履歴・進捗・失敗項目の状態を表す
 │   ├── EditorTab.swift            // ファイルタブ・差分タブを表す
 │   ├── FileLocation.swift         // ローカル・リモートのファイル位置を表す
 │   ├── FileKind.swift             // 拡張子とアイコン・ハイライト言語・Markdown判定の対応を保持
 │   └── ExplorerItem.swift         // ツリーに表示する項目を表す
 ├── Store/
-│   ├── FilesStore.swift           // Explorer・Gitと、ワークスペース別のEditorを保持
-│   │                              // ファイルを開く処理・作成・改名・移動・ゴミ箱移動を調整
+│   ├── FilesStore.swift           // Explorer・Git・Downloadと、ワークスペース別のEditorを保持
+│   │                              // ファイルを開く処理・作成・改名・移動・ゴミ箱移動・ダウンロードを調整
+│   ├── DownloadStore.swift        // ダウンロードの開始・進捗・履歴保持・一括停止を管理
 │   ├── Operation/
-│   │   └── FileOperation.swift    // 名前検証と、ローカル・リモートの作成・改名・移動・ゴミ箱移動を実行
+│   │   ├── FileOperation.swift    // 名前検証と、ローカル・リモートの作成・改名・移動・ゴミ箱移動を実行
+│   │   └── DownloadOperation.swift
+│   │                              // 保存先解決・選択正規化・衝突連番・再帰列挙（リンク除外）・一時ファイル保存を実行
 │   ├── Explorer/
 │   │   ├── ExplorerStore.swift    // 選択場所・名前入力状態と、配下の4つのStoreを保持
 │   │   ├── LocalWorkspaceStore.swift
@@ -42,6 +46,9 @@ Files/
 │   │   └── RemoteGitStore.swift   // Hostとリポジトリ単位の監視・差分取得を管理
 │   └── FileWatcher.swift          // ファイルシステムの変更を通知
 └── View/
+    ├── Download/
+    │   └── DownloadToolbarView.swift
+    │                              // ツールバーのダウンロードボタン・履歴一覧ポップオーバー・行表示を担当
     ├── Explorer/
     │   ├── ExplorerView.swift     // 選択UI・ツリー・変更一覧を組み合わせ、操作をStoreへ渡す
     │   ├── ExplorerTreeView.swift // ツリー表示とAppKitの選択・展開・名前入力を担当
@@ -66,6 +73,8 @@ Files/
 
 
 `FilesStore.activeEditor` は、選択中のワークスペースに対応する `EditorStore` を指す。ワークスペースを切り替えても、各EditorStoreのタブ状態は保持する。
+
+リモートファイルのダウンロードは `ExplorerView` から `FilesStore.downloadRemote` 経由で `DownloadStore` へ依頼し、保存ダイアログを出さずに `<ローカルBasePath>/downloads/<Project名またはBasePath>/<yyyy-MM-dd_HH-mm-ss>/` へ保存する。ワークスペースを切り替えても開始時のHost・取得元・保存先で継続し、アプリ終了まで履歴を保持する。進捗確認・一括停止・保存先のFinder表示は上部ツールバーの `DownloadToolbarView` から行う。
 
 EditorはWorkspaceの左ペインに表示する。他のFeatureへ切り替えてもView・未保存内容・カーソル・スクロール位置を保持する。`ExplorerFocusNavigation` はExplorerとWorkspace間のフォーカス往復を管理する。
 

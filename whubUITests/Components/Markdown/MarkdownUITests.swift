@@ -170,7 +170,8 @@ final class MarkdownUITests: XCTestCase {
     @MainActor
     private func launchMarkdownAndWaitForCopyButton() throws -> (XCUIElement, XCUIElement) {
         let app = XCUIApplication()
-        app.launchArguments = ["--markdown-ui-test"]
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
+        app.launchEnvironment["WHUB_UI_TEST"] = "markdown"
         app.launch()
         addTeardownBlock { () async throws in await app.terminate() }
 

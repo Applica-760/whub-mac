@@ -22,33 +22,7 @@ func makeRouter(files: FilesAPI, manager: ManagerAPI, agent: AgentAPI, git: GitA
     }
 
     // Files API
-    router.get("files/list") { request, _ -> Response in
-        await files.list(query: request.uri.query)
-    }
-    router.get("files/read") { request, _ -> Response in
-        await files.readText(query: request.uri.query)
-    }
-    router.get("files/read-image") { request, _ -> Response in
-        await files.readImage(query: request.uri.query)
-    }
-    router.put("files/write") { request, _ -> Response in
-        await files.writeText(request)
-    }
-    router.post("files/create-file") { request, _ -> Response in
-        await files.operate(request, operation: .createFile)
-    }
-    router.post("files/create-directory") { request, _ -> Response in
-        await files.operate(request, operation: .createDirectory)
-    }
-    router.post("files/rename") { request, _ -> Response in
-        await files.operate(request, operation: .rename)
-    }
-    router.post("files/move") { request, _ -> Response in
-        await files.operate(request, operation: .move)
-    }
-    router.post("files/trash") { request, _ -> Response in
-        await files.operate(request, operation: .trash)
-    }
+    registerFilesRoutes(on: router, files: files)
 
     // Manager API
     router.post("manager/updates") { request, _ in await manager.handle(request, action: .start(.update)) }
@@ -108,4 +82,37 @@ func makeRouter(files: FilesAPI, manager: ManagerAPI, agent: AgentAPI, git: GitA
     }
 
     return router
+}
+
+private func registerFilesRoutes(on router: Router<BasicRequestContext>, files: FilesAPI) {
+    router.get("files/list") { request, _ -> Response in
+        await files.list(query: request.uri.query)
+    }
+    router.get("files/read") { request, _ -> Response in
+        await files.readText(query: request.uri.query)
+    }
+    router.get("files/read-image") { request, _ -> Response in
+        await files.readImage(query: request.uri.query)
+    }
+    router.get("files/download") { request, _ -> Response in
+        await files.download(query: request.uri.query)
+    }
+    router.put("files/write") { request, _ -> Response in
+        await files.writeText(request)
+    }
+    router.post("files/create-file") { request, _ -> Response in
+        await files.operate(request, operation: .createFile)
+    }
+    router.post("files/create-directory") { request, _ -> Response in
+        await files.operate(request, operation: .createDirectory)
+    }
+    router.post("files/rename") { request, _ -> Response in
+        await files.operate(request, operation: .rename)
+    }
+    router.post("files/move") { request, _ -> Response in
+        await files.operate(request, operation: .move)
+    }
+    router.post("files/trash") { request, _ -> Response in
+        await files.operate(request, operation: .trash)
+    }
 }
