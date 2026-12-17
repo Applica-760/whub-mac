@@ -48,6 +48,12 @@ final class DownloadStore: ObservableObject {
         finish(id: id, status: .cancelled)
     }
 
+    func cancelAll() {
+        for id in Array(tasks.keys) {
+            cancel(id: id)
+        }
+    }
+
     private func run(id: UUID, request: Request, destinationURL: URL) async {
         defer { tasks.removeValue(forKey: id) }
         do {

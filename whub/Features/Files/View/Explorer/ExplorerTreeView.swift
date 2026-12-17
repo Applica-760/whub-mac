@@ -37,6 +37,7 @@ struct ExplorerTreeView: View {
     let onFileOpen: (FileLocation) -> Void
     let onShowDiff: (FileLocation) -> Void
     var onAction: (ExplorerContextMenu.Action, FileLocation) -> Void = { _, _ in }
+    var onDownload: (([FileLocation]) -> Void)?
     var onCommitName: () throws -> Void = {}
     var onMove: ([FileLocation], FileLocation) -> Void = { _, _ in }
 
@@ -63,7 +64,8 @@ struct ExplorerTreeView: View {
                 ExplorerOutlineView(
                     store: store, basePath: store.treeBasePath, gitChanges: gitStore.changes, remoteChanges: remoteChanges,
                     activeTab: editor.selectedTab, focus: focus,
-                    onOpenTemporaryTab: onOpenTemporaryTab, onFileOpen: onFileOpen, onShowDiff: onShowDiff, onAction: onAction, onCommitName: onCommitName, onMove: onMove
+                    onOpenTemporaryTab: onOpenTemporaryTab, onFileOpen: onFileOpen, onShowDiff: onShowDiff,
+                    onAction: onAction, onDownload: onDownload, onCommitName: onCommitName, onMove: onMove
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -83,6 +85,7 @@ struct ExplorerOutlineView: NSViewRepresentable {
     let onFileOpen: (FileLocation) -> Void
     let onShowDiff: (FileLocation) -> Void
     var onAction: (ExplorerContextMenu.Action, FileLocation) -> Void = { _, _ in }
+    var onDownload: (([FileLocation]) -> Void)?
     var onCommitName: () throws -> Void = {}
     var onMove: ([FileLocation], FileLocation) -> Void = { _, _ in }
 
@@ -102,6 +105,7 @@ struct ExplorerOutlineView: NSViewRepresentable {
         outlineView.store = store
         outlineView.onShowDiff = onShowDiff
         outlineView.onAction = onAction
+        outlineView.onDownload = onDownload
         outlineView.onOpenSelection = { [weak coordinator = context.coordinator] in
             coordinator?.openSelection()
         }
@@ -144,6 +148,7 @@ struct ExplorerOutlineView: NSViewRepresentable {
         focus.list = scrollView.documentView as? NSTableView
         (scrollView.documentView as? FileOutlineControl)?.onShowDiff = onShowDiff
         (scrollView.documentView as? FileOutlineControl)?.onAction = onAction
+        (scrollView.documentView as? FileOutlineControl)?.onDownload = onDownload
         context.coordinator.onCommitName = onCommitName
         context.coordinator.onMove = onMove
         context.coordinator.onOpenTemporaryTab = onOpenTemporaryTab

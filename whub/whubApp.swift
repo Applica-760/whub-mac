@@ -36,12 +36,14 @@ struct WhubApp: App {
                     .onExitCommand {}
                     .containerBackground(Color(nsColor: .windowBackgroundColor), for: .window)
                     .environmentObject(files)
+                    .environmentObject(files.downloads)
                     .environmentObject(browser)
                     .environmentObject(files.git)
                     .environmentObject(agentBook)
                     .environmentObject(remoteConnections)
                     .environmentObject(remoteServers)
                     .onAppear {
+                        appDelegate.downloads = files.downloads
                         appDelegate.remoteConnections = remoteConnections
                         appDelegate.remoteServers = remoteServers
                     }
@@ -65,16 +67,26 @@ struct WhubApp: App {
 }
 
 @MainActor
-private final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var downloads: DownloadStore?
     weak var remoteConnections: RemoteConnectionStore?
     weak var remoteServers: RemoteServerStore?
     private var isTerminating = false
+
+    static func terminationInformativeText(hasActiveDownloads: Bool) -> String {
+        if hasActiveDownloads {
+            return "ダウンロード中のファイルがあり、終了すると転送は中断されます。未保存の編集内容も失われ、実行中のコマンドは中断されます。"
+        }
+        return "未保存の編集内容は失われ、実行中のコマンドは中断されます。"
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !isTerminating else { return .terminateLater }
         let alert = NSAlert()
         alert.messageText = "whubを終了しますか？"
-        alert.informativeText = "未保存の編集内容は失われ、実行中のコマンドは中断されます。"
+        alert.informativeText = Self.terminationInformativeText(
+            hasActiveDownloads: downloads?.hasActiveDownloads ?? false
+        )
         alert.alertStyle = .warning
         let cancelButton = alert.addButton(withTitle: "キャンセル")
         alert.addButton(withTitle: "終了").keyEquivalent = ""
@@ -82,6 +94,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         cancelButton.keyEquivalent = "\u{1b}"
         cancelButton.keyEquivalentModifierMask = []
         guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+        downloads?.cancelAll()
         guard let remoteConnections else { return .terminateNow }
         isTerminating = true
         Task {
