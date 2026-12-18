@@ -103,6 +103,7 @@ public struct AgentRequest: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let kind: Kind
     public var outcome: AgentRequestOutcome?
+    public var allowsDismiss = false
 
     public var isApproval: Bool {
         if case .approval = kind { return true }
