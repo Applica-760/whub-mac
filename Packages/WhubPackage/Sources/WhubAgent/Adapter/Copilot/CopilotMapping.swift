@@ -1,6 +1,56 @@
 import Foundation
 
 enum CopilotMapping {
+    static func prompt(_ input: [AgentInput], skills: [AgentSkill] = []) throws -> [[String: String]] {
+        guard !input.isEmpty else { throw AgentError(.invalidInput, "入力が空です。") }
+        var texts: [String] = []
+        var images: [[String: String]] = []
+        var selected: [AgentSkill] = []
+        for part in input {
+            switch part {
+            case .text(let text): texts.append(text)
+            case .image(let attachment):
+                images.append([
+                    "type": "image", "mimeType": attachment.mediaType,
+                    "data": attachment.data.base64EncodedString(),
+                ])
+            case .skill(let skill):
+                guard skills.contains(where: { $0.id == skill.id && $0.name == skill.name }) else {
+                    throw AgentError(.invalidInput, "この接続で利用できるSkillを選び直してください。")
+                }
+                selected.append(skill)
+            }
+        }
+        let text = try applyingSkill(selected, to: texts.joined(separator: "\n"))
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty || !images.isEmpty else {
+            throw AgentError(.invalidInput, "入力が空です。")
+        }
+        if trimmed.isEmpty { return images }
+        return [["type": "text", "text": text]] + images
+    }
+
+    private static func applyingSkill(_ selected: [AgentSkill], to text: String) throws -> String {
+        guard selected.count <= 1 else {
+            throw AgentError(.invalidInput, "Copilotでは1回に1つのSkillだけ指定できます。")
+        }
+        guard let skill = selected.first else { return text }
+        var body = text
+        let mention = "(?<!\\S)[\\$/]" + NSRegularExpression.escapedPattern(for: skill.name) + "(?![\\p{L}\\p{N}_-])"
+        if let range = body.range(of: mention, options: .regularExpression) { body.removeSubrange(range) }
+        let rest = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        return rest.isEmpty ? "/\(skill.name)" : "/\(skill.name) \(rest)"
+    }
+
+    static func skills(from update: [String: Any]) -> [AgentSkill]? {
+        guard let commands = update["availableCommands"] as? [[String: Any]] else { return nil }
+        var seen = Set<String>()
+        return commands.compactMap { entry -> AgentSkill? in
+            guard let name = entry["name"] as? String, !name.isEmpty, seen.insert(name).inserted else { return nil }
+            return AgentSkill(id: name, name: name, description: entry["description"] as? String ?? "")
+        }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
     static func message(_ data: [String: Any]) -> AgentMessage? {
         guard let id = data["messageId"] as? String, !id.isEmpty,
               let content = data["content"] as? String, !content.isEmpty,
