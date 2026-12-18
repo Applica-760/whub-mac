@@ -17,6 +17,11 @@ final class CopilotAdapter: AgentAdapter {
             case .prepared(let id), .active(let id): id
             }
         }
+
+        var isActive: Bool {
+            if case .active = self { return true }
+            return false
+        }
     }
 
     private struct Turn {
@@ -44,6 +49,7 @@ final class CopilotAdapter: AgentAdapter {
     private var effortConfigID = "reasoning_effort"
     private var skillsBySession: [String: [AgentSkill]] = [:]
     private var usageBySession: [String: (used: Int, size: Int)] = [:]
+    private var replay: (sessionID: String, updates: [[String: Any]])?
     private var turn: Turn?
     private var promptTask: Task<Void, Never>?
     private var pendingRequests: [String: PendingRequest] = [:]
@@ -106,7 +112,7 @@ final class CopilotAdapter: AgentAdapter {
         guard case .connected(let directory) = connection else {
             throw AgentError(.closed, "Copilotに接続されていません。")
         }
-        guard turn == nil else { throw AgentError(.conflict, "Copilotの会話は実行中です。") }
+        guard turn == nil, replay == nil else { throw AgentError(.conflict, "Copilotの会話は実行中です。") }
         let skills = session.id.flatMap { skillsBySession[$0] } ?? []
         let prompt = try CopilotMapping.prompt(input, skills: skills)
         turn = Turn()
@@ -126,6 +132,7 @@ final class CopilotAdapter: AgentAdapter {
         effortConfigID = "reasoning_effort"
         skillsBySession.removeAll()
         usageBySession.removeAll()
+        replay = nil
         turn = nil
         pendingRequests.removeAll()
         client.close()
@@ -149,8 +156,45 @@ final class CopilotAdapter: AgentAdapter {
         emitter.yield(.output(.request(pending.request)))
     }
 
-    func loadHistory(cursor: String?) async throws -> AgentHistoryPage { throw unsupported("履歴の取得") }
-    func resume(_ entry: AgentHistoryEntry) async throws -> AgentHistorySnapshot { throw unsupported("会話の再開") }
+    func loadHistory(cursor: String?) async throws -> AgentHistoryPage {
+        guard case .connected(let directory) = connection else {
+            throw AgentError(.closed, "Copilotに接続されていません。")
+        }
+        var params: [String: Any] = ["cwd": directory.path]
+        if let cursor { params["cursor"] = cursor }
+        let result = try await client.request("session/list", params)
+        return try CopilotMapping.historyPage(result)
+    }
+
+    func resume(_ entry: AgentHistoryEntry) async throws -> AgentHistorySnapshot {
+        guard case .connected(let directory) = connection else {
+            throw AgentError(.closed, "Copilotに接続されていません。")
+        }
+        guard !session.isActive, turn == nil, replay == nil,
+              entry.directory == directory.path, !entry.id.isEmpty else {
+            throw AgentError(.conflict, "履歴は空のセッションで元の作業ディレクトリから再開してください。")
+        }
+        if case .prepared(let preparedID) = session {
+            _ = try? await client.request("session/close", ["sessionId": preparedID])
+            session = .none
+            skillsBySession.removeValue(forKey: preparedID)
+            usageBySession.removeValue(forKey: preparedID)
+        }
+        replay = (sessionID: entry.id, updates: [])
+        defer { replay = nil }
+        let result = try await client.request("session/load", [
+            "sessionId": entry.id, "cwd": directory.path, "mcpServers": [],
+        ])
+        guard case .connected = connection else { throw CancellationError() }
+        if let loadedID = result["sessionId"] as? String, loadedID != entry.id {
+            throw AgentError(.adapterFailed, "再開した会話のIDが一致しませんでした。")
+        }
+        let exchanges = CopilotMapping.exchanges(replay?.updates ?? [], skills: skillsBySession[entry.id] ?? [])
+        applyModelCatalog(result["configOptions"])
+        session = .active(entry.id)
+        emitter.yield(.conversationIDChanged(entry.id))
+        return AgentHistorySnapshot(entry: entry, exchanges: exchanges, selectedModelOption: selectedModelOption)
+    }
 
     func sendAdditionalInput(_ input: [AgentInput]) async throws {
         guard case .connected = connection else {
@@ -297,11 +341,12 @@ private extension CopilotAdapter {
             if let usage = CopilotMapping.usage(from: update) { usageBySession[sessionID] = usage }
         case "available_commands_update":
             if let skills = CopilotMapping.skills(from: update) { skillsBySession[sessionID] = skills }
-        case "agent_message_chunk", "tool_call", "tool_call_update":
-            guard turn != nil, sessionID == session.id else { return }
-            receiveTurnUpdate(update)
         default:
-            break
+            if let currentReplay = replay, sessionID == currentReplay.sessionID {
+                replay?.updates.append(update)
+            } else if turn != nil, sessionID == session.id {
+                receiveTurnUpdate(update)
+            }
         }
     }
 
