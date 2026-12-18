@@ -84,6 +84,7 @@ extension AgentRequestOutcome {
         case .accepted: "承認済み"
         case .declined: "拒否済み"
         case .answered: "回答済み"
+        case .cancelled: "キャンセル済み"
         case .resolved: "解決済み"
         case .unanswered: "終了（未回答）"
         }

@@ -16,6 +16,7 @@ final class CopilotAdapter: AgentAdapter {
 
     private struct PendingRequest {
         let rpcID: Any
+        let reply: CopilotMapping.ReplyContext
         var request: AgentRequest
     }
 
@@ -62,9 +63,12 @@ final class CopilotAdapter: AgentAdapter {
             guard case .connecting = connection else { throw CancellationError() }
             let initialized = try await client.request("initialize", [
                 "protocolVersion": 1,
-                "clientCapabilities": ["_meta": ["github.com/copilot": [
-                    "interactive": true, "events": ["assistant.message"],
-                ]]],
+                "clientCapabilities": [
+                    "elicitation": ["form": [:]],
+                    "_meta": ["github.com/copilot": [
+                        "interactive": true, "events": ["assistant.message"],
+                    ]],
+                ],
             ])
             try Task.checkCancellation()
             guard case .connecting = connection else { throw CancellationError() }
@@ -120,7 +124,7 @@ final class CopilotAdapter: AgentAdapter {
         guard var pending = pendingRequests[requestID] else {
             throw AgentError(.notFound, "未回答の要求を確認できませんでした。")
         }
-        let mapped = try CopilotMapping.approvalResponse(response, for: pending.request)
+        let mapped = try CopilotMapping.response(response, for: pending.request, reply: pending.reply)
         try client.respond(id: pending.rpcID, result: mapped.result)
         pendingRequests.removeValue(forKey: requestID)
         pending.request.outcome = mapped.outcome
@@ -213,10 +217,9 @@ final class CopilotAdapter: AgentAdapter {
 
     private func receiveRequest(_ method: String, params: [String: Any], id: Any) -> Bool {
         guard turn != nil, let sessionID, params["sessionId"] as? String == sessionID,
-              method == "session/request_permission",
-              let request = CopilotMapping.approvalRequest(params: params, rpcID: id) else { return false }
-        pendingRequests[request.id] = PendingRequest(rpcID: id, request: request)
-        emitter.yield(.output(.request(request)))
+              let mapped = CopilotMapping.request(method: method, params: params, rpcID: id) else { return false }
+        pendingRequests[mapped.request.id] = PendingRequest(rpcID: id, reply: mapped.reply, request: mapped.request)
+        emitter.yield(.output(.request(mapped.request)))
         return true
     }
 

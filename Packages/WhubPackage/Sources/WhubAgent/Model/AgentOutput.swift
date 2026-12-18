@@ -155,12 +155,15 @@ public enum AgentResponse: Codable, Sendable, Equatable {
     case approval(allow: Bool)
     case approvalOption(id: String)
     case answers([String: String])
+    case declineQuestions
+    case cancelQuestions
 }
 
 public enum AgentRequestOutcome: String, Codable, Sendable, Equatable {
     case accepted
     case declined
     case answered
+    case cancelled
     case resolved
     case unanswered
 }
