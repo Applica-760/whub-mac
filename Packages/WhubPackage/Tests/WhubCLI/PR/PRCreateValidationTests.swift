@@ -55,7 +55,7 @@ private enum DirtyWorktreeState {
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
-                runGH: missingIssueGH { arguments = $0 }
+                runGH: missingIssueGH(issueNumber: issueNumber) { arguments = $0 }
             )
         }
         #expect(error == .issueNotFound(173))
@@ -124,7 +124,7 @@ private enum DirtyWorktreeState {
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { container },
-                runGH: missingIssueGH { arguments = $0 }
+                runGH: missingIssueGH(issueNumber: issueNumber) { arguments = $0 }
             )
         }
         #expect(error == .issueNotFound(173))
@@ -253,17 +253,6 @@ private enum DirtyWorktreeState {
         #expect(error?.errorDescription?.contains("other-branch") == true)
         #expect(try fixture.revParse("refs/heads/\(worktree.branch)", at: fixture.originURL) == remoteHeadBefore)
         #expect(!calledPRCreate)
-    }
-
-    private func missingIssueGH(onCall: @escaping ([String]) -> Void) -> GHCommand.Runner {
-        let issueNumber = issueNumber
-        return { arguments in
-            onCall(arguments)
-            return GHCommandResult(
-                status: 1,
-                standardError: "GraphQL: Could not resolve to an issue or pull request with the number of \(issueNumber). (repository.issue)\n"
-            )
-        }
     }
 
     private func issueOnlyGH(onCreate: @escaping () -> Void) -> GHCommand.Runner {
