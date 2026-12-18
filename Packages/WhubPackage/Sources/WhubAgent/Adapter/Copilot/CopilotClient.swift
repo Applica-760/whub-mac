@@ -78,6 +78,10 @@ final class CopilotClient {
         return result
     }
 
+    func notify(_ method: String, _ params: [String: Any]) throws {
+        try write(["jsonrpc": "2.0", "method": method, "params": params])
+    }
+
     func close() {
         stop(reason: "Copilotとの接続を終了しました。")
     }

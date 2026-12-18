@@ -11,6 +11,7 @@ final class CopilotTestACP {
     }
 
     private(set) var requests: [(method: String, params: [String: Any])] = []
+    private(set) var notifications: [(method: String, params: [String: Any])] = []
     private var heldPrompt: (id: Any, receive: CopilotAdapter.Incoming)?
 
     func makeAdapter(startError: AgentError? = nil,
@@ -18,9 +19,13 @@ final class CopilotTestACP {
         CopilotAdapter(start: { _ in
             if let startError { throw startError }
         }, write: { message, receive in
+            try #require(message["jsonrpc"] as? String == "2.0")
             let method = try #require(message["method"] as? String)
             let params = try #require(message["params"] as? [String: Any])
-            let id = try #require(message["id"])
+            guard let id = message["id"] else {
+                self.notifications.append((method, params))
+                return
+            }
             self.requests.append((method, params))
             var response: [String: Any] = ["jsonrpc": "2.0", "id": id]
             switch try reply(method, receive) {
@@ -35,11 +40,12 @@ final class CopilotTestACP {
         })
     }
 
-    func finishPrompt() throws {
+    func finishPrompt(stopReason: String = "end_turn", after updates: [Data] = []) throws {
         let prompt = try #require(heldPrompt)
         heldPrompt = nil
+        for update in updates { try prompt.receive(update) }
         try prompt.receive(JSONSerialization.data(withJSONObject: [
-            "jsonrpc": "2.0", "id": prompt.id, "result": ["stopReason": "end_turn"],
+            "jsonrpc": "2.0", "id": prompt.id, "result": ["stopReason": stopReason],
         ]))
     }
 

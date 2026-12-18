@@ -11,6 +11,7 @@ final class CopilotAdapter: AgentAdapter {
     private struct Turn {
         var plainAnswer: String? = ""
         var tools: [String: AgentToolUse] = [:]
+        var stopRequested = false
     }
 
     let kind = AgentKind.copilot
@@ -101,8 +102,13 @@ final class CopilotAdapter: AgentAdapter {
         emitter.finish()
     }
 
+    func interrupt() async throws {
+        turn?.stopRequested = true
+        guard let sessionID else { return }
+        try client.notify("session/cancel", ["sessionId": sessionID])
+    }
+
     func sendAdditionalInput(_ input: [AgentInput]) async throws { throw unsupported("追送") }
-    func interrupt() async throws { throw unsupported("中断") }
     func loadModelOptions() async throws -> [AgentModelOption] { throw unsupported("モデルの取得") }
     func loadSkills() async throws -> [AgentSkill] { throw unsupported("スキルの取得") }
     func loadStatus() async throws -> [AgentContent] { throw unsupported("利用状況の取得") }
@@ -135,6 +141,10 @@ final class CopilotAdapter: AgentAdapter {
     private func runPrompt(_ text: String, directory: URL) async {
         do {
             let id = try await prepareSession(directory: directory)
+            if turn?.stopRequested == true {
+                finish(.interrupted)
+                return
+            }
             let result = try await client.request("session/prompt", [
                 "sessionId": id, "prompt": [["type": "text", "text": text]],
             ], timeout: nil)
