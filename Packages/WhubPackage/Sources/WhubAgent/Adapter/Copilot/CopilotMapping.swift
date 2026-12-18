@@ -1,7 +1,8 @@
 import Foundation
 
 enum CopilotMapping {
-    static func prompt(_ input: [AgentInput], skills: [AgentSkill] = []) throws -> [[String: String]] {
+    static func prompt(_ input: [AgentInput], skills: [AgentSkill] = [],
+                       supportsImages: Bool = true) throws -> [[String: String]] {
         guard !input.isEmpty else { throw AgentError(.invalidInput, "入力が空です。") }
         var texts: [String] = []
         var images: [[String: String]] = []
@@ -10,6 +11,9 @@ enum CopilotMapping {
             switch part {
             case .text(let text): texts.append(text)
             case .image(let attachment):
+                guard supportsImages else {
+                    throw AgentError(.unsupported, "現在のCopilot接続では画像を送信できません。")
+                }
                 images.append([
                     "type": "image", "mimeType": attachment.mediaType,
                     "data": attachment.data.base64EncodedString(),

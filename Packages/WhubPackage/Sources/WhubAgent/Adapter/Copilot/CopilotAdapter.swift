@@ -44,6 +44,7 @@ final class CopilotAdapter: AgentAdapter {
     private var connection = Connection.idle
     private var session = Session.none
     private var supportsSteering = false
+    private var supportsImages = true
     private var modelOptions: [AgentModelOption] = []
     private var selectedModelOption: AgentModelOption?
     private var effortConfigID = "reasoning_effort"
@@ -62,7 +63,7 @@ final class CopilotAdapter: AgentAdapter {
         self.init(client: CopilotClient(start: start, write: write))
     }
 
-    private init(client: CopilotClient) {
+    init(client: CopilotClient) {
         self.client = client
         let stream = AsyncStream<AgentEvent>.makeStream()
         events = stream.stream
@@ -101,6 +102,9 @@ final class CopilotAdapter: AgentAdapter {
             }
             let steering = (initialized["_meta"] as? [String: Any])?["steering"] as? [String: Any]
             supportsSteering = steering?["supported"] as? Bool == true
+            let capabilities = initialized["agentCapabilities"] as? [String: Any]
+            let promptCapabilities = capabilities?["promptCapabilities"] as? [String: Any]
+            supportsImages = promptCapabilities?["image"] as? Bool ?? true
             connection = .connected(directory: cwd)
         } catch {
             close()
@@ -114,7 +118,7 @@ final class CopilotAdapter: AgentAdapter {
         }
         guard turn == nil, replay == nil else { throw AgentError(.conflict, "Copilotの会話は実行中です。") }
         let skills = session.id.flatMap { skillsBySession[$0] } ?? []
-        let prompt = try CopilotMapping.prompt(input, skills: skills)
+        let prompt = try CopilotMapping.prompt(input, skills: skills, supportsImages: supportsImages)
         turn = Turn()
         promptTask = Task { [weak self] in
             await self?.runPrompt(prompt, directory: directory)
@@ -127,6 +131,7 @@ final class CopilotAdapter: AgentAdapter {
         promptTask = nil
         session = .none
         supportsSteering = false
+        supportsImages = true
         modelOptions.removeAll()
         selectedModelOption = nil
         effortConfigID = "reasoning_effort"
@@ -204,7 +209,7 @@ final class CopilotAdapter: AgentAdapter {
         guard let turn, !turn.stopRequested, turn.inFlightPrompt, let id = session.id else {
             throw AgentError(.conflict, "追加送信できる実行がありません。")
         }
-        let prompt = try CopilotMapping.prompt(input, skills: skillsBySession[id] ?? [])
+        let prompt = try CopilotMapping.prompt(input, skills: skillsBySession[id] ?? [], supportsImages: supportsImages)
         let result = try await client.request("_session/steering", ["sessionId": id, "prompt": prompt])
         guard result["outcome"] as? String == "injected" else {
             throw AgentError(.conflict, "実行中の依頼へ追送できませんでした。")

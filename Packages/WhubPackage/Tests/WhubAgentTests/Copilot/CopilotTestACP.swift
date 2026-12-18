@@ -7,18 +7,20 @@ final class CopilotTestACP {
     enum Reply {
         case result([String: Any])
         case error(code: Int, message: String)
+        case hold
         case holdPrompt
     }
 
     private(set) var requests: [(method: String, params: [String: Any])] = []
     private(set) var notifications: [(method: String, params: [String: Any])] = []
     private(set) var responses: [[String: Any]] = []
+    private var client: CopilotClient?
     private var incoming: CopilotAdapter.Incoming?
     private var heldPrompt: (id: Any, receive: CopilotAdapter.Incoming)?
 
     func makeAdapter(startError: AgentError? = nil,
                      reply: @escaping (String, CopilotAdapter.Incoming) throws -> Reply) -> CopilotAdapter {
-        CopilotAdapter(start: { _ in
+        let client = CopilotClient(start: { _ in
             if let startError { throw startError }
         }, write: { message, receive in
             self.incoming = receive
@@ -37,6 +39,8 @@ final class CopilotTestACP {
             switch try reply(method, receive) {
             case .result(let result): response["result"] = result
             case .error(let code, let message): response["error"] = ["code": code, "message": message]
+            case .hold:
+                return
             case .holdPrompt:
                 try #require(method == "session/prompt" && self.heldPrompt == nil)
                 self.heldPrompt = (id, receive)
@@ -44,6 +48,14 @@ final class CopilotTestACP {
             }
             try receive(JSONSerialization.data(withJSONObject: response))
         })
+        self.client = client
+        return CopilotAdapter(client: client)
+    }
+
+    func disconnect(reason: String) throws {
+        let client = try #require(client)
+        heldPrompt = nil
+        client.disconnect(reason: reason)
     }
 
     func deliver(_ message: [String: Any]) throws {

@@ -124,7 +124,7 @@ final class CopilotClient {
         request.continuation.resume(with: result)
     }
 
-    private func disconnect(reason: String) {
+    func disconnect(reason: String) {
         stop(reason: reason)
         onDisconnect?(reason)
     }

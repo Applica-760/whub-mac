@@ -155,20 +155,6 @@ struct CopilotRequestTests {
         }
     }
 
-    // CP-F-029：必須の回答が欠けている場合や選択が無効な場合は送信せず、回答を修正できる。
-    // - 前提：未合意の案。
-    @Test(.disabled("未作成"))
-    func rejectsIncompleteOrMismatchedElicitationResponse() async throws {
-        // 不正な回答を送信せずに理由を返し、同じ要求が修正後の回答を受け付けることを確認する。
-    }
-
-    // CP-F-030：回答済み・終了済みの要求に再度応答しても、二重送信されず、別の要求の回答にもならない。
-    // - 前提：未合意の案。
-    @Test(.disabled("未作成"))
-    func rejectsResponsesToResolvedRequests() async throws {
-        // 解決済みのIDでの再操作を拒否し、送信回数も別の保留中の要求も変わらないことを確認する。
-    }
-
     private func startHeldTurn(acp: CopilotTestACP, sessionID: String) async throws -> CopilotAdapter {
         let promptReady = AsyncStream<Void>.makeStream()
         let adapter = acp.makeAdapter { method, _ in
@@ -284,5 +270,72 @@ struct CopilotRequestTests {
                 ],
             ],
         ]
+    }
+}
+
+extension CopilotRequestTests {
+    // CP-F-029：必須の回答が欠けている場合や選択が無効な場合は送信せず、回答を修正できる。
+    @Test(.timeLimit(.minutes(1)))
+    func rejectsIncompleteOrMismatchedElicitationResponse() async throws {
+        let sessionID = "copilot-elicitation-invalid"
+        let acp = CopilotTestACP()
+        let adapter = try await startHeldTurn(acp: acp, sessionID: sessionID)
+        defer { adapter.close() }
+        try acp.deliver(elicitationRequest(id: "q-invalid", sessionID: sessionID))
+
+        let events = try await collectRequests(adapter) { request in
+            let invalids: [[String: String]] = [
+                ["q1": "Markdown", "q2": "macOS"],
+                ["q1": "YAML", "q2": "macOS", "q3": "メモ"],
+                ["q1": "Markdown", "q2": "macOS, Windows", "q3": "メモ"],
+            ]
+            // CP-F-029 基準：必須欠落・無効選択は .invalidInput で拒否し、CLIへ送信しない。
+            for invalid in invalids {
+                await #expect {
+                    try await adapter.respond(to: request.id, with: .answers(invalid))
+                } throws: { ($0 as? AgentError)?.code == .invalidInput }
+            }
+            #expect(acp.responses.isEmpty)
+
+            // CP-F-029 基準：同じ要求へ正しい回答を送り直すと受理され、1回だけ送信される。
+            try await adapter.respond(to: request.id, with: .answers([
+                "q1": "Markdown", "q2": "macOS", "q3": "修正済み",
+            ]))
+            try acp.finishPrompt()
+        }
+        #expect(acp.responses.count == 1)
+        #expect(events.last?.outcome == .answered)
+    }
+
+    // CP-F-030：回答済み・終了済みの要求に再度応答しても、二重送信されず、別の要求の回答にもならない。
+    @Test(.timeLimit(.minutes(1)))
+    func rejectsResponsesToResolvedRequests() async throws {
+        let sessionID = "copilot-resolved-request"
+        let acp = CopilotTestACP()
+        let adapter = try await startHeldTurn(acp: acp, sessionID: sessionID)
+        defer { adapter.close() }
+        try acp.deliver(permissionRequest(id: "perm-1", sessionID: sessionID, command: "ls"))
+        try acp.deliver(permissionRequest(id: "perm-2", sessionID: sessionID, command: "pwd"))
+
+        var seen: [String] = []
+        _ = try await collectRequests(adapter) { request in
+            seen.append(request.id)
+            guard seen.count == 2 else { return }
+            try await adapter.respond(to: seen[0], with: .approvalOption(id: "allow-once"))
+
+            // CP-F-030 基準：回答済みの要求への再応答は .notFound で拒否し、送信回数も別要求も変わらない。
+            await #expect {
+                try await adapter.respond(to: seen[0], with: .approvalOption(id: "reject-once"))
+            } throws: { ($0 as? AgentError)?.code == .notFound }
+            #expect(acp.responses.count == 1)
+            try acp.finishPrompt()
+        }
+
+        // CP-F-030 基準：ターン終了で未回答解消された要求への応答も .notFound で拒否し送信しない。
+        try #require(seen.count == 2)
+        await #expect {
+            try await adapter.respond(to: seen[1], with: .approvalOption(id: "allow-once"))
+        } throws: { ($0 as? AgentError)?.code == .notFound }
+        #expect(acp.responses.count == 1)
     }
 }
