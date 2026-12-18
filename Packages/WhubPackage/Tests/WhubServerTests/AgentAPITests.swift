@@ -46,6 +46,7 @@ private final class AgentAPITestAdapter: AgentAdapter {
         guard var request = requests[requestID] else { throw AgentError(.notFound, "Unknown request") }
         switch response {
         case .approval(let allow): request.outcome = allow ? .accepted : .declined
+        case .approvalOption: request.outcome = .accepted
         case .answers: request.outcome = .answered
         }
         emit(.output(.request(request)))

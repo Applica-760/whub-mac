@@ -23,6 +23,7 @@ final class CopilotClient {
     }
 
     var onNotification: ((String, [String: Any]) -> Void)?
+    var onRequest: ((String, [String: Any], Any) -> Bool)?
     var onDisconnect: ((String) -> Void)?
     private let transport: Transport
     private var nextID = 0
@@ -82,6 +83,10 @@ final class CopilotClient {
         try write(["jsonrpc": "2.0", "method": method, "params": params])
     }
 
+    func respond(id: Any, result: [String: Any]) throws {
+        try write(["jsonrpc": "2.0", "id": id, "result": result])
+    }
+
     func close() {
         stop(reason: "Copilotとの接続を終了しました。")
     }
@@ -93,8 +98,11 @@ final class CopilotClient {
         }
         if let method = message["method"] as? String {
             if let id = message["id"] {
-                try write(["jsonrpc": "2.0", "id": id,
-                           "error": ["code": -32601, "message": "Unsupported client method: \(method)"]])
+                let params = message["params"] as? [String: Any] ?? [:]
+                if onRequest?(method, params, id) != true {
+                    try write(["jsonrpc": "2.0", "id": id,
+                               "error": ["code": -32601, "message": "Unsupported client method: \(method)"]])
+                }
             } else if let params = message["params"] as? [String: Any] {
                 onNotification?(method, params)
             }
