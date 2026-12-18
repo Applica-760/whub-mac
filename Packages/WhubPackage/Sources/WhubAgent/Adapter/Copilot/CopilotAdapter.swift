@@ -22,6 +22,7 @@ final class CopilotAdapter: AgentAdapter {
     private struct Turn {
         var plainAnswer: String? = ""
         var tools: [String: AgentToolUse] = [:]
+        var inFlightPrompt = false
         var stopRequested = false
     }
 
@@ -37,6 +38,7 @@ final class CopilotAdapter: AgentAdapter {
     private let client: CopilotClient
     private var connection = Connection.idle
     private var session = Session.none
+    private var supportsSteering = false
     private var modelOptions: [AgentModelOption] = []
     private var selectedModelOption: AgentModelOption?
     private var effortConfigID = "reasoning_effort"
@@ -91,6 +93,8 @@ final class CopilotAdapter: AgentAdapter {
             guard initialized["protocolVersion"] as? Int == 1 else {
                 throw AgentError(.unsupported, "CopilotとACP v1で接続できませんでした。")
             }
+            let steering = (initialized["_meta"] as? [String: Any])?["steering"] as? [String: Any]
+            supportsSteering = steering?["supported"] as? Bool == true
             connection = .connected(directory: cwd)
         } catch {
             close()
@@ -116,6 +120,7 @@ final class CopilotAdapter: AgentAdapter {
         promptTask?.cancel()
         promptTask = nil
         session = .none
+        supportsSteering = false
         modelOptions.removeAll()
         selectedModelOption = nil
         effortConfigID = "reasoning_effort"
@@ -144,9 +149,23 @@ final class CopilotAdapter: AgentAdapter {
         emitter.yield(.output(.request(pending.request)))
     }
 
-    func sendAdditionalInput(_ input: [AgentInput]) async throws { throw unsupported("追送") }
     func loadHistory(cursor: String?) async throws -> AgentHistoryPage { throw unsupported("履歴の取得") }
     func resume(_ entry: AgentHistoryEntry) async throws -> AgentHistorySnapshot { throw unsupported("会話の再開") }
+
+    func sendAdditionalInput(_ input: [AgentInput]) async throws {
+        guard case .connected = connection else {
+            throw AgentError(.closed, "Copilotに接続されていません。")
+        }
+        guard supportsSteering else { throw unsupported("追送") }
+        guard let turn, !turn.stopRequested, turn.inFlightPrompt, let id = session.id else {
+            throw AgentError(.conflict, "追加送信できる実行がありません。")
+        }
+        let prompt = try CopilotMapping.prompt(input, skills: skillsBySession[id] ?? [])
+        let result = try await client.request("_session/steering", ["sessionId": id, "prompt": prompt])
+        guard result["outcome"] as? String == "injected" else {
+            throw AgentError(.conflict, "実行中の依頼へ追送できませんでした。")
+        }
+    }
 
     func loadSkills() async throws -> [AgentSkill] {
         guard case .connected(let directory) = connection else {
@@ -240,6 +259,7 @@ private extension CopilotAdapter {
                 session = .active(id)
                 emitter.yield(.conversationIDChanged(id))
             }
+            turn?.inFlightPrompt = true
             let result = try await client.request("session/prompt", [
                 "sessionId": id, "prompt": prompt,
             ], timeout: nil)
