@@ -109,7 +109,8 @@ enum CopilotMapping {
             fields.append(.init(id: key, isMultiSelect: isMultiSelect, values: values))
         }
         guard !questions.isEmpty else { return nil }
-        return (AgentRequest(id: "request:" + AgentJSON.pretty(rpcID), kind: .questions(questions)), .elicitation(fields))
+        return (AgentRequest(id: "request:" + AgentJSON.pretty(rpcID), kind: .questions(questions), allowsDismiss: true),
+                .elicitation(fields))
     }
 
     private static func elicitationContent(_ fields: [QuestionField],

@@ -4,6 +4,44 @@ import SwiftUI
 import WhubAgent
 
 struct AgentBookResponseView: View {
+    struct Action: Equatable, Identifiable {
+        let id: String
+        let title: String
+        let response: AgentResponse
+        let isPrimary: Bool
+        let isDestructive: Bool
+    }
+
+    static func approvalActions(for request: AgentRequest) -> [Action] {
+        guard case .approval(let approval) = request.kind else { return [] }
+        if approval.options.isEmpty {
+            return [
+                Action(id: "reject", title: "拒否", response: .approval(allow: false), isPrimary: false, isDestructive: true),
+                Action(id: "allow", title: "承認", response: .approval(allow: true), isPrimary: true, isDestructive: false),
+            ]
+        }
+        let primaryID = approval.options.first(where: \.isAllow)?.id
+        return approval.options.map { option in
+            Action(id: option.id, title: option.label, response: .approvalOption(id: option.id),
+                   isPrimary: option.id == primaryID, isDestructive: !option.isAllow)
+        }
+    }
+
+    static func questionDismissActions(for request: AgentRequest) -> [Action] {
+        guard case .questions = request.kind, request.allowsDismiss else { return [] }
+        return [
+            Action(id: "cancel", title: "キャンセル", response: .cancelQuestions, isPrimary: false, isDestructive: false),
+            Action(id: "decline", title: "辞退", response: .declineQuestions, isPrimary: false, isDestructive: true),
+        ]
+    }
+
+    static func approvalResponse(for request: AgentRequest, allow: Bool) -> AgentResponse? {
+        guard case .approval(let approval) = request.kind else { return nil }
+        if approval.options.isEmpty { return .approval(allow: allow) }
+        guard let option = approval.options.first(where: { $0.isAllow == allow }) else { return nil }
+        return .approvalOption(id: option.id)
+    }
+
     let request: AgentRequest
     var detailsExpanded = false
     var toggleDetails: () -> Void = {}
@@ -25,9 +63,12 @@ struct AgentBookResponseView: View {
         return nil
     }
 
-    private func decide(allow: Bool) {
-        if let approvalDecision { approvalDecision(allow); return }
-        respond(.approval(allow: allow))
+    private func trigger(_ action: Action) {
+        if let approvalDecision, case .approval(let allow) = action.response {
+            approvalDecision(allow)
+            return
+        }
+        respond(action.response)
     }
 
     var body: some View {
@@ -47,15 +88,8 @@ struct AgentBookResponseView: View {
                 if let outcome = request.outcome {
                     Text(outcome.agentBookText).font(.callout).foregroundStyle(.secondary)
                 } else {
-                    HStack {
-                        Button("拒否", role: .destructive) { decide(allow: false) }
-                            .keyboardShortcut(usesNativeKeyEquivalents ? .cancelAction : nil)
-                        Button("承認") { decide(allow: true) }
-                            .buttonStyle(.borderedProminent)
-                            .focused($approvalFocused)
-                            .keyboardShortcut(usesNativeKeyEquivalents ? .defaultAction : nil)
-                    }
-                    .disabled(!isActive || isResponding)
+                    approvalButtons()
+                        .disabled(!isActive || isResponding)
                 }
             }
         }
@@ -72,6 +106,24 @@ struct AgentBookResponseView: View {
     }
 
     static func width(for request: AgentRequest) -> CGFloat { request.isApproval ? 820 : 560 }
+
+    private func approvalButtons() -> some View {
+        let actions = Self.approvalActions(for: request)
+        let cancelID = actions.first(where: \.isDestructive)?.id
+        return HStack {
+            ForEach(actions) { action in
+                if action.isPrimary {
+                    Button(action.title) { trigger(action) }
+                        .buttonStyle(.borderedProminent)
+                        .focused($approvalFocused)
+                        .keyboardShortcut(usesNativeKeyEquivalents ? .defaultAction : nil)
+                } else {
+                    Button(action.title, role: action.isDestructive ? .destructive : nil) { trigger(action) }
+                        .keyboardShortcut(usesNativeKeyEquivalents && action.id == cancelID ? .cancelAction : nil)
+                }
+            }
+        }
+    }
 
     private func questionFields() -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -107,11 +159,16 @@ struct AgentBookResponseView: View {
                     .overlay(alignment: .bottom) { Rectangle().fill(.separator).frame(height: 1) }
                 }
             }
-            Button("回答を送信") {
-                respond(.answers(answers))
+            HStack {
+                ForEach(Self.questionDismissActions(for: request)) { action in
+                    Button(action.title, role: action.isDestructive ? .destructive : nil) { respond(action.response) }
+                }
+                Button("回答を送信") {
+                    respond(.answers(answers))
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(questions.contains { (answers[$0.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
             }
-            .buttonStyle(.borderedProminent)
-            .disabled(questions.contains { (answers[$0.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -201,12 +258,18 @@ struct AgentBookRequestEntryView: View {
             if let request {
                 AgentBookResponseView(request: request, detailsExpanded: showsDetails,
                     toggleDetails: { showsDetails.toggle() },
-                    approvalDecision: { respond(request, with: .approval(allow: $0)) },
+                    approvalDecision: {
+                        if let response = AgentBookResponseView.approvalResponse(for: request, allow: $0) {
+                            respond(request, with: response)
+                        }
+                    },
                     isActive: canRespond, isResponding: isResponding, usesNativeKeyEquivalents: false) { respond(request, with: $0) }
                     .frame(width: max(1, min(AgentBookResponseView.width(for: request) + 32, (pageSize.width - 32) * scale)))
                     .frame(maxHeight: max(1, availableHeight))
                     .background(AgentBookApprovalKeys(isActive: { canRespond && request.isApproval }) {
-                        respond(request, with: .approval(allow: $0))
+                        if let response = AgentBookResponseView.approvalResponse(for: request, allow: $0) {
+                            respond(request, with: response)
+                        }
                     })
                     .padding(.top, above ? 0 : anchorY + 12)
                     .padding(.bottom, above ? pageSize.height - anchorY + 12 : 0)

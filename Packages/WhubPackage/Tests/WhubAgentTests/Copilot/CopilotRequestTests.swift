@@ -140,6 +140,7 @@ struct CopilotRequestTests {
             if acp.responses.contains(where: { $0["error"] != nil }) { try acp.finishPrompt() }
 
             let events = try await collectRequests(adapter) { request in
+                #expect(request.allowsDismiss)
                 try await adapter.respond(to: request.id, with: item.response)
                 try acp.finishPrompt()
             }
