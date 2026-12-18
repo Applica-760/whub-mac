@@ -13,6 +13,7 @@ final class CopilotTestACP {
     private(set) var requests: [(method: String, params: [String: Any])] = []
     private(set) var notifications: [(method: String, params: [String: Any])] = []
     private(set) var responses: [[String: Any]] = []
+    private var incoming: CopilotAdapter.Incoming?
     private var heldPrompt: (id: Any, receive: CopilotAdapter.Incoming)?
 
     func makeAdapter(startError: AgentError? = nil,
@@ -20,6 +21,7 @@ final class CopilotTestACP {
         CopilotAdapter(start: { _ in
             if let startError { throw startError }
         }, write: { message, receive in
+            self.incoming = receive
             try #require(message["jsonrpc"] as? String == "2.0")
             guard let method = message["method"] as? String else {
                 self.responses.append(message)
@@ -45,8 +47,8 @@ final class CopilotTestACP {
     }
 
     func deliver(_ message: [String: Any]) throws {
-        let prompt = try #require(heldPrompt)
-        try prompt.receive(JSONSerialization.data(withJSONObject: message))
+        let receive = try #require(incoming)
+        try receive(JSONSerialization.data(withJSONObject: message))
     }
 
     func finishPrompt(stopReason: String = "end_turn", after updates: [Data] = []) throws {

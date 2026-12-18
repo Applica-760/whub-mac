@@ -66,6 +66,77 @@ enum CopilotMapping {
         }
     }
 
+    static func modelCatalog(
+        _ configOptions: Any?
+    ) -> (options: [AgentModelOption], selected: AgentModelOption?, effortConfigID: String?)? {
+        guard let items = configOptions as? [[String: Any]],
+              let modelConfig = items.first(where: {
+                  $0["id"] as? String == "model" || $0["category"] as? String == "model"
+              }),
+              let modelEntries = modelConfig["options"] as? [[String: Any]] else { return nil }
+        let currentModelID = modelConfig["currentValue"] as? String
+        let effortConfig = items.first {
+            $0["id"] as? String == "reasoning_effort" || $0["category"] as? String == "thought_level"
+        }
+        let effortConfigID = effortConfig?["id"] as? String
+        let currentEffort = effortConfig?["currentValue"] as? String
+        let efforts = (effortConfig?["options"] as? [[String: Any]] ?? []).compactMap {
+            item -> (value: String, description: String)? in
+            guard let value = item["value"] as? String, !value.isEmpty else { return nil }
+            return (value, item["description"] as? String ?? "")
+        }
+        let defaultEffort = efforts.contains(where: { $0.value == currentEffort })
+            ? currentEffort
+            : efforts.first?.value
+        var options: [AgentModelOption] = []
+        for entry in modelEntries {
+            guard let modelID = entry["value"] as? String, !modelID.isEmpty,
+                  let displayName = entry["name"] as? String else { continue }
+            let description = entry["description"] as? String ?? ""
+            if modelID == currentModelID, !efforts.isEmpty {
+                for item in efforts {
+                    options.append(AgentModelOption(
+                        id: "\(modelID):\(item.value)", modelID: modelID, displayName: displayName,
+                        description: item.description.isEmpty ? description : item.description,
+                        effort: item.value, isDefaultEffort: item.value == defaultEffort
+                    ))
+                }
+            } else {
+                options.append(AgentModelOption(
+                    id: modelID, modelID: modelID, displayName: displayName,
+                    description: description, effort: nil, isDefaultEffort: true
+                ))
+            }
+        }
+        return (options, selectedModelOption(from: items, in: options), effortConfigID)
+    }
+
+    static func selectedModelOption(from configOptions: Any?, in options: [AgentModelOption]) -> AgentModelOption? {
+        guard let items = configOptions as? [[String: Any]],
+              let modelID = items.first(where: {
+                  $0["id"] as? String == "model" || $0["category"] as? String == "model"
+              })?["currentValue"] as? String else { return nil }
+        let effort = items.first(where: {
+            $0["id"] as? String == "reasoning_effort" || $0["category"] as? String == "thought_level"
+        })?["currentValue"] as? String
+        return options.first { $0.modelID == modelID && $0.effort == effort }
+    }
+
+    static func usage(from update: [String: Any]) -> (used: Int, size: Int)? {
+        guard let used = (update["used"] as? NSNumber)?.intValue,
+              let size = (update["size"] as? NSNumber)?.intValue,
+              used >= 0, size > 0 else { return nil }
+        return (used, size)
+    }
+
+    static func statusText(usage: (used: Int, size: Int)?) -> String {
+        guard let usage else { return "Context window:  Not reported" }
+        let remaining = max(0, min(100, Int((1 - Double(usage.used) / Double(usage.size)) * 100)))
+        let usedText = usage.used.formatted(.number)
+        let sizeText = usage.size.formatted(.number)
+        return "Context window:  \(remaining)% left (\(usedText) used / \(sizeText))"
+    }
+
     private static func approvalRequest(params: [String: Any], rpcID: Any) -> AgentRequest? {
         guard let toolCall = params["toolCall"] as? [String: Any] else { return nil }
         let options = (params["options"] as? [[String: Any]] ?? []).compactMap { entry -> AgentApprovalRequest.Option? in

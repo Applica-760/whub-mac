@@ -8,6 +8,17 @@ final class CopilotAdapter: AgentAdapter {
         case idle, connecting, connected(directory: URL), closed
     }
 
+    private enum Session {
+        case none, prepared(String), active(String)
+
+        var id: String? {
+            switch self {
+            case .none: nil
+            case .prepared(let id), .active(let id): id
+            }
+        }
+    }
+
     private struct Turn {
         var plainAnswer: String? = ""
         var tools: [String: AgentToolUse] = [:]
@@ -25,7 +36,11 @@ final class CopilotAdapter: AgentAdapter {
     private let emitter: AsyncStream<AgentEvent>.Continuation
     private let client: CopilotClient
     private var connection = Connection.idle
-    private var sessionID: String?
+    private var session = Session.none
+    private var modelOptions: [AgentModelOption] = []
+    private var selectedModelOption: AgentModelOption?
+    private var effortConfigID = "reasoning_effort"
+    private var usageBySession: [String: (used: Int, size: Int)] = [:]
     private var turn: Turn?
     private var promptTask: Task<Void, Never>?
     private var pendingRequests: [String: PendingRequest] = [:]
@@ -107,7 +122,11 @@ final class CopilotAdapter: AgentAdapter {
         connection = .closed
         promptTask?.cancel()
         promptTask = nil
-        sessionID = nil
+        session = .none
+        modelOptions.removeAll()
+        selectedModelOption = nil
+        effortConfigID = "reasoning_effort"
+        usageBySession.removeAll()
         turn = nil
         pendingRequests.removeAll()
         client.close()
@@ -116,7 +135,7 @@ final class CopilotAdapter: AgentAdapter {
 
     func interrupt() async throws {
         turn?.stopRequested = true
-        guard let sessionID else { return }
+        guard case .active(let sessionID) = session else { return }
         try client.notify("session/cancel", ["sessionId": sessionID])
     }
 
@@ -132,19 +151,59 @@ final class CopilotAdapter: AgentAdapter {
     }
 
     func sendAdditionalInput(_ input: [AgentInput]) async throws { throw unsupported("追送") }
-    func loadModelOptions() async throws -> [AgentModelOption] { throw unsupported("モデルの取得") }
     func loadSkills() async throws -> [AgentSkill] { throw unsupported("スキルの取得") }
-    func loadStatus() async throws -> [AgentContent] { throw unsupported("利用状況の取得") }
-    func changeModel(_ option: AgentModelOption) async throws { throw unsupported("モデルの変更") }
     func loadHistory(cursor: String?) async throws -> AgentHistoryPage { throw unsupported("履歴の取得") }
     func resume(_ entry: AgentHistoryEntry) async throws -> AgentHistorySnapshot { throw unsupported("会話の再開") }
+
+    func loadModelOptions() async throws -> [AgentModelOption] {
+        guard case .connected(let directory) = connection else {
+            throw AgentError(.closed, "Copilotに接続されていません。")
+        }
+        _ = try await prepareSession(directory: directory)
+        guard !modelOptions.isEmpty else {
+            throw AgentError(.adapterFailed, "Copilotのモデル一覧を取得できませんでした。")
+        }
+        if let selectedModelOption { emitter.yield(.modelOptionChanged(selectedModelOption)) }
+        return modelOptions
+    }
+
+    func loadStatus() async throws -> [AgentContent] {
+        guard case .connected(let directory) = connection else {
+            throw AgentError(.closed, "Copilotに接続されていません。")
+        }
+        let id = try await prepareSession(directory: directory)
+        return [.code(CopilotMapping.statusText(usage: usageBySession[id]))]
+    }
+
+    func changeModel(_ option: AgentModelOption) async throws {
+        guard case .connected = connection else {
+            throw AgentError(.closed, "Copilotに接続されていません。")
+        }
+        guard turn == nil, let id = session.id,
+              let target = modelOptions.first(where: { $0.id == option.id }) else {
+            throw AgentError(.invalidInput, "現在選択できるモデルを指定してください。")
+        }
+        if target.modelID != selectedModelOption?.modelID {
+            let result = try await client.request("session/set_config_option", [
+                "sessionId": id, "configId": "model", "value": target.modelID,
+            ])
+            applyModelCatalog(result["configOptions"])
+        }
+        if let effort = target.effort, effort != selectedModelOption?.effort {
+            let result = try await client.request("session/set_config_option", [
+                "sessionId": id, "configId": effortConfigID, "value": effort,
+            ])
+            selectedModelOption = CopilotMapping.selectedModelOption(from: result["configOptions"], in: modelOptions)
+        }
+        if let selectedModelOption { emitter.yield(.modelOptionChanged(selectedModelOption)) }
+    }
 
     private func unsupported(_ operation: String) -> AgentError {
         AgentError(.unsupported, "Copilotは現在、\(operation)に対応していません。")
     }
 
     private func prepareSession(directory: URL) async throws -> String {
-        if let sessionID { return sessionID }
+        if let id = session.id { return id }
         let created: [String: Any]
         do {
             created = try await client.request("session/new", ["cwd": directory.path, "mcpServers": []])
@@ -155,9 +214,16 @@ final class CopilotAdapter: AgentAdapter {
         guard let id = created["sessionId"] as? String, !id.isEmpty else {
             throw AgentError(.adapterFailed, "CopilotのセッションIDを取得できませんでした。")
         }
-        sessionID = id
-        emitter.yield(.conversationIDChanged(id))
+        session = .prepared(id)
+        applyModelCatalog(created["configOptions"])
         return id
+    }
+
+    private func applyModelCatalog(_ configOptions: Any?) {
+        guard let catalog = CopilotMapping.modelCatalog(configOptions) else { return }
+        modelOptions = catalog.options
+        selectedModelOption = catalog.selected
+        if let id = catalog.effortConfigID { effortConfigID = id }
     }
 
     private func runPrompt(_ text: String, directory: URL) async {
@@ -166,6 +232,10 @@ final class CopilotAdapter: AgentAdapter {
             if turn?.stopRequested == true {
                 finish(.interrupted)
                 return
+            }
+            if case .prepared = session {
+                session = .active(id)
+                emitter.yield(.conversationIDChanged(id))
             }
             let result = try await client.request("session/prompt", [
                 "sessionId": id, "prompt": [["type": "text", "text": text]],
@@ -182,7 +252,15 @@ final class CopilotAdapter: AgentAdapter {
     }
 
     private func receive(_ method: String, params: [String: Any]) {
-        guard turn != nil, let sessionID, params["sessionId"] as? String == sessionID else { return }
+        guard case .connected = connection else { return }
+        if method == "session/update",
+           let updateSessionID = params["sessionId"] as? String,
+           let update = params["update"] as? [String: Any],
+           update["sessionUpdate"] as? String == "usage_update" {
+            if let usage = CopilotMapping.usage(from: update) { usageBySession[updateSessionID] = usage }
+            return
+        }
+        guard turn != nil, let sessionID = session.id, params["sessionId"] as? String == sessionID else { return }
         switch method {
         case "session/update":
             guard let update = params["update"] as? [String: Any] else { return }
@@ -216,7 +294,7 @@ final class CopilotAdapter: AgentAdapter {
     }
 
     private func receiveRequest(_ method: String, params: [String: Any], id: Any) -> Bool {
-        guard turn != nil, let sessionID, params["sessionId"] as? String == sessionID,
+        guard turn != nil, let sessionID = session.id, params["sessionId"] as? String == sessionID,
               let mapped = CopilotMapping.request(method: method, params: params, rpcID: id) else { return false }
         pendingRequests[mapped.request.id] = PendingRequest(rpcID: id, reply: mapped.reply, request: mapped.request)
         emitter.yield(.output(.request(mapped.request)))
