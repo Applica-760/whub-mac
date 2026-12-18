@@ -96,13 +96,6 @@ struct CopilotModelTests {
         #expect(published[1] == target)
     }
 
-    // CP-F-034：モデルや推論レベルの変更を拒否されると、失敗が分かり、画面上だけ設定が切り替わることはない。
-    // - 前提：未合意の案。
-    @Test(.disabled("未作成"))
-    func preservesCurrentSelectionWhenChangeIsRejected() async throws {
-        // CLIがモデルまたは推論レベルの変更を拒否した場合、エラーが返り、変更後の値を現在値として通知しないことを確認する。
-    }
-
     private static func makeAdapter(
         acp: CopilotTestACP,
         onSetConfig: (@MainActor (String?, String?, String?) -> [[String: Any]])? = nil

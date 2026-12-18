@@ -5,6 +5,7 @@ import Testing
 @Suite @MainActor
 struct CopilotAdditionalInputTests {
     enum Stage: Sendable { case beforeResponse, generating, runningTool }
+    enum TurnState: Sendable { case idle, beforePrompt, completed, stopping }
 
     // CP-F-012：回答開始前・生成中・ツール実行中に文章を追送しても、元の処理を止めずに同じ依頼に一度だけ加わる。
     @Test(.timeLimit(.minutes(1)), arguments: [Stage.beforeResponse, .generating, .runningTool])
@@ -83,10 +84,45 @@ struct CopilotAdditionalInputTests {
     }
 
     // CP-F-015：実行前・中断要求中・完了後の追送は拒否され、意図しない新しい依頼が始まらない。
-    // - 前提：未合意の案。
-    @Test(.disabled("未作成"))
-    func rejectsAdditionalInputWithoutSending() async throws {
-        // 追送を拒否した状態ごとに、steeringも新規promptも送信されないことを確認する。
+    @Test(.timeLimit(.minutes(1)), arguments: [TurnState.idle, .beforePrompt, .completed, .stopping])
+    func rejectsAdditionalInputWithoutSending(state: TurnState) async throws {
+        let sessionID = "copilot-steering-reject"
+        let acp = CopilotTestACP()
+        let adapter: CopilotAdapter
+        switch state {
+        case .idle:
+            adapter = acp.makeAdapter { method, _ in
+                guard method == "initialize" else { throw AgentError(.unsupported, "想定外のACP要求: \(method)") }
+                return .result(["protocolVersion": 1, "_meta": ["steering": ["supported": true]]])
+            }
+            try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
+        case .beforePrompt:
+            adapter = acp.makeAdapter { method, _ in
+                switch method {
+                case "initialize": return .result(["protocolVersion": 1, "_meta": ["steering": ["supported": true]]])
+                case "session/new": return .hold
+                default: throw AgentError(.unsupported, "想定外のACP要求: \(method)")
+                }
+            }
+            try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
+            try await adapter.send([.text("最初の依頼")])
+        case .completed:
+            adapter = try await startHeldTurn(acp: acp, sessionID: sessionID, stage: .beforeResponse)
+            try acp.finishPrompt()
+            _ = try await collectTurn(adapter)
+        case .stopping:
+            adapter = try await startHeldTurn(acp: acp, sessionID: sessionID, stage: .beforeResponse)
+            try await adapter.interrupt()
+        }
+        defer { adapter.close() }
+
+        let promptCount = acp.requests.filter { $0.method == "session/prompt" }.count
+        // CP-F-015 基準：追送できない状態では .conflict で拒否し、_session/steering も追加の session/prompt も送らない。
+        await #expect {
+            try await adapter.sendAdditionalInput([.text("追加指示")])
+        } throws: { ($0 as? AgentError)?.code == .conflict }
+        #expect(!acp.requests.contains { $0.method == "_session/steering" })
+        #expect(acp.requests.filter { $0.method == "session/prompt" }.count == promptCount)
     }
 
     private func startHeldTurn(

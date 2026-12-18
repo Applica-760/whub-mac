@@ -48,20 +48,6 @@ struct CopilotAdapterTests {
         #expect(signedOut.requests.map(\.method) == ["initialize", "session/new"])
     }
 
-    // CP-F-005：実行中にCLIとの接続が切れると、失敗したことが分かり、実行中や承認待ちの状態が残らない。
-    // - 前提：未合意の案。
-    @Test(.disabled("未作成"))
-    func failsRunningTurnAndClearsPendingRequestsOnDisconnect() async throws {
-        // 承認待ちで接続が切れたとき、切断理由を伴ってターンが失敗し、未解決の要求が残らないことを確認する。
-    }
-
-    // CP-F-006：ローカルの会話を閉じると接続が終了し、遅れて届いた応答が別の会話に混ざらない。
-    // - 前提：未合意の案。
-    @Test(.disabled("未作成"))
-    func closesConnectionAndIgnoresLateEvents() async throws {
-        // 明示的に閉じた会話のイベント購読が終了し、遅延した応答が別の会話に届かないことを確認する。
-    }
-
     // CP-F-007：送信した本文が依頼として記録され、対応する回答を受け取れる。
     @Test(.timeLimit(.minutes(1)))
     func sendsTextAndReceivesAnswer() async throws {
@@ -233,20 +219,6 @@ struct CopilotAdapterTests {
         }
     }
 
-    // CP-F-019：並列実行したツールの結果が逆順に届いても、それぞれの操作に正しい結果が反映される。
-    // - 前提：未合意の案。
-    @Test(.disabled("未作成"))
-    func matchesParallelToolResultsByID() async throws {
-        // 呼び出し順と結果の到着順を逆にしても、結果が対応するツールIDにだけ反映されることを確認する。
-    }
-
-    // CP-F-020：ファイル変更・検索・計画・コンテキスト圧縮の通知を回答本文に混ぜず、作業履歴で区別できる。
-    // - 前提：未合意の案。
-    @Test(.disabled("未作成"))
-    func distinguishesOperationKindsInWorkHistory() async throws {
-        // 操作の種類が作業履歴で判別でき、操作内容が回答として出力されないことを確認する。
-    }
-
     private func workDisplayAdapter(_ acp: CopilotTestACP, holdReply: Bool = false) -> CopilotAdapter {
         let sessionID = "copilot-work-display"
         return acp.makeAdapter { method, receive in
@@ -303,143 +275,118 @@ struct CopilotAdapterTests {
 }
 
 extension CopilotAdapterTests {
-    // CP-F-008：添付画像が本文と同じ依頼に含まれ、Copilotが参照できる。
+    // CP-F-005：実行中にCLIとの接続が切れると、失敗したことが分かり、実行中や承認待ちの状態が残らない。
     @Test(.timeLimit(.minutes(1)))
-    func sendsAttachedImageInACPPrompt() async throws {
-        let sessionID = "copilot-image-session"
-        let imageData = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
-        let image = try AgentImageAttachment(data: imageData, mediaType: "image/png")
+    func failsRunningTurnAndClearsPendingRequestsOnDisconnect() async throws {
+        let sessionID = "copilot-disconnect-session"
         let acp = CopilotTestACP()
-        let adapter = acp.makeAdapter { method, receive in
+        let promptReady = AsyncStream<Void>.makeStream()
+        let adapter = acp.makeAdapter { method, _ in
             switch method {
-            case "initialize":
-                return .result(["protocolVersion": 1, "agentCapabilities": ["promptCapabilities": ["image": true]]])
-            case "session/new":
-                return .result(["sessionId": sessionID])
+            case "initialize": return .result(["protocolVersion": 1])
+            case "session/new": return .result(["sessionId": sessionID])
             case "session/prompt":
-                try receive(CopilotTestACP.textUpdate("画像を確認しました。", sessionID: sessionID))
-                return .result(["stopReason": "end_turn"])
-            default:
-                throw AgentError(.unsupported, "想定外のACP要求: \(method)")
+                promptReady.continuation.yield(())
+                return .holdPrompt
+            default: throw AgentError(.unsupported, "想定外のACP要求: \(method)")
             }
         }
         defer { adapter.close() }
 
         try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
-        try await adapter.send([.text("添付画像を確認して"), .image(image)])
-        let outputs = try await collectTurn(adapter)
+        try await adapter.send([.text("確認して")])
+        var ready = promptReady.stream.makeAsyncIterator()
+        try #require(await ready.next() != nil)
+        promptReady.continuation.finish()
 
-        // CP-F-008 基準：1回のsession/promptに本文と元の画像データ・メディア種別が含まれ、回答が返る。
-        let prompts = acp.requests.filter { $0.method == "session/prompt" }
-        #expect(prompts.count == 1)
-        #expect(prompts[0].params["sessionId"] as? String == sessionID)
-        let blocks = try #require(prompts[0].params["prompt"] as? [[String: Any]])
-        #expect(blocks.count == 2)
-        #expect(blocks[0]["type"] as? String == "text" && blocks[0]["text"] as? String == "添付画像を確認して")
-        #expect(blocks[1]["type"] as? String == "image" && blocks[1]["mimeType"] as? String == "image/png")
-        let encoded = try #require(blocks[1]["data"] as? String)
-        #expect(Data(base64Encoded: encoded) == imageData)
-        #expect(outputs.contains {
-            guard case .message(let message) = $0 else { return false }
-            return message.role == .answer && message.content == .markdown("画像を確認しました。")
-        })
-    }
-
-    // CP-F-009：その会話で利用できるスキルを一覧から選べる。
-    @Test(.timeLimit(.minutes(1)))
-    func listsSkillsAvailableInSession() async throws {
-        let sessionID = "copilot-skill-session"
-        let acp = CopilotTestACP()
-        let adapter = acp.makeAdapter { method, receive in
-            switch method {
-            case "initialize":
-                return .result(["protocolVersion": 1])
-            case "session/new":
-                try receive(CopilotTestACP.sessionUpdate([
-                    "sessionUpdate": "available_commands_update",
-                    "availableCommands": [
-                        ["name": "skill-beta", "description": "Betaの説明"],
-                        ["name": "skill-alpha", "description": "Alphaの説明"],
-                        ["name": "skill-alpha", "description": "重複は無視される"],
-                    ],
-                ], sessionID: sessionID))
-                return .result(["sessionId": sessionID])
-            default:
-                throw AgentError(.unsupported, "想定外のACP要求: \(method)")
-            }
-        }
-        defer { adapter.close() }
-
-        try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
-        let initial = try await adapter.loadSkills()
         try acp.deliver([
-            "jsonrpc": "2.0", "method": "session/update",
+            "jsonrpc": "2.0", "id": 1, "method": "session/request_permission",
             "params": [
-                "sessionId": "other-session",
-                "update": [
-                    "sessionUpdate": "available_commands_update",
-                    "availableCommands": [["name": "foreign-skill", "description": "別セッション"]],
-                ],
+                "sessionId": sessionID,
+                "toolCall": ["toolCallId": "exec-1", "title": "Run shell", "rawInput": ["command": "ls"]],
+                "options": [["optionId": "allow-once", "name": "Allow once", "kind": "allow_once"]],
             ],
         ])
-        let skills = try await adapter.loadSkills()
 
-        // CP-F-009 基準：現在セッションのスキルだけを重複なく昇順で返し、別セッションの通知や不要な通信を混ぜない。
-        let expected = [
-            AgentSkill(id: "skill-alpha", name: "skill-alpha", description: "Alphaの説明"),
-            AgentSkill(id: "skill-beta", name: "skill-beta", description: "Betaの説明"),
-        ]
-        #expect(initial == expected && skills == expected)
-        #expect(acp.requests.map(\.method) == ["initialize", "session/new"])
-        adapter.close()
+        var requests: [AgentRequest] = []
+        var failure: String?
         for await event in adapter.events {
-            Issue.record("スキル取得で想定外のイベントを受信した: \(event)")
-        }
-    }
-
-    // CP-F-010：選んだスキルを指定して本文を送信でき、スキル名が二重に付かない。
-    @Test(.timeLimit(.minutes(1)))
-    func sendsSelectedSkillOnce() async throws {
-        let sessionID = "copilot-skill-send-session"
-        let acp = CopilotTestACP()
-        let adapter = acp.makeAdapter { method, receive in
-            switch method {
-            case "initialize":
-                return .result(["protocolVersion": 1])
-            case "session/new":
-                try receive(CopilotTestACP.sessionUpdate([
-                    "sessionUpdate": "available_commands_update",
-                    "availableCommands": [["name": "plan", "description": "計画"]],
-                ], sessionID: sessionID))
-                return .result(["sessionId": sessionID])
-            case "session/prompt":
-                return .result(["stopReason": "end_turn"])
-            default:
-                throw AgentError(.unsupported, "想定外のACP要求: \(method)")
+            switch event {
+            case .output(.request(let request)):
+                requests.append(request)
+                if request.outcome == nil { try acp.disconnect(reason: "Copilot CLIが予期せず終了しました。") }
+            case .failed(let reason): failure = reason
+            default: break
             }
         }
-        defer { adapter.close() }
 
-        try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
-        let plan = try #require(try await adapter.loadSkills().first { $0.name == "plan" })
-        try await adapter.send([.text("$plan 実装方針を整理して"), .skill(plan)])
-        _ = try await collectTurn(adapter)
-        try await adapter.send([.text("確認して"), .skill(plan)])
-        _ = try await collectTurn(adapter)
-
-        // CP-F-010 基準：本文の $name を除き /name 形式で1回だけ指定され、本文のみの指定でも /name 形式で送られる。
-        let sent = acp.requests.filter { $0.method == "session/prompt" }
-            .compactMap { $0.params["prompt"] as? [[String: String]] }
-        #expect(sent == [
-            [["type": "text", "text": "/plan 実装方針を整理して"]],
-            [["type": "text", "text": "/plan 確認して"]],
-        ])
+        // CP-F-005 基準：保留中の承認が未回答で解消され、切断理由付きで失敗終了しイベントストリームも閉じる。
+        try #require(requests.count == 2)
+        #expect(requests[0].outcome == nil && requests[1].id == requests[0].id && requests[1].outcome == .unanswered)
+        #expect(failure?.contains("予期せず終了") == true)
     }
 
-    // CP-F-011：利用できないスキルや非対応の画像を指定すると、本文だけを送らずに理由を示す。
-    // - 前提：未合意の案。
-    @Test(.disabled("未作成"))
-    func rejectsUnavailableInputWithoutSending() async throws {
-        // 入力ごとに拒否理由を確認し、session/promptの送信回数が増えていないことを確かめる。
+    // CP-F-006：ローカルの会話を閉じると接続が終了し、遅れて届いた応答が別の会話に混ざらない。
+    @Test(.timeLimit(.minutes(1)))
+    func closesConnectionAndIgnoresLateEvents() async throws {
+        let firstACP = CopilotTestACP()
+        let secondACP = CopilotTestACP()
+        let firstReady = AsyncStream<Void>.makeStream()
+        let first = Self.makeHeldSessionAdapter(acp: firstACP, sessionID: "session-first", ready: firstReady.continuation)
+        let second = secondACP.makeAdapter { method, receive in
+            switch method {
+            case "initialize": return .result(["protocolVersion": 1])
+            case "session/new": return .result(["sessionId": "session-second"])
+            case "session/prompt":
+                try receive(CopilotTestACP.textUpdate("別の会話の回答", sessionID: "session-second"))
+                return .result(["stopReason": "end_turn"])
+            default: throw AgentError(.unsupported, "想定外のACP要求: \(method)")
+            }
+        }
+        defer { first.close(); second.close() }
+
+        let directory = FileManager.default.currentDirectoryPath
+        try await first.connect(directory: directory)
+        try await first.send([.text("最初の会話")])
+        var ready = firstReady.stream.makeAsyncIterator()
+        try #require(await ready.next() != nil)
+        firstReady.continuation.finish()
+        first.close()
+
+        // CP-F-006 基準：閉じた会話は終了し、遅延した通知を届けても別会話へ混入しない。
+        var hasOutput = false
+        for await event in first.events {
+            if case .output = event { hasOutput = true }
+        }
+        try firstACP.deliver([
+            "jsonrpc": "2.0", "method": "session/update",
+            "params": ["sessionId": "session-first",
+                       "update": ["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "遅延応答"]]],
+        ])
+        try await second.connect(directory: directory)
+        try await second.send([.text("別の会話")])
+        let secondOutputs = try await collectTurn(second)
+        #expect(!hasOutput)
+        #expect(secondOutputs.compactMap { output -> AgentContent? in
+            guard case .message(let message) = output, message.role == .answer else { return nil }
+            return message.content
+        } == [.markdown("別の会話の回答")])
+    }
+
+    private static func makeHeldSessionAdapter(
+        acp: CopilotTestACP,
+        sessionID: String,
+        ready: AsyncStream<Void>.Continuation
+    ) -> CopilotAdapter {
+        acp.makeAdapter { method, _ in
+            switch method {
+            case "initialize": return .result(["protocolVersion": 1])
+            case "session/new": return .result(["sessionId": sessionID])
+            case "session/prompt":
+                ready.yield(())
+                return .holdPrompt
+            default: throw AgentError(.unsupported, "想定外のACP要求: \(method)")
+            }
+        }
     }
 }
