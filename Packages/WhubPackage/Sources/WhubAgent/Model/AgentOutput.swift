@@ -116,6 +116,18 @@ public struct AgentRequest: Codable, Sendable, Equatable, Identifiable {
 }
 
 public struct AgentApprovalRequest: Codable, Sendable, Equatable {
+    public struct Option: Codable, Sendable, Equatable, Identifiable {
+        public let id: String
+        public let label: String
+        public let isAllow: Bool
+
+        public init(id: String, label: String, isAllow: Bool) {
+            self.id = id
+            self.label = label
+            self.isAllow = isAllow
+        }
+    }
+
     public let reason: String?
     public let command: String?
     public let directory: String?
@@ -123,6 +135,7 @@ public struct AgentApprovalRequest: Codable, Sendable, Equatable {
     public let permissionsDescription: String?
     // 整形済みの詳細。Viewは中身を解析せず、そのまま表示する。
     public let details: String?
+    public var options: [Option] = []
 }
 
 public struct AgentQuestion: Codable, Sendable, Equatable, Identifiable {
@@ -140,6 +153,7 @@ public struct AgentQuestion: Codable, Sendable, Equatable, Identifiable {
 
 public enum AgentResponse: Codable, Sendable, Equatable {
     case approval(allow: Bool)
+    case approvalOption(id: String)
     case answers([String: String])
 }
 

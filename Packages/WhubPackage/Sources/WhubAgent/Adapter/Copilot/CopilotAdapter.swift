@@ -14,6 +14,11 @@ final class CopilotAdapter: AgentAdapter {
         var stopRequested = false
     }
 
+    private struct PendingRequest {
+        let rpcID: Any
+        var request: AgentRequest
+    }
+
     let kind = AgentKind.copilot
     let events: AsyncStream<AgentEvent>
     private let emitter: AsyncStream<AgentEvent>.Continuation
@@ -22,6 +27,7 @@ final class CopilotAdapter: AgentAdapter {
     private var sessionID: String?
     private var turn: Turn?
     private var promptTask: Task<Void, Never>?
+    private var pendingRequests: [String: PendingRequest] = [:]
 
     convenience init(executable: String? = nil) {
         self.init(client: CopilotClient(executable: executable))
@@ -37,6 +43,7 @@ final class CopilotAdapter: AgentAdapter {
         events = stream.stream
         emitter = stream.continuation
         client.onNotification = { [weak self] method, params in self?.receive(method, params: params) }
+        client.onRequest = { [weak self] method, params, id in self?.receiveRequest(method, params: params, id: id) ?? false }
         client.onDisconnect = { [weak self] reason in
             self?.finish(.failed(reason))
             self?.close()
@@ -98,6 +105,7 @@ final class CopilotAdapter: AgentAdapter {
         promptTask = nil
         sessionID = nil
         turn = nil
+        pendingRequests.removeAll()
         client.close()
         emitter.finish()
     }
@@ -108,12 +116,22 @@ final class CopilotAdapter: AgentAdapter {
         try client.notify("session/cancel", ["sessionId": sessionID])
     }
 
+    func respond(to requestID: String, with response: AgentResponse) async throws {
+        guard var pending = pendingRequests[requestID] else {
+            throw AgentError(.notFound, "未回答の要求を確認できませんでした。")
+        }
+        let mapped = try CopilotMapping.approvalResponse(response, for: pending.request)
+        try client.respond(id: pending.rpcID, result: mapped.result)
+        pendingRequests.removeValue(forKey: requestID)
+        pending.request.outcome = mapped.outcome
+        emitter.yield(.output(.request(pending.request)))
+    }
+
     func sendAdditionalInput(_ input: [AgentInput]) async throws { throw unsupported("追送") }
     func loadModelOptions() async throws -> [AgentModelOption] { throw unsupported("モデルの取得") }
     func loadSkills() async throws -> [AgentSkill] { throw unsupported("スキルの取得") }
     func loadStatus() async throws -> [AgentContent] { throw unsupported("利用状況の取得") }
     func changeModel(_ option: AgentModelOption) async throws { throw unsupported("モデルの変更") }
-    func respond(to requestID: String, with response: AgentResponse) async throws { throw unsupported("承認・質問への応答") }
     func loadHistory(cursor: String?) async throws -> AgentHistoryPage { throw unsupported("履歴の取得") }
     func resume(_ entry: AgentHistoryEntry) async throws -> AgentHistorySnapshot { throw unsupported("会話の再開") }
 
@@ -193,10 +211,24 @@ final class CopilotAdapter: AgentAdapter {
         }
     }
 
+    private func receiveRequest(_ method: String, params: [String: Any], id: Any) -> Bool {
+        guard turn != nil, let sessionID, params["sessionId"] as? String == sessionID,
+              method == "session/request_permission",
+              let request = CopilotMapping.approvalRequest(params: params, rpcID: id) else { return false }
+        pendingRequests[request.id] = PendingRequest(rpcID: id, request: request)
+        emitter.yield(.output(.request(request)))
+        return true
+    }
+
     private func finish(_ event: AgentEvent) {
         guard let turn else { return }
         self.turn = nil
         promptTask = nil
+        for key in Array(pendingRequests.keys) {
+            guard var pending = pendingRequests.removeValue(forKey: key) else { continue }
+            pending.request.outcome = .unanswered
+            emitter.yield(.output(.request(pending.request)))
+        }
         if case .completed = event, let answer = turn.plainAnswer, !answer.isEmpty {
             emitter.yield(.output(.message(AgentMessage(id: UUID().uuidString, role: .answer, title: "回答",
                                                         content: .markdown(answer), status: .completed))))
