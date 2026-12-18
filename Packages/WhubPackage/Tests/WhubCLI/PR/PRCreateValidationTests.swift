@@ -277,11 +277,4 @@ private enum DirtyWorktreeState {
             return GHCommandResult(status: 0, standardOutput: "https://github.com/\(repository)/pull/299\n")
         }
     }
-
-    private func optionValue(_ flag: String, in arguments: [String]) -> String? {
-        guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else {
-            return nil
-        }
-        return arguments[index + 1]
-    }
 }
