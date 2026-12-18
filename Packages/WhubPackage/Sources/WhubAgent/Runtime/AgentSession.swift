@@ -131,14 +131,7 @@ final class AgentSession {
                   let request = state.exchanges.last?.pendingRequests.first(where: { $0.id == id }) else {
                 throw AgentError(.conflict, "未回答の要求を確認できませんでした。")
             }
-            switch (request.kind, response) {
-            case (.approval, .approval): break
-            case (.questions(let questions), .answers(let answers)):
-                guard questions.allSatisfy({ !(answers[$0.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
-                    throw AgentError(.invalidInput, "すべての質問に回答してください。")
-                }
-            default: throw AgentError(.invalidInput, "要求に対応する種類の回答を指定してください。")
-            }
+            try validateResponse(response, for: request)
             state.respondingRequestIDs.insert(id)
         case .changeModel:
             guard !state.isRunning, !configuring else { throw conflict() }
@@ -149,6 +142,25 @@ final class AgentSession {
             state.isResuming = true
             // Reserve this conversation before awaiting the adapter, preventing duplicate live sessions.
             state.conversationID = entry.id
+        }
+    }
+
+    private func validateResponse(_ response: AgentResponse, for request: AgentRequest) throws {
+        switch (request.kind, response) {
+        case (.approval, .approval): break
+        case (.approval(let approval), .approvalOption(let optionID)):
+            guard approval.options.contains(where: { $0.id == optionID }) else {
+                throw AgentError(.invalidInput, "承認要求の選択肢から選んでください。")
+            }
+        case (.questions(let questions), .answers(let answers)):
+            guard questions.allSatisfy({ !(answers[$0.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+                throw AgentError(.invalidInput, "すべての質問に回答してください。")
+            }
+        case (.questions, .declineQuestions), (.questions, .cancelQuestions):
+            guard request.allowsDismiss else {
+                throw AgentError(.invalidInput, "この質問では辞退・キャンセルを選べません。")
+            }
+        default: throw AgentError(.invalidInput, "要求に対応する種類の回答を指定してください。")
         }
     }
 

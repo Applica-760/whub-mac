@@ -1,13 +1,14 @@
 import Foundation
 
 public enum AgentKind: String, Codable, Sendable, CaseIterable {
-    case codex, claudeCode, antigravity
+    case codex, claudeCode, antigravity, copilot
 
     public var displayName: String {
         switch self {
         case .codex: "Codex"
         case .claudeCode: "Claude Code"
         case .antigravity: "Antigravity"
+        case .copilot: "Copilot"
         }
     }
 
@@ -16,6 +17,7 @@ public enum AgentKind: String, Codable, Sendable, CaseIterable {
         case .codex: "AgentCodex"
         case .claudeCode: "AgentClaudeCode"
         case .antigravity: "AgentAntigravity"
+        case .copilot: "AgentCopilot"
         }
     }
 }

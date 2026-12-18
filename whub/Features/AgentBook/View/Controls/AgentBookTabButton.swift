@@ -30,9 +30,9 @@ struct AgentBookTabButton: View {
             ForEach(Array(range), id: \.self) { index in
                 Button { select(tabs[index].id) } label: {
                     if completedSessionIDs.contains(tabs[index].id) {
-                        Label("\(tabs[index].store.agentKind.agentBookTabTitle) \(index + 1)・完了", systemImage: "checkmark.circle.fill")
+                        Label("\(tabs[index].store.agentKind.displayName) \(index + 1)・完了", systemImage: "checkmark.circle.fill")
                     } else {
-                        Text("\(tabs[index].store.agentKind.agentBookTabTitle) \(index + 1)")
+                        Text("\(tabs[index].store.agentKind.displayName) \(index + 1)")
                     }
                 }
             }
@@ -113,7 +113,7 @@ private struct AgentBookRoundTab: View {
         .modifier(AgentBookTabStatus(session: tab.store, number: number,
                                      hasCompleted: hasCompleted, notificationDate: notificationDate,
                                      featureActivity: featureActivity))
-        .accessibilityLabel("\(tab.store.agentKind.agentBookTabTitle) \(number)・\(purpose?.title ?? "番号表示")")
+        .accessibilityLabel("\(tab.store.agentKind.displayName) \(number)・\(purpose?.title ?? "番号表示")")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -138,7 +138,7 @@ private struct AgentBookTabStatus: ViewModifier {
                 }
             }
             .accessibilityValue(label)
-            .help("\(session.agentKind.agentBookTabTitle) \(number)" + (label.isEmpty ? "" : "・" + label))
+            .help("\(session.agentKind.displayName) \(number)" + (label.isEmpty ? "" : "・" + label))
     }
 }
 
@@ -209,16 +209,6 @@ private struct AgentBookStatusBadge: View {
         withTransaction(transaction) {
             arrivalScale = 1
             ringProgress = 1
-        }
-    }
-}
-
-private extension AgentKind {
-    var agentBookTabTitle: String {
-        switch self {
-        case .codex: "Codex"
-        case .claudeCode: "Claude Code"
-        case .antigravity: "Antigravity"
         }
     }
 }

@@ -48,7 +48,7 @@ func testAgentTarget(_ adapter: any AgentAdapter) -> AgentExecutionTarget {
 final class TestAgentSession: AgentAdapter {
     typealias AgentInput = WhubAgent.AgentInput
     typealias AgentContent = WhubAgent.AgentContent
-    let kind = AgentKind.codex
+    let kind: AgentKind
     let events: AsyncStream<AgentEvent>
     private let emitter: AsyncStream<AgentEvent>.Continuation
     var sent: [[AgentInput]] = []
@@ -72,7 +72,8 @@ final class TestAgentSession: AgentAdapter {
         exchange.status = .completed
         return AgentHistorySnapshot(entry: $0, exchanges: [exchange], selectedModelOption: nil)
     }
-    init() {
+    init(kind: AgentKind = .codex) {
+        self.kind = kind
         let stream = AsyncStream<AgentEvent>.makeStream()
         events = stream.stream
         emitter = stream.continuation
