@@ -7,12 +7,15 @@ public final class AgentRuntime {
     private var sessions: [UUID: AgentSession] = [:]
     private var isShutdown = false
 
-    public init(codexExecutable: String? = nil) {
+    public init(codexExecutable: String? = nil, allowsCopilot: Bool = false) {
         makeAdapter = { kind in
             switch kind {
-            case .codex: CodexAdapter(client: CodexClient(executable: codexExecutable))
-            case .claudeCode: ClaudeCodeAdapter(client: ClaudeCodeClient())
-            case .antigravity: AntigravityAdapter()
+            case .codex: return CodexAdapter(client: CodexClient(executable: codexExecutable))
+            case .claudeCode: return ClaudeCodeAdapter(client: ClaudeCodeClient())
+            case .antigravity: return AntigravityAdapter()
+            case .copilot:
+                guard allowsCopilot else { throw AgentError(.unsupported, "CopilotはローカルのAgentBookでのみ利用できます。") }
+                return CopilotAdapter()
             }
         }
     }
