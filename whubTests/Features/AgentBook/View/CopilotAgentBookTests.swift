@@ -129,9 +129,62 @@ struct CopilotAgentBookTests {
     }
 
     // CP-F-022：前面の応答が止まっただけでは通知せず、依頼に紐づくバックグラウンド処理も含めて正常に完了した時点で1回だけ通知する。
-    @Test(.disabled("未作成"))
+    // - 前提：非同期処理の完了後に2件目の最終回答が届く場合は、確定した回答を届いた順に並べて表示する。
+    @Test(.timeLimit(.minutes(1)))
     func notifiesOnceWhenBackgroundWorkCompletes() async throws {
-        // Copilotアダプタに前面停止と実際の完了を別々に通知し、タブの完了通知が後者でだけ1回届くことを確認する。
+        let database = try makeContainer(directory: FileManager.default.temporaryDirectory.standardizedFileURL.path)
+        let sessionID = "copilot-background-session"
+        let firstAnswer = "まず前面の調査をまとめました。"
+        let secondAnswer = "バックグラウンド処理の結果も反映しました。"
+        var heldPrompt: (id: Any, receive: CopilotAdapter.Incoming)?
+        var sounds: [String] = []
+        let runtime = AgentRuntime(makeAdapter: { _ in
+            CopilotAdapter(start: { _ in }, write: { message, receive in
+                let method = try #require(message["method"] as? String)
+                let id = try #require(message["id"])
+                switch method {
+                case "initialize":
+                    try receive(try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id, "result": ["protocolVersion": 1]]))
+                case "session/new":
+                    try receive(try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id, "result": ["sessionId": sessionID]]))
+                case "session/prompt":
+                    heldPrompt = (id, receive)
+                    try receive(try copilotEvent("assistant.message", data: [
+                        "messageId": "answer-1", "content": firstAnswer, "toolRequests": [],
+                    ], sessionID: sessionID))
+                    try receive(try copilotEvent("assistant.idle", data: [:], sessionID: sessionID))
+                default:
+                    throw AgentError(.unsupported, "想定外のACP要求: \(method)")
+                }
+            })
+        })
+        let book = AgentBookStore(context: database.mainContext, kind: .copilot, runtime: runtime, notify: { sounds.append($0) })
+        defer { book.disconnect() }
+        let tab = book.selectedTab
+        await book.connect(tab.id)
+        try #require(tab.store.isConnected)
+        await tab.store.send([.text("バックグラウンド処理付きで調べて")])
+        try #require(await testEventually { tab.store.exchanges.first?.answers.map(\.agentBookText) == [firstAnswer] })
+        try await Task.sleep(for: .milliseconds(50))
+
+        // CP-F-022 基準：前面の回答と assistant.idle だけでは実行中のままで、完了通知は出ない。
+        #expect(tab.store.isBusy)
+        #expect(tab.store.exchanges.first?.status == .running)
+        #expect(sounds.isEmpty)
+        #expect(book.completedTabIDs.isEmpty)
+
+        let prompt = try #require(heldPrompt)
+        try prompt.receive(try copilotEvent("assistant.message", data: [
+            "messageId": "answer-2", "content": secondAnswer, "toolRequests": [],
+        ], sessionID: sessionID))
+        try prompt.receive(try copilotEvent("session.idle", data: [:], sessionID: sessionID))
+        try prompt.receive(try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": prompt.id, "result": ["stopReason": "end_turn"]]))
+        try #require(await testEventually { !tab.store.isBusy && tab.store.exchanges.first?.status == .completed })
+
+        // CP-F-022 基準：バックグラウンド処理後に2件目の回答が届いて完了すると、2件が順に並び通知が1回だけ届く。
+        #expect(tab.store.exchanges.first?.answers.map(\.agentBookText) == [firstAnswer, secondAnswer])
+        #expect(sounds == ["Glass"])
+        #expect(book.completedTabIDs == [tab.id])
     }
 
     // CP-F-023：依頼が失敗すると理由が分かり、正常完了の通知は出ない。
@@ -153,5 +206,12 @@ struct CopilotAgentBookTests {
         session.emit(.output(.message(WhubAgent.AgentMessage(id: id, role: .answer, title: "回答",
                                                              content: .markdown(answer), status: .completed))))
         session.emit(.completed)
+    }
+
+    private func copilotEvent(_ type: String, data: [String: Any], sessionID: String) throws -> Data {
+        try JSONSerialization.data(withJSONObject: [
+            "jsonrpc": "2.0", "method": "github.com/copilot/sessionEvent",
+            "params": ["sessionId": sessionID, "type": type, "data": data],
+        ])
     }
 }
