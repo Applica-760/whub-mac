@@ -48,6 +48,8 @@ private final class AgentAPITestAdapter: AgentAdapter {
         case .approval(let allow): request.outcome = allow ? .accepted : .declined
         case .approvalOption: request.outcome = .accepted
         case .answers: request.outcome = .answered
+        case .declineQuestions: request.outcome = .declined
+        case .cancelQuestions: request.outcome = .cancelled
         }
         emit(.output(.request(request)))
     }

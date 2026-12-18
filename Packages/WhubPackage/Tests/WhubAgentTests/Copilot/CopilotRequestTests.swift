@@ -77,15 +77,81 @@ struct CopilotRequestTests {
     }
 
     // CP-F-027：単一選択・複数選択・自由記述の質問が同時に届いても、各回答が対応する質問に渡る。
-    @Test(.disabled("未作成"))
+    @Test(.timeLimit(.minutes(1)))
     func answersSingleMultiAndFreeTextElicitationQuestions() async throws {
-        // 1つのフォームに異なる種類の設問を入れ、各回答が設問IDと対応して元の要求に返ることを確認する。
+        let sessionID = "copilot-elicitation-session"
+        let acp = CopilotTestACP()
+        let adapter = try await startHeldTurn(acp: acp, sessionID: sessionID)
+        defer { adapter.close() }
+        try acp.deliver(elicitationRequest(id: "q-req-1", sessionID: sessionID))
+        if acp.responses.contains(where: { $0["error"] != nil }) { try acp.finishPrompt() }
+
+        var receivedQuestions: [AgentQuestion]?
+        let events = try await collectRequests(adapter) { request in
+            guard case .questions(let questions) = request.kind else {
+                Issue.record("質問要求ではなく別の要求種別が届いた")
+                try acp.finishPrompt()
+                return
+            }
+            receivedQuestions = questions
+            try await adapter.respond(to: request.id, with: .answers([
+                "q1": "Markdown", "q2": "macOS, iOS", "q3": "互換性を優先",
+            ]))
+            try acp.finishPrompt()
+        }
+
+        // CP-F-027 基準：initialize でフォーム質問対応を宣言し、3種類の設問が正しく届く。
+        let initialize = acp.requests.first { $0.method == "initialize" }
+        let capabilities = initialize?.params["clientCapabilities"] as? [String: Any]
+        let elicitation = capabilities?["elicitation"] as? [String: Any]
+        #expect(elicitation?["form"] is [String: Any])
+        let questions = try #require(receivedQuestions)
+        #expect(questions.map(\.id) == ["q1", "q2", "q3"])
+        #expect(!questions[0].isMultiSelect && questions[0].options.map(\.label) == ["JSON", "Markdown"])
+        #expect(questions[1].isMultiSelect && questions[1].options.map(\.label) == ["macOS", "Linux", "iOS"])
+        #expect(!questions[2].isMultiSelect && questions[2].options.isEmpty)
+
+        // CP-F-027 基準：各設問IDに対応する回答が action: accept で元の要求へ返り、回答済みになる。
+        let sent = try #require(acp.responses.first)
+        #expect(acp.responses.count == 1 && sent["id"] as? String == "q-req-1")
+        let payload = try #require(sent["result"] as? [String: Any])
+        #expect(payload["action"] as? String == "accept")
+        let content = try #require(payload["content"] as? [String: Any])
+        #expect(content["q1"] as? String == "markdown")
+        #expect(content["q2"] as? [String] == ["macos", "ios"])
+        #expect(content["q3"] as? String == "互換性を優先")
+        #expect(events.last?.id == events.first?.id && events.last?.outcome == .answered)
     }
 
     // CP-F-028：質問への回答の辞退とキャンセルが別の意思として伝わり、空の回答として送られない。
-    @Test(.disabled("未作成"))
+    @Test(.timeLimit(.minutes(1)))
     func distinguishesDeclinedAndCancelledElicitationResponses() async throws {
-        // 辞退とキャンセルで異なるアクションを返し、どちらも空の回答として承諾しないことを確認する。
+        let cases: [(response: AgentResponse, action: String, outcome: AgentRequestOutcome)] = [
+            (.declineQuestions, "decline", .declined),
+            (.cancelQuestions, "cancel", .cancelled),
+        ]
+        for (index, item) in cases.enumerated() {
+            let sessionID = "copilot-elicitation-dismiss-\(index)"
+            let rpcID = "dismiss-\(index)"
+            let acp = CopilotTestACP()
+            let adapter = try await startHeldTurn(acp: acp, sessionID: sessionID)
+            defer { adapter.close() }
+            try acp.deliver(elicitationRequest(id: rpcID, sessionID: sessionID))
+            if acp.responses.contains(where: { $0["error"] != nil }) { try acp.finishPrompt() }
+
+            let events = try await collectRequests(adapter) { request in
+                try await adapter.respond(to: request.id, with: item.response)
+                try acp.finishPrompt()
+            }
+
+            // CP-F-028 基準：辞退とキャンセルで異なる action を返し、content を含めず対応する状態になる。
+            let sent = try #require(acp.responses.first)
+            #expect(acp.responses.count == 1 && sent["id"] as? String == rpcID)
+            let payload = try #require(sent["result"] as? [String: Any])
+            #expect(payload["action"] as? String == item.action)
+            #expect(payload["content"] == nil)
+            #expect(events.last?.id == events.first?.id && events.last?.outcome == item.outcome)
+        }
     }
 
     // CP-F-029：必須の回答が欠けている場合や選択が無効な場合は送信せず、回答を修正できる。
@@ -188,6 +254,33 @@ struct CopilotRequestTests {
                     ["optionId": "reject-always", "name": "Reject always", "kind": "reject_always"],
                 ],
                 "_meta": ["github.com/copilot": ["readOnly": true]],
+            ],
+        ]
+    }
+
+    private func elicitationRequest(id: Any, sessionID: String) -> [String: Any] {
+        [
+            "jsonrpc": "2.0", "id": id, "method": "elicitation/create",
+            "params": [
+                "sessionId": sessionID, "mode": "form", "message": "方針を確認させてください",
+                "requestedSchema": [
+                    "type": "object",
+                    "properties": [
+                        "q1": [
+                            "type": "string", "title": "出力形式を選んでください",
+                            "oneOf": [["const": "json", "title": "JSON"], ["const": "markdown", "title": "Markdown"]],
+                        ],
+                        "q2": [
+                            "type": "array", "title": "対象環境を選んでください",
+                            "items": ["anyOf": [
+                                ["const": "macos", "title": "macOS"],
+                                ["const": "linux", "title": "Linux"],
+                                ["const": "ios", "title": "iOS"],
+                            ]],
+                        ],
+                        "q3": ["type": "string", "title": "補足メモを入力してください"],
+                    ],
+                ],
             ],
         ]
     }
