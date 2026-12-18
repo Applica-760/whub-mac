@@ -272,12 +272,6 @@ struct CopilotAdapterTests {
         // 操作の種類が作業履歴で判別でき、操作内容が回答として出力されないことを確認する。
     }
 
-    // CP-F-021：依頼を中断すると実行が止まり、受信済みの内容を残して同じ会話で次の依頼を送れる。
-    @Test(.disabled("未作成"))
-    func interruptsRunningACPTurn() async throws {
-        // 対象セッションに中断を送り、受信済みの出力が残ることと、次の依頼が同じセッションに届くことを確認する。
-    }
-
     private func workDisplayAdapter(_ acp: CopilotTestACP, holdReply: Bool = false) -> CopilotAdapter {
         let sessionID = "copilot-work-display"
         return acp.makeAdapter { method, receive in
