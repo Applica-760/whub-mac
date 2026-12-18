@@ -270,3 +270,101 @@ enum CopilotMapping {
         return .code(AgentJSON.pretty(output))
     }
 }
+
+extension CopilotMapping {
+    static func historyPage(_ result: [String: Any]) throws -> AgentHistoryPage {
+        guard let sessions = result["sessions"] as? [[String: Any]] else {
+            throw AgentError(.adapterFailed, "履歴一覧の形式が不正です。")
+        }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let standard = ISO8601DateFormatter()
+        standard.formatOptions = [.withInternetDateTime]
+        let entries = try sessions.map { item -> AgentHistoryEntry in
+            guard let id = item["sessionId"] as? String, !id.isEmpty,
+                  let cwd = item["cwd"] as? String, cwd.hasPrefix("/"),
+                  let updatedAt = (item["updatedAt"] as? String).flatMap({
+                      fractional.date(from: $0) ?? standard.date(from: $0)
+                  }) else {
+                throw AgentError(.adapterFailed, "履歴項目の形式が不正です。")
+            }
+            return AgentHistoryEntry(id: id, name: item["title"] as? String, preview: nil,
+                                     directory: cwd, updatedAt: updatedAt)
+        }
+        return AgentHistoryPage(entries: entries, nextCursor: result["nextCursor"] as? String)
+    }
+
+    static func exchanges(_ updates: [[String: Any]], skills: [AgentSkill] = []) -> [AgentExchange] {
+        var result: [AgentExchange] = []
+        var current: (input: String, answer: String, toolUses: [AgentToolUse])?
+
+        for update in updates {
+            switch update["sessionUpdate"] as? String {
+            case "user_message_chunk":
+                guard let text = textContent(update), !text.isEmpty else { continue }
+                if let item = current, !item.answer.isEmpty || !item.toolUses.isEmpty {
+                    result.append(makeExchange(input: item.input, answer: item.answer, toolUses: item.toolUses, skills: skills))
+                    current = nil
+                }
+                current = (input: (current?.input ?? "") + text,
+                           answer: current?.answer ?? "",
+                           toolUses: current?.toolUses ?? [])
+            case "agent_message_chunk":
+                guard current != nil, let text = textContent(update), !text.isEmpty else { continue }
+                current?.answer += text
+            case "tool_call", "tool_call_update":
+                if var item = current {
+                    applyToolUpdate(update, to: &item.toolUses)
+                    current = item
+                }
+            default:
+                break
+            }
+        }
+        if let item = current {
+            result.append(makeExchange(input: item.input, answer: item.answer, toolUses: item.toolUses, skills: skills))
+        }
+        return result
+    }
+
+    private static func applyToolUpdate(_ update: [String: Any], to toolUses: inout [AgentToolUse]) {
+        guard let id = update["toolCallId"] as? String else { return }
+        let existingIndex = toolUses.firstIndex { $0.id == id }
+        guard let mapped = toolUse(id: id, update: update, previous: existingIndex.map { toolUses[$0] }) else { return }
+        if let existingIndex { toolUses[existingIndex] = mapped }
+        else { toolUses.append(mapped) }
+    }
+
+    private static func makeExchange(input: String, answer: String, toolUses: [AgentToolUse],
+                                     skills: [AgentSkill]) -> AgentExchange {
+        var exchange = AgentExchange(input: historyInput(from: input, skills: skills))
+        exchange.status = .completed
+        exchange.outputs = toolUses.map { .toolUse($0) }
+        if !answer.isEmpty {
+            exchange.outputs.append(.message(AgentMessage(
+                id: UUID().uuidString, role: .answer, title: "回答",
+                content: .markdown(answer), status: .completed
+            )))
+        }
+        return exchange
+    }
+
+    private static func textContent(_ update: [String: Any]) -> String? {
+        guard let content = update["content"] as? [String: Any],
+              content["type"] as? String == "text" else { return nil }
+        return content["text"] as? String
+    }
+
+    private static func historyInput(from text: String, skills: [AgentSkill]) -> [AgentInput] {
+        if text.hasPrefix("/") {
+            let body = text.dropFirst()
+            let split = body.firstIndex(where: \.isWhitespace) ?? body.endIndex
+            let name = String(body[..<split])
+            if let skill = skills.first(where: { $0.name == name }) {
+                let rest = body[split...].trimmingCharacters(in: .whitespacesAndNewlines)
+                return rest.isEmpty ? [.skill(skill)] : [.skill(skill), .text(rest)]
+            }
+        }
+        return [.text(text)]
+    }
+}
