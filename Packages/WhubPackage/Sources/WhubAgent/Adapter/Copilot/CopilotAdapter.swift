@@ -40,6 +40,7 @@ final class CopilotAdapter: AgentAdapter {
     private var modelOptions: [AgentModelOption] = []
     private var selectedModelOption: AgentModelOption?
     private var effortConfigID = "reasoning_effort"
+    private var skillsBySession: [String: [AgentSkill]] = [:]
     private var usageBySession: [String: (used: Int, size: Int)] = [:]
     private var turn: Turn?
     private var promptTask: Task<Void, Never>?
@@ -102,19 +103,11 @@ final class CopilotAdapter: AgentAdapter {
             throw AgentError(.closed, "Copilotに接続されていません。")
         }
         guard turn == nil else { throw AgentError(.conflict, "Copilotの会話は実行中です。") }
-        let texts = try input.map { part in
-            guard case .text(let text) = part else {
-                throw AgentError(.unsupported, "Copilotには現在テキストだけを送信できます。")
-            }
-            return text
-        }
-        let text = texts.joined(separator: "\n")
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw AgentError(.invalidInput, "入力が空です。")
-        }
+        let skills = session.id.flatMap { skillsBySession[$0] } ?? []
+        let prompt = try CopilotMapping.prompt(input, skills: skills)
         turn = Turn()
         promptTask = Task { [weak self] in
-            await self?.runPrompt(text, directory: directory)
+            await self?.runPrompt(prompt, directory: directory)
         }
     }
 
@@ -126,6 +119,7 @@ final class CopilotAdapter: AgentAdapter {
         modelOptions.removeAll()
         selectedModelOption = nil
         effortConfigID = "reasoning_effort"
+        skillsBySession.removeAll()
         usageBySession.removeAll()
         turn = nil
         pendingRequests.removeAll()
@@ -151,9 +145,16 @@ final class CopilotAdapter: AgentAdapter {
     }
 
     func sendAdditionalInput(_ input: [AgentInput]) async throws { throw unsupported("追送") }
-    func loadSkills() async throws -> [AgentSkill] { throw unsupported("スキルの取得") }
     func loadHistory(cursor: String?) async throws -> AgentHistoryPage { throw unsupported("履歴の取得") }
     func resume(_ entry: AgentHistoryEntry) async throws -> AgentHistorySnapshot { throw unsupported("会話の再開") }
+
+    func loadSkills() async throws -> [AgentSkill] {
+        guard case .connected(let directory) = connection else {
+            throw AgentError(.closed, "Copilotに接続されていません。")
+        }
+        let id = try await prepareSession(directory: directory)
+        return skillsBySession[id] ?? []
+    }
 
     func loadModelOptions() async throws -> [AgentModelOption] {
         guard case .connected(let directory) = connection else {
@@ -201,8 +202,10 @@ final class CopilotAdapter: AgentAdapter {
     private func unsupported(_ operation: String) -> AgentError {
         AgentError(.unsupported, "Copilotは現在、\(operation)に対応していません。")
     }
+}
 
-    private func prepareSession(directory: URL) async throws -> String {
+private extension CopilotAdapter {
+    func prepareSession(directory: URL) async throws -> String {
         if let id = session.id { return id }
         let created: [String: Any]
         do {
@@ -219,14 +222,14 @@ final class CopilotAdapter: AgentAdapter {
         return id
     }
 
-    private func applyModelCatalog(_ configOptions: Any?) {
+    func applyModelCatalog(_ configOptions: Any?) {
         guard let catalog = CopilotMapping.modelCatalog(configOptions) else { return }
         modelOptions = catalog.options
         selectedModelOption = catalog.selected
         if let id = catalog.effortConfigID { effortConfigID = id }
     }
 
-    private func runPrompt(_ text: String, directory: URL) async {
+    func runPrompt(_ prompt: [[String: String]], directory: URL) async {
         do {
             let id = try await prepareSession(directory: directory)
             if turn?.stopRequested == true {
@@ -238,7 +241,7 @@ final class CopilotAdapter: AgentAdapter {
                 emitter.yield(.conversationIDChanged(id))
             }
             let result = try await client.request("session/prompt", [
-                "sessionId": id, "prompt": [["type": "text", "text": text]],
+                "sessionId": id, "prompt": prompt,
             ], timeout: nil)
             switch result["stopReason"] as? String {
             case "end_turn": finish(.completed)
@@ -251,22 +254,15 @@ final class CopilotAdapter: AgentAdapter {
         }
     }
 
-    private func receive(_ method: String, params: [String: Any]) {
-        guard case .connected = connection else { return }
-        if method == "session/update",
-           let updateSessionID = params["sessionId"] as? String,
-           let update = params["update"] as? [String: Any],
-           update["sessionUpdate"] as? String == "usage_update" {
-            if let usage = CopilotMapping.usage(from: update) { usageBySession[updateSessionID] = usage }
-            return
-        }
-        guard turn != nil, let sessionID = session.id, params["sessionId"] as? String == sessionID else { return }
+    func receive(_ method: String, params: [String: Any]) {
+        guard case .connected = connection, let updateSessionID = params["sessionId"] as? String else { return }
         switch method {
         case "session/update":
             guard let update = params["update"] as? [String: Any] else { return }
-            receiveUpdate(update)
+            receiveUpdate(update, sessionID: updateSessionID)
         case "github.com/copilot/sessionEvent":
-            guard params["agentId"] == nil, params["type"] as? String == "assistant.message",
+            guard turn != nil, updateSessionID == session.id, params["agentId"] == nil,
+                  params["type"] as? String == "assistant.message",
                   let data = params["data"] as? [String: Any], let message = CopilotMapping.message(data) else { return }
             turn?.plainAnswer = nil
             emitter.yield(.output(.message(message)))
@@ -275,7 +271,21 @@ final class CopilotAdapter: AgentAdapter {
         }
     }
 
-    private func receiveUpdate(_ update: [String: Any]) {
+    func receiveUpdate(_ update: [String: Any], sessionID: String) {
+        switch update["sessionUpdate"] as? String {
+        case "usage_update":
+            if let usage = CopilotMapping.usage(from: update) { usageBySession[sessionID] = usage }
+        case "available_commands_update":
+            if let skills = CopilotMapping.skills(from: update) { skillsBySession[sessionID] = skills }
+        case "agent_message_chunk", "tool_call", "tool_call_update":
+            guard turn != nil, sessionID == session.id else { return }
+            receiveTurnUpdate(update)
+        default:
+            break
+        }
+    }
+
+    func receiveTurnUpdate(_ update: [String: Any]) {
         switch update["sessionUpdate"] as? String {
         case "agent_message_chunk":
             // CopilotのID付き断片は、進捗か回答かを区別できるassistant.messageを待つ。
@@ -293,7 +303,7 @@ final class CopilotAdapter: AgentAdapter {
         }
     }
 
-    private func receiveRequest(_ method: String, params: [String: Any], id: Any) -> Bool {
+    func receiveRequest(_ method: String, params: [String: Any], id: Any) -> Bool {
         guard turn != nil, let sessionID = session.id, params["sessionId"] as? String == sessionID,
               let mapped = CopilotMapping.request(method: method, params: params, rpcID: id) else { return false }
         pendingRequests[mapped.request.id] = PendingRequest(rpcID: id, reply: mapped.reply, request: mapped.request)
@@ -301,7 +311,7 @@ final class CopilotAdapter: AgentAdapter {
         return true
     }
 
-    private func finish(_ event: AgentEvent) {
+    func finish(_ event: AgentEvent) {
         guard let turn else { return }
         self.turn = nil
         promptTask = nil
