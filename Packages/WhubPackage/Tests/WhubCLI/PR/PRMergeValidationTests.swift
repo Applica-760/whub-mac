@@ -1,8 +1,9 @@
 import Foundation
 import Testing
 @testable import WhubCLI
+import WhubCore
 
-// PR マージ前の副作用抑制テスト（Project・入力設定・Issue の詳細境界値は IssueTargetTests へ集約）。
+// PR マージ前の副作用抑制テスト（Project 解決は WhubCoreTests/ProjectTests、Issue 番号・gh 確認は GHCommandTests へ集約）。
 @Suite @MainActor struct PRMergeValidationTests {
     private let projectName = "fixture-project"
     private let repository = "fixture-owner/fixture-repository"
@@ -14,7 +15,7 @@ import Testing
         var queriedGH = false
 
         // PR-F-013 基準：未登録の Project 名は理由を示してエラーになり、gh を呼ばない。
-        let error = #expect(throws: PRMergeError.self) {
+        let error = #expect(throws: ProjectStoreError.self) {
             try PRMerge.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
@@ -33,7 +34,7 @@ import Testing
         var queriedGH = false
 
         // PR-F-029 基準：不正な入力は gh を呼ばずマージ前にエラーになる。
-        let error = #expect(throws: PRMergeError.self) {
+        let error = #expect(throws: GHCommandError.self) {
             try PRMerge.run(
                 projectName: projectName,
                 issueNumber: "0",
@@ -56,7 +57,7 @@ import Testing
         var ghCalls: [[String]] = []
 
         // PR-F-014 基準：対象リポジトリの Issue 確認でエラーになり、マージせず main・worktree を維持する。
-        let error = #expect(throws: PRMergeError.self) {
+        let error = #expect(throws: GHCommandError.self) {
             try PRMerge.run(
                 projectName: projectName,
                 issueNumber: issueNumber,

@@ -3,33 +3,12 @@ import SwiftData
 import WhubCore
 
 enum PRMergeError: LocalizedError, Equatable {
-    case projectNotFound(String)
-    case missingGitURL(String)
-    case invalidIssueNumber(String)
-    case issueNotFound(Int)
-    case issueLookupFailed(String)
     case ghCommandFailed(String)
     case invalidGHOutput(String)
     case verificationFailed(String)
 
-    init(_ error: IssueTargetError) {
-        switch error {
-        case let .projectNotFound(name): self = .projectNotFound(name)
-        case let .missingGitURL(name): self = .missingGitURL(name)
-        case let .invalidIssueNumber(raw): self = .invalidIssueNumber(raw)
-        case let .issueNotFound(number): self = .issueNotFound(number)
-        case let .issueLookupFailed(reason): self = .issueLookupFailed(reason)
-        case let .invalidGHOutput(reason): self = .invalidGHOutput(reason)
-        }
-    }
-
     var errorDescription: String? {
         switch self {
-        case let .projectNotFound(name): "Project was not found: \(name)"
-        case let .missingGitURL(name): "Project Git URL is not configured: \(name)"
-        case let .invalidIssueNumber(raw): "Issue number must be a positive integer: \(raw)"
-        case let .issueNotFound(number): "Issue was not found: \(number)"
-        case let .issueLookupFailed(reason): reason
         case let .ghCommandFailed(reason): reason
         case let .invalidGHOutput(reason): reason
         case let .verificationFailed(reason): reason
@@ -46,41 +25,30 @@ enum PRMerge {
         runGH: GHCommand.Runner = GHCommand.run
     ) throws {
         let container = try makeContainer()
-        let target = try mapTargetError {
-            try IssueTarget.resolve(
-                projectName: projectName,
-                issueNumber: issueNumber,
-                store: ProjectStore(context: container.mainContext)
-            )
-        }
-        _ = try mapTargetError {
-            try IssueTarget.fetchIssueTitle(target.issueNumber, repository: target.repository, runGH: runGH)
-        }
-        let prNumber = try findOpenPullRequestNumber(target, runGH: runGH)
-        let headRefOid = try fetchHeadRefOid(prNumber, repository: target.repository, runGH: runGH)
-        try mergePullRequest(prNumber, headRefOid: headRefOid, repository: target.repository, runGH: runGH)
-        try verifyPullRequestMerged(prNumber, repository: target.repository, runGH: runGH)
-        try verifyIssueClosed(target.issueNumber, mergedPRNumber: prNumber, repository: target.repository, runGH: runGH)
-        try syncProjectMain(at: target.projectPath)
-    }
+        let project = try ProjectStore(context: container.mainContext).localProject(named: projectName)
+        let repository = try project.requireGitRepository()
+        let number = try GHCommand.parseIssueNumber(issueNumber)
+        let branch = project.issueBranch(issueNumber: number)
 
-    private static func mapTargetError<T>(_ operation: () throws -> T) throws -> T {
-        do {
-            return try operation()
-        } catch let error as IssueTargetError {
-            throw PRMergeError(error)
-        }
+        _ = try GHCommand.fetchIssueTitle(number, repository: repository, runGH: runGH)
+        let prNumber = try findOpenPullRequestNumber(branch: branch, repository: repository, runGH: runGH)
+        let headRefOid = try fetchHeadRefOid(prNumber, repository: repository, runGH: runGH)
+        try mergePullRequest(prNumber, headRefOid: headRefOid, repository: repository, runGH: runGH)
+        try verifyPullRequestMerged(prNumber, repository: repository, runGH: runGH)
+        try verifyIssueClosed(number, mergedPRNumber: prNumber, repository: repository, runGH: runGH)
+        try syncProjectMain(at: project.path)
     }
 
     private static func findOpenPullRequestNumber(
-        _ target: IssueTarget,
+        branch: String,
+        repository: String,
         runGH: GHCommand.Runner
     ) throws -> Int {
         let result = try runGH([
             "pr", "list",
-            "--repo", target.repository,
+            "--repo", repository,
             "--state", "open",
-            "--head", target.branch,
+            "--head", branch,
             "--json", "number",
         ])
         guard result.status == 0 else {
