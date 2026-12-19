@@ -1,11 +1,11 @@
 import Foundation
 
 @MainActor
-func withUsageCLI<Result>(_ script: String, run: (String) async throws -> Result) async throws -> Result {
+func withUsageCLI<Result>(_ script: String, name: String = "usage-cli", run: (String) async throws -> Result) async throws -> Result {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let executable = directory.appendingPathComponent("usage-cli")
+    let executable = directory.appendingPathComponent(name)
     try script.write(to: executable, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
     return try await run(executable.path)
@@ -42,6 +42,19 @@ struct UsageCLIControls {
         return contents?.split(separator: "\n").compactMap { Int32($0) } ?? []
     }
 
+    private var startupTrace: URL { directory.appendingPathComponent("startup-events") }
+
+    func shareStartupTrace(with executables: String...) throws {
+        for executable in executables {
+            let other = UsageCLIControls(executable: executable)
+            try FileManager.default.createSymbolicLink(at: other.startupTrace, withDestinationURL: startupTrace)
+        }
+    }
+
+    func startupEvents() throws -> [String] {
+        try String(contentsOf: startupTrace, encoding: .utf8).split(separator: "\n").map(String.init)
+    }
+
     func failNextRequest() throws {
         try Data().write(to: directory.appendingPathComponent("fail-next"))
     }
@@ -55,11 +68,23 @@ struct UsageCLIControls {
     }
 }
 
+private let usageCLIHeader = """
+#!/usr/bin/python3 -I
+import sys, time
+from pathlib import Path
+
+def startup_event(name):
+    executable = Path(sys.argv[0])
+    with (executable.parent / "startup-events").open("a") as log:
+        log.write(f"{executable.name}:{name}\\n")
+
+startup_event("start")
+"""
+
 func codexUsageCLI(refreshedFiveHourUsed: Int = 75) -> String {
     """
-    #!/usr/bin/python3 -I
-    import json, os, sys, time
-    from pathlib import Path
+    \(usageCLIHeader)
+    import json, os
 
     def request(method):
         message = json.loads(sys.stdin.readline())
@@ -99,6 +124,7 @@ func codexUsageCLI(refreshedFiveHourUsed: Int = 75) -> String {
             "rateLimits": account,
             "rateLimitsByLimitId": {"other": other, "codex": account}
         }}
+    startup_event("response")
     print(json.dumps({"id": request_id, **response}), flush=True)
     sys.stdin.read()
     """
@@ -111,9 +137,8 @@ func claudeUsageCLI(fractionalSeconds: Bool = false, resetOffset: TimeInterval =
     let weeklyReset = formatter.string(from: Date(timeIntervalSince1970: UsageCLITestData.weeklyReset + resetOffset))
 
     return """
-    #!/usr/bin/python3 -I
-    import json, os, sys
-    from pathlib import Path
+    \(usageCLIHeader)
+    import json, os
 
     def reply(subtype, result):
         message = json.loads(sys.stdin.readline())
@@ -122,6 +147,7 @@ func claudeUsageCLI(fractionalSeconds: Bool = false, resetOffset: TimeInterval =
         if subtype == "get_usage":
             with (Path(sys.argv[0]).parent / "usage-requests").open("a") as log:
                 print(os.getpid(), file=log)
+            startup_event("response")
         response = {"subtype": "success", "request_id": message["request_id"], "response": result}
         print(json.dumps({"type": "control_response", "response": response}), flush=True)
 
@@ -145,8 +171,8 @@ func agyUsageCLI() -> String {
     let shortReset = formatter.string(from: Date(timeIntervalSince1970: UsageCLITestData.fiveHourReset))
     let weeklyReset = formatter.string(from: Date(timeIntervalSince1970: UsageCLITestData.weeklyReset))
     return """
-    #!/usr/bin/python3 -I
-    import json, sys
+    \(usageCLIHeader)
+    import json
 
     if sys.argv[1:] != ["usage", "--json"]:
         sys.exit(1)
@@ -164,6 +190,7 @@ func agyUsageCLI() -> String {
             bucket("gemini-5h", "5-hour", "5h", 0.375, "\(shortReset)")
         ]}
     ]
+    startup_event("response")
     print(json.dumps({"command": {"data": {"groups": groups}}}))
     """
 }
@@ -171,8 +198,8 @@ func agyUsageCLI() -> String {
 func copilotUsageCLI(tokenBasedBilling: Bool = true) -> String {
     let reset = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: UsageCLITestData.copilotReset))
     return #"""
-    #!/usr/bin/python3 -I
-    import json, sys
+    \#(usageCLIHeader)
+    import json
 
     stream = sys.stdin.buffer
     headers = {}
@@ -201,6 +228,7 @@ func copilotUsageCLI(tokenBasedBilling: Bool = true) -> String {
     }
     response = {"jsonrpc": "2.0", "id": request["id"], "result": {"quotaSnapshots": snapshots}}
     body = json.dumps(response).encode()
+    startup_event("response")
     sys.stdout.buffer.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
     sys.stdout.buffer.flush()
     stream.read()
