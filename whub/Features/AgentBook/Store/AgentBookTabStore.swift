@@ -51,13 +51,13 @@ final class AgentBookTabStore: ObservableObject, Identifiable {
 
     private var observation: AnyCancellable?
 
-    init(kind: AgentKind, target: AgentExecutionTarget) {
+    init(kind: AgentKind, target: AgentExecutionTarget, usageStore: AgentUsageStore? = nil) {
         let store = AgentStore(kind: kind, target: target)
         id = store.id
         self.store = store
         skillStore = AgentSkillStore(agent: store)
         historyStore = AgentHistoryStore(agent: store)
-        observe()
+        observe(usageStore: usageStore ?? .shared)
     }
 
     var canReplace: Bool {
@@ -80,7 +80,7 @@ final class AgentBookTabStore: ObservableObject, Identifiable {
         store.disconnect()
     }
 
-    private func observe() {
+    private func observe(usageStore: AgentUsageStore) {
         var runningIDs: Set<AgentExchange.ID> = []
         var approvalIDs: Set<String> = []
         observation = store.$exchanges.sink { [weak self] exchanges in
@@ -90,9 +90,13 @@ final class AgentBookTabStore: ObservableObject, Identifiable {
             let nextApprovalIDs = Set(running.flatMap(\.pendingRequests).filter(\.isApproval).map(\.id))
             let sentExchangeID = self.store.pendingSendExchangeID
             if !nextRunningIDs.subtracting(runningIDs).isEmpty { self.markRead() }
-            if exchanges.contains(where: {
-                $0.status == .completed && (runningIDs.contains($0.id) || $0.id == sentExchangeID)
-            }) {
+            let finished = exchanges.filter {
+                $0.status != .running && (runningIDs.contains($0.id) || $0.id == sentExchangeID)
+            }
+            for _ in finished {
+                usageStore.refreshAfterResponse(from: self.store.agentKind)
+            }
+            if finished.contains(where: { $0.status == .completed }) {
                 self.hasCompleted = true
                 self.notificationDate = Date()
                 self.onNotification?("Glass")
