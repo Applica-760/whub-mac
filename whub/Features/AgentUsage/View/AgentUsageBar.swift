@@ -5,8 +5,10 @@ struct AgentUsageBar: View {
     let remainingPercent: Double?
     let tint: Color
 
+    private static let percentFormat: FloatingPointFormatStyle<Double>.Percent = .percent.precision(.fractionLength(0))
+
     var valueLabel: String {
-        remainingPercent.map { ($0 / 100).formatted(.percent.precision(.fractionLength(0))) } ?? "—"
+        remainingPercent.map { ($0 / 100).formatted(Self.percentFormat) } ?? "—"
     }
 
     func filledWidth(_ width: CGFloat) -> CGFloat {
@@ -27,9 +29,12 @@ struct AgentUsageBar: View {
                         .frame(width: filledWidth(trackWidth))
                 }
                 .frame(width: trackWidth, height: 4)
-            Text(valueLabel)
-                .monospacedDigit()
-                .frame(width: 28, alignment: .trailing)
+            ZStack(alignment: .trailing) {
+                Text(1.0, format: Self.percentFormat).hidden()
+                Text(valueLabel)
+            }
+            .monospacedDigit()
+            .fixedSize(horizontal: true, vertical: false)
         }
         .font(.caption2)
         .accessibilityElement(children: .combine)

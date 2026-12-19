@@ -23,7 +23,7 @@ import Testing
 struct AgentUsageStoreTests {
     @Test(arguments: [WhubAgent.AgentExecutionStatus.completed, .interrupted, .failed])
     func refreshesCodexAfterLocalResponseEnds(status: WhubAgent.AgentExecutionStatus) async throws {
-        try await withUsageCLI(codexUsageCLI) { executable in
+        try await withUsageCLI(codexUsageCLI()) { executable in
             let usage = AgentUsageStore(codex: CodexUsageAdapter(executable: executable))
             let backend = TestAgentSession()
             let tab = AgentBookTabStore(kind: .codex, target: testAgentTarget(backend), usageStore: usage)
@@ -58,7 +58,7 @@ struct AgentUsageStoreTests {
     }
 
     @Test func failedRefreshPreservesLastSuccessfulUsageAndMarksItStale() async throws {
-        try await withUsageCLI(codexUsageCLI) { executable in
+        try await withUsageCLI(codexUsageCLI()) { executable in
             let usage = AgentUsageStore(codex: CodexUsageAdapter(executable: executable))
             let controls = UsageCLIControls(executable: executable)
             await usage.loadOnStartup()
@@ -75,7 +75,7 @@ struct AgentUsageStoreTests {
     }
 
     @Test func conversationContinuesWhileUsageIsPendingAndAfterItFails() async throws {
-        try await withUsageCLI(codexUsageCLI) { executable in
+        try await withUsageCLI(codexUsageCLI()) { executable in
             let usage = AgentUsageStore(codex: CodexUsageAdapter(executable: executable))
             let controls = UsageCLIControls(executable: executable)
             let backend = TestAgentSession()

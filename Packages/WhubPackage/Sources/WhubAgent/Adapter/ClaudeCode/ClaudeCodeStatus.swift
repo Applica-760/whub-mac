@@ -33,26 +33,7 @@ extension ClaudeCodeMapping {
             rows.append(("Context window", "\(Int(remaining))% left (\(used.formatted(.number.precision(.fractionLength(0)))) used / \(window.formatted(.number.precision(.fractionLength(0)))))"))
         }
         if let usage = snapshot.usage {
-            let limits = usage["rate_limits"] as? [String: Any]
-            if usage["rate_limits_available"] as? Bool == true, let limits {
-                let parser = ISO8601DateFormatter()
-                parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-                let formatter = DateFormatter()
-                formatter.timeZone = timeZone
-                formatter.dateFormat = "MM/dd HH:mm z"
-                for (key, label) in [("five_hour", "5h limit"), ("seven_day", "Weekly limit"),
-                                     ("seven_day_opus", "Weekly Opus limit"), ("seven_day_sonnet", "Weekly Sonnet limit")] {
-                    guard let window = limits[key] as? [String: Any],
-                          let used = (window["utilization"] as? NSNumber)?.doubleValue, used.isFinite else { continue }
-                    let remaining = max(0, min(100, 100 - used))
-                    let filled = Int(remaining / 5)
-                    var text = "[" + String(repeating: "█", count: filled) + String(repeating: "░", count: 20 - filled) + "] \(Int(remaining))% left"
-                    if let resets = (window["resets_at"] as? String).flatMap(parser.date) {
-                        text += " (resets \(formatter.string(from: resets)))"
-                    }
-                    rows.append((label, text))
-                }
-            }
+            rows += rateLimitRows(usage, timeZone: timeZone)
             if !rows.contains(where: { $0.0.contains("limit") }) { rows.append(("Rate limits", "Not available")) }
             if let cost = ((usage["session"] as? [String: Any])?["total_cost_usd"] as? NSNumber)?.doubleValue, cost.isFinite {
                 rows.append(("Session cost", String(format: "$%.4f", cost)))
@@ -61,5 +42,22 @@ extension ClaudeCodeMapping {
         for failure in snapshot.failures { rows.append((failure.rawValue, "Unable to retrieve")) }
         let width = rows.map { $0.0.count }.max() ?? 0
         return rows.map { $0.0 + ":" + String(repeating: " ", count: width - $0.0.count + 2) + $0.1 }.joined(separator: "\n")
+    }
+
+    private static func rateLimitRows(_ usage: [String: Any], timeZone: TimeZone) -> [(String, String)] {
+        guard let limits = ClaudeCodeRateLimit.availableLimits(in: usage) else { return [] }
+        let formatter = DateFormatter()
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "MM/dd HH:mm z"
+        let labels = [("five_hour", "5h limit"), ("seven_day", "Weekly limit"),
+                      ("seven_day_opus", "Weekly Opus limit"), ("seven_day_sonnet", "Weekly Sonnet limit")]
+        return labels.compactMap { key, label in
+            guard let window = ClaudeCodeRateLimit(limits[key]) else { return nil }
+            let remaining = window.remainingPercent
+            let filled = Int(remaining / 5)
+            let bar = String(repeating: "█", count: filled) + String(repeating: "░", count: 20 - filled)
+            let reset = window.resetsAt.map { " (resets \(formatter.string(from: $0)))" } ?? ""
+            return (label, "[\(bar)] \(Int(remaining))% left\(reset)")
+        }
     }
 }
