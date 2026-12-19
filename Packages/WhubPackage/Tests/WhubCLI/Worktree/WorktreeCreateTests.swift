@@ -16,7 +16,7 @@ import WhubCore
         var queriedIssue = false
 
         // WT-F-002 基準：未登録のProject名と理由が分かるエラーになる。
-        let error = #expect(throws: WorktreeCreateError.self) {
+        let error = #expect(throws: ProjectStoreError.self) {
             try WorktreeCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
@@ -52,7 +52,7 @@ import WhubCore
         var arguments: [String] = []
 
         // WT-F-003 基準：エラー内容に `Issue was not found: <番号>` が出る。
-        let error = #expect(throws: WorktreeCreateError.self) {
+        let error = #expect(throws: GHCommandError.self) {
             try WorktreeCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
@@ -239,7 +239,7 @@ import WhubCore
         for rawIssueNumber in ["abc", "0", "-1"] {
             let container = try makeTestProjectContainer(projectName: projectName, gitURL: validGitURL)
             var queriedGH = false
-            let error = #expect(throws: WorktreeCreateError.self) {
+            let error = #expect(throws: GHCommandError.self) {
                 try WorktreeCreate.run(
                     projectName: projectName,
                     issueNumber: rawIssueNumber,
@@ -256,7 +256,7 @@ import WhubCore
         for gitURL in [nil as String?, "", "   "] {
             let container = try makeTestProjectContainer(projectName: projectName, gitURL: gitURL)
             var queriedGH = false
-            let error = #expect(throws: WorktreeCreateError.self) {
+            let error = #expect(throws: ProjectStoreError.self) {
                 try WorktreeCreate.run(
                     projectName: projectName,
                     issueNumber: issueNumber,

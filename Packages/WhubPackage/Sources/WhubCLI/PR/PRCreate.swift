@@ -13,11 +13,6 @@ struct PRCreateResult: Equatable {
 }
 
 enum PRCreateError: LocalizedError, Equatable {
-    case projectNotFound(String)
-    case missingGitURL(String)
-    case invalidIssueNumber(String)
-    case issueNotFound(Int)
-    case issueLookupFailed(String)
     case worktreeNotFound(String)
     case unexpectedWorktreeBranch(expected: String, actual: String)
     case dirtyWorktree(String)
@@ -26,24 +21,8 @@ enum PRCreateError: LocalizedError, Equatable {
     case ghCommandFailed(String)
     case invalidGHOutput(String)
 
-    init(_ error: IssueTargetError) {
-        switch error {
-        case let .projectNotFound(name): self = .projectNotFound(name)
-        case let .missingGitURL(name): self = .missingGitURL(name)
-        case let .invalidIssueNumber(raw): self = .invalidIssueNumber(raw)
-        case let .issueNotFound(number): self = .issueNotFound(number)
-        case let .issueLookupFailed(reason): self = .issueLookupFailed(reason)
-        case let .invalidGHOutput(reason): self = .invalidGHOutput(reason)
-        }
-    }
-
     var errorDescription: String? {
         switch self {
-        case let .projectNotFound(name): "Project was not found: \(name)"
-        case let .missingGitURL(name): "Project Git URL is not configured: \(name)"
-        case let .invalidIssueNumber(raw): "Issue number must be a positive integer: \(raw)"
-        case let .issueNotFound(number): "Issue was not found: \(number)"
-        case let .issueLookupFailed(reason): reason
         case let .worktreeNotFound(path): "Worktree was not found: \(path)"
         case let .unexpectedWorktreeBranch(expected, actual): "Worktree branch mismatch: expected \(expected), got \(actual)"
         case let .dirtyWorktree(path): "Worktree has uncommitted or untracked changes: \(path)"
@@ -67,22 +46,23 @@ enum PRCreate {
         runGH: GHCommand.Runner = GHCommand.run
     ) throws -> PRCreateResult {
         let container = try makeContainer()
-        let target = try mapTargetError {
-            try IssueTarget.resolve(
-                projectName: projectName,
-                issueNumber: issueNumber,
-                store: ProjectStore(context: container.mainContext)
-            )
-        }
-        let title = try mapTargetError {
-            try IssueTarget.fetchIssueTitle(target.issueNumber, repository: target.repository, runGH: runGH)
-        }
-        try verifyWorktreeClean(target)
-        try verifyMainPushable(at: target.projectPath)
-        let existingURL = try findMatchingOpenPullRequest(target, title: title, runGH: runGH)
-        try GitCommand.run(["push", "origin", target.branch], at: target.worktreePath)
-        let pullRequestURL = try existingURL ?? createPullRequest(target, title: title, runGH: runGH)
-        let result = try fetchPullRequestResult(pullRequestURL, repository: target.repository, runGH: runGH)
+        let project = try ProjectStore(context: container.mainContext).localProject(named: projectName)
+        let repository = try project.requireGitRepository()
+        let number = try GHCommand.parseIssueNumber(issueNumber)
+        let branch = project.issueBranch(issueNumber: number)
+        let worktreePath = project.worktreePath(issueNumber: number)
+
+        let title = try GHCommand.fetchIssueTitle(number, repository: repository, runGH: runGH)
+        try verifyWorktreeClean(at: worktreePath, expectedBranch: branch)
+        try verifyMainPushable(at: project.path)
+        let existingURL = try findMatchingOpenPullRequest(
+            issueNumber: number, branch: branch, repository: repository, title: title, runGH: runGH
+        )
+        try GitCommand.run(["push", "origin", branch], at: worktreePath)
+        let pullRequestURL = try existingURL ?? createPullRequest(
+            issueNumber: number, branch: branch, repository: repository, title: title, runGH: runGH
+        )
+        let result = try fetchPullRequestResult(pullRequestURL, repository: repository, runGH: runGH)
         if let warning = result.warning {
             FileHandle.standardError.write(Data("\(warning)\n".utf8))
         }
@@ -90,29 +70,21 @@ enum PRCreate {
         return result
     }
 
-    private static func mapTargetError<T>(_ operation: () throws -> T) throws -> T {
-        do {
-            return try operation()
-        } catch let error as IssueTargetError {
-            throw PRCreateError(error)
-        }
-    }
-
-    private static func verifyWorktreeClean(_ target: IssueTarget) throws {
+    private static func verifyWorktreeClean(at worktreePath: String, expectedBranch: String) throws {
         var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: target.worktreePath, isDirectory: &isDirectory),
+        guard FileManager.default.fileExists(atPath: worktreePath, isDirectory: &isDirectory),
               isDirectory.boolValue else {
-            throw PRCreateError.worktreeNotFound(target.worktreePath)
+            throw PRCreateError.worktreeNotFound(worktreePath)
         }
-        let currentBranch = try GitCommand.run(["branch", "--show-current"], at: target.worktreePath)
+        let currentBranch = try GitCommand.run(["branch", "--show-current"], at: worktreePath)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard currentBranch == target.branch else {
-            throw PRCreateError.unexpectedWorktreeBranch(expected: target.branch, actual: currentBranch)
+        guard currentBranch == expectedBranch else {
+            throw PRCreateError.unexpectedWorktreeBranch(expected: expectedBranch, actual: currentBranch)
         }
-        let status = try GitCommand.run(["status", "--porcelain"], at: target.worktreePath)
+        let status = try GitCommand.run(["status", "--porcelain"], at: worktreePath)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard status.isEmpty else {
-            throw PRCreateError.dirtyWorktree(target.worktreePath)
+            throw PRCreateError.dirtyWorktree(worktreePath)
         }
     }
 
@@ -124,15 +96,17 @@ enum PRCreate {
     }
 
     private static func findMatchingOpenPullRequest(
-        _ target: IssueTarget,
+        issueNumber: Int,
+        branch: String,
+        repository: String,
         title: String,
         runGH: GHCommand.Runner
     ) throws -> String? {
         let result = try runGH([
             "pr", "list",
-            "--repo", target.repository,
+            "--repo", repository,
             "--state", "open",
-            "--head", target.branch,
+            "--head", branch,
             "--json", "url,title,body,baseRefName",
         ])
         guard result.status == 0 else {
@@ -149,7 +123,7 @@ enum PRCreate {
               let baseRefName = openPR["baseRefName"] as? String else {
             throw PRCreateError.invalidGHOutput("gh pr list returned an incomplete pull request.")
         }
-        let expectedBody = "Closes #\(target.issueNumber)"
+        let expectedBody = "Closes #\(issueNumber)"
         guard baseRefName == "main",
               prTitle == title,
               body.trimmingCharacters(in: .whitespacesAndNewlines) == expectedBody else {
@@ -159,17 +133,19 @@ enum PRCreate {
     }
 
     private static func createPullRequest(
-        _ target: IssueTarget,
+        issueNumber: Int,
+        branch: String,
+        repository: String,
         title: String,
         runGH: GHCommand.Runner
     ) throws -> String {
         let result = try runGH([
             "pr", "create",
-            "--repo", target.repository,
+            "--repo", repository,
             "--base", "main",
-            "--head", target.branch,
+            "--head", branch,
             "--title", title,
-            "--body", "Closes #\(target.issueNumber)",
+            "--body", "Closes #\(issueNumber)",
         ])
         guard result.status == 0 else {
             let reason = result.standardError.trimmingCharacters(in: .whitespacesAndNewlines)

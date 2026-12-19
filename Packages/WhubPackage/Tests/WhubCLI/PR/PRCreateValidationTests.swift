@@ -22,7 +22,7 @@ private enum DirtyWorktreeState {
         var queriedGH = false
 
         // PR-F-002 基準：未登録の Project 名と理由が分かるエラーになる。
-        let error = #expect(throws: PRCreateError.self) {
+        let error = #expect(throws: ProjectStoreError.self) {
             _ = try PRCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
@@ -50,7 +50,7 @@ private enum DirtyWorktreeState {
         var arguments: [String] = []
 
         // PR-F-003 基準：エラー内容に `Issue was not found: <番号>` が出る。
-        let error = #expect(throws: PRCreateError.self) {
+        let error = #expect(throws: GHCommandError.self) {
             _ = try PRCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
@@ -75,7 +75,7 @@ private enum DirtyWorktreeState {
         var queriedGH = false
 
         // PR-F-027 基準：不正な Issue 番号は gh を呼ばずエラーになる。
-        let error = #expect(throws: PRCreateError.self) {
+        let error = #expect(throws: GHCommandError.self) {
             _ = try PRCreate.run(
                 projectName: projectName,
                 issueNumber: rawIssueNumber,
@@ -94,7 +94,7 @@ private enum DirtyWorktreeState {
         var queriedGH = false
 
         // PR-F-027 基準：GitURL 未設定の Project は gh を呼ばずエラーになる。
-        let error = #expect(throws: PRCreateError.self) {
+        let error = #expect(throws: ProjectStoreError.self) {
             _ = try PRCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
@@ -119,7 +119,7 @@ private enum DirtyWorktreeState {
         var arguments: [String] = []
 
         // PR-F-027 基準：LocalHost と RemoteHost に同名 Project がある場合は LocalHost 側を対象にする。
-        let error = #expect(throws: PRCreateError.self) {
+        let error = #expect(throws: GHCommandError.self) {
             _ = try PRCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,

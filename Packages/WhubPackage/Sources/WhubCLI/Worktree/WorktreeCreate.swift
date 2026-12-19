@@ -3,11 +3,6 @@ import SwiftData
 import WhubCore
 
 enum WorktreeCreateError: LocalizedError, Equatable {
-    case projectNotFound(String)
-    case missingGitURL(String)
-    case invalidIssueNumber(String)
-    case issueNotFound(Int)
-    case issueLookupFailed(String)
     case mainNotSynced(MainSyncDifference)
     case worktreePathAlreadyExists(String)
     case localBranchAlreadyExists(String)
@@ -16,24 +11,8 @@ enum WorktreeCreateError: LocalizedError, Equatable {
     case issueBranchNotLinked(issueNumber: Int, branch: String)
     case pushVerificationFailed(String)
 
-    init(_ error: IssueTargetError) {
-        switch error {
-        case let .projectNotFound(name): self = .projectNotFound(name)
-        case let .missingGitURL(name): self = .missingGitURL(name)
-        case let .invalidIssueNumber(raw): self = .invalidIssueNumber(raw)
-        case let .issueNotFound(number): self = .issueNotFound(number)
-        case let .issueLookupFailed(reason): self = .issueLookupFailed(reason)
-        case let .invalidGHOutput(reason): self = .ghCommandFailed(reason)
-        }
-    }
-
     var errorDescription: String? {
         switch self {
-        case let .projectNotFound(name): "Project was not found: \(name)"
-        case let .missingGitURL(name): "Project Git URL is not configured: \(name)"
-        case let .invalidIssueNumber(raw): "Issue number must be a positive integer: \(raw)"
-        case let .issueNotFound(number): "Issue was not found: \(number)"
-        case let .issueLookupFailed(reason): reason
         case .mainNotSynced(.behind): "Local main is behind origin/main."
         case .mainNotSynced(.ahead): "Local main is ahead of origin/main."
         case .mainNotSynced(.diverged): "Local main and origin/main have diverged."
@@ -56,31 +35,20 @@ enum WorktreeCreate {
         runGH: GHCommand.Runner = GHCommand.run
     ) throws {
         let container = try makeContainer()
-        let target = try mapTargetError {
-            try IssueTarget.resolve(
-                projectName: projectName,
-                issueNumber: issueNumber,
-                store: ProjectStore(context: container.mainContext)
-            )
-        }
-        try mapTargetError {
-            try IssueTarget.verifyIssue(target.issueNumber, repository: target.repository, runGH: runGH)
-        }
-        try verifyMainSynced(at: target.projectPath)
-        try verifyNotExists(branch: target.branch, worktreePath: target.worktreePath, in: target.projectPath)
+        let project = try ProjectStore(context: container.mainContext).localProject(named: projectName)
+        let repository = try project.requireGitRepository()
+        let number = try GHCommand.parseIssueNumber(issueNumber)
+        let branch = project.issueBranch(issueNumber: number)
+        let worktreePath = project.worktreePath(issueNumber: number)
 
-        try createWorktree(branch: target.branch, at: target.worktreePath, in: target.projectPath)
-        try linkIssueBranch(target.issueNumber, branch: target.branch, repository: target.repository, runGH: runGH)
-        try GitCommand.run(["push", "-u", "origin", target.branch], at: target.worktreePath)
-        try verifyPushedBranch(target.branch, at: target.worktreePath)
-    }
+        try GHCommand.verifyIssue(number, repository: repository, runGH: runGH)
+        try verifyMainSynced(at: project.path)
+        try verifyNotExists(branch: branch, worktreePath: worktreePath, in: project.path)
 
-    private static func mapTargetError<T>(_ operation: () throws -> T) throws -> T {
-        do {
-            return try operation()
-        } catch let error as IssueTargetError {
-            throw WorktreeCreateError(error)
-        }
+        try createWorktree(branch: branch, at: worktreePath, in: project.path)
+        try linkIssueBranch(number, branch: branch, repository: repository, runGH: runGH)
+        try GitCommand.run(["push", "-u", "origin", branch], at: worktreePath)
+        try verifyPushedBranch(branch, at: worktreePath)
     }
 
     private static func verifyMainSynced(at projectPath: String) throws {

@@ -20,6 +20,26 @@ public final class Project {
         (host.projectsPath as NSString).appendingPathComponent(name)
     }
 
+    public var gitRepository: String? {
+        guard let trimmed = gitURL?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        guard let url = URL(string: trimmed), let host = url.host() else { return trimmed }
+        let repositoryURL = url.pathExtension == "git" ? url.deletingPathExtension() : url
+        return host + repositoryURL.path()
+    }
+
+    public func requireGitRepository() throws -> String {
+        guard let repository = gitRepository else {
+            throw ProjectStoreError.missingGitURL(name)
+        }
+        return repository
+    }
+
+    public func issueBranch(issueNumber: Int) -> String {
+        "issue/\(issueNumber)"
+    }
+
     public func worktreePath(issueNumber: Int) -> String {
         (host.worktreesPath as NSString).appendingPathComponent("\(name)-\(issueNumber)")
     }
