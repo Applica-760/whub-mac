@@ -3,12 +3,28 @@ import SwiftData
 import WhubCore
 
 enum PRMergeError: LocalizedError, Equatable {
+    case worktreeNotFound(String)
+    case unexpectedWorktreeBranch(expected: String, actual: String)
+    case dirtyWorktree(String)
+    case unexpectedProjectBranch(expected: String, actual: String)
+    case dirtyProjectRepository(String)
+    case mainNotSynced(MainSyncDifference)
+    case headCommitMismatch(local: String, pullRequest: String)
     case ghCommandFailed(String)
     case invalidGHOutput(String)
     case verificationFailed(String)
 
     var errorDescription: String? {
         switch self {
+        case let .worktreeNotFound(path): "Worktree was not found: \(path)"
+        case let .unexpectedWorktreeBranch(expected, actual): "Worktree branch mismatch: expected \(expected), got \(actual)"
+        case let .dirtyWorktree(path): "Worktree has uncommitted or untracked changes: \(path)"
+        case let .unexpectedProjectBranch(expected, actual): "Project repository branch mismatch: expected \(expected), got \(actual)"
+        case let .dirtyProjectRepository(path): "Project repository has uncommitted changes: \(path)"
+        case .mainNotSynced(.behind): "Local main is behind origin/main."
+        case .mainNotSynced(.ahead): "Local main is ahead of origin/main."
+        case .mainNotSynced(.diverged): "Local main and origin/main have diverged."
+        case let .headCommitMismatch(local, pullRequest): "Worktree HEAD (\(local)) does not match pull request head (\(pullRequest))."
         case let .ghCommandFailed(reason): reason
         case let .invalidGHOutput(reason): reason
         case let .verificationFailed(reason): reason
@@ -29,14 +45,57 @@ enum PRMerge {
         let repository = try project.requireGitRepository()
         let number = try GHCommand.parseIssueNumber(issueNumber)
         let branch = project.issueBranch(issueNumber: number)
+        let worktreePath = project.worktreePath(issueNumber: number)
 
         _ = try GHCommand.fetchIssueTitle(number, repository: repository, runGH: runGH)
+        let worktreeHead = try verifyWorktreeClean(at: worktreePath, expectedBranch: branch)
+        try verifyProjectMainReady(at: project.path)
         let prNumber = try findOpenPullRequestNumber(branch: branch, repository: repository, runGH: runGH)
         let headRefOid = try fetchHeadRefOid(prNumber, repository: repository, runGH: runGH)
+        guard worktreeHead == headRefOid else {
+            throw PRMergeError.headCommitMismatch(local: worktreeHead, pullRequest: headRefOid)
+        }
         try mergePullRequest(prNumber, headRefOid: headRefOid, repository: repository, runGH: runGH)
         try verifyPullRequestMerged(prNumber, repository: repository, runGH: runGH)
         try verifyIssueClosed(number, mergedPRNumber: prNumber, repository: repository, runGH: runGH)
         try syncProjectMain(at: project.path)
+    }
+
+    private static func verifyWorktreeClean(at worktreePath: String, expectedBranch: String) throws -> String {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: worktreePath, isDirectory: &isDirectory),
+              isDirectory.boolValue else {
+            throw PRMergeError.worktreeNotFound(worktreePath)
+        }
+        let currentBranch = try GitCommand.run(["branch", "--show-current"], at: worktreePath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard currentBranch == expectedBranch else {
+            throw PRMergeError.unexpectedWorktreeBranch(expected: expectedBranch, actual: currentBranch)
+        }
+        let status = try GitCommand.run(["status", "--porcelain"], at: worktreePath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard status.isEmpty else {
+            throw PRMergeError.dirtyWorktree(worktreePath)
+        }
+        return try GitCommand.run(["rev-parse", "--verify", "HEAD"], at: worktreePath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func verifyProjectMainReady(at projectPath: String) throws {
+        let currentBranch = try GitCommand.run(["branch", "--show-current"], at: projectPath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard currentBranch == "main" else {
+            throw PRMergeError.unexpectedProjectBranch(expected: "main", actual: currentBranch)
+        }
+        let status = try GitCommand.run(["status", "--porcelain", "--untracked-files=no"], at: projectPath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard status.isEmpty else {
+            throw PRMergeError.dirtyProjectRepository(projectPath)
+        }
+        if let difference = try GitCommand.mainSyncDifference(at: projectPath),
+           difference == .ahead || difference == .diverged {
+            throw PRMergeError.mainNotSynced(difference)
+        }
     }
 
     private static func findOpenPullRequestNumber(
