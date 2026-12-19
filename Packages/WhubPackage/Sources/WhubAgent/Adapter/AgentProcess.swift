@@ -2,6 +2,10 @@ import Foundation
 
 @MainActor
 final class AgentProcess {
+    enum Framing {
+        case line, contentLength
+    }
+
     struct Command {
         let name: String
         let executableName: String
@@ -24,9 +28,38 @@ final class AgentProcess {
         }
     }
 
+    struct ContentLengthBuffer {
+        private static let separator = Data([13, 10, 13, 10])
+        private var buffer = Data()
+        private var bodyLength: Int?
+
+        mutating func append(_ chunk: Data, receive: (Data) throws -> Void) throws {
+            buffer.append(chunk)
+            while true {
+                if bodyLength == nil {
+                    guard let end = buffer.range(of: Self.separator) else { return }
+                    let header = String(decoding: buffer[..<end.lowerBound], as: UTF8.self)
+                    guard let line = header.components(separatedBy: "\r\n")
+                        .first(where: { $0.lowercased().hasPrefix("content-length:") }),
+                        let length = Int(line.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)),
+                        length > 0 else {
+                        throw AgentError(.adapterFailed, "JSON-RPC応答のContent-Lengthが不正です。")
+                    }
+                    bodyLength = length
+                    buffer.removeSubrange(..<end.upperBound)
+                }
+                guard let length = bodyLength, buffer.count >= length else { return }
+                try receive(Data(buffer.prefix(length)))
+                buffer.removeFirst(length)
+                bodyLength = nil
+            }
+        }
+    }
+
     var onLine: ((Data) throws -> Void)?
     var onExit: ((String) -> Void)?
     private let command: Command
+    private let framing: Framing
     private var process: Process?
     private var input: FileHandle?
     private var readers: [Task<Void, Never>] = []
@@ -35,8 +68,9 @@ final class AgentProcess {
     var isRunning: Bool { process?.isRunning == true }
     var directory: URL? { process?.currentDirectoryURL }
 
-    init(_ command: Command) {
+    init(_ command: Command, framing: Framing = .line) {
         self.command = command
+        self.framing = framing
     }
 
     func start(directory: URL, arguments: [String] = []) async throws {
@@ -68,10 +102,14 @@ final class AgentProcess {
         readers = [
             Task { [weak self] in
                 do {
-                    var buffer = LineBuffer()
+                    var lines = LineBuffer()
+                    var frames = ContentLengthBuffer()
                     for await chunk in Self.chunks(stdout.fileHandleForReading) {
                         guard let self, self.generation == connection else { return }
-                        try buffer.append(chunk) { try self.onLine?($0) }
+                        switch framing {
+                        case .line: try lines.append(chunk) { try self.onLine?($0) }
+                        case .contentLength: try frames.append(chunk) { try self.onLine?($0) }
+                        }
                     }
                     self?.ended(connection)
                 } catch {
@@ -149,7 +187,11 @@ final class AgentProcess {
     func write(_ message: [String: Any]) throws {
         guard let input else { throw AgentError(.adapterFailed, "\(command.name)接続が閉じています。") }
         var data = try JSONSerialization.data(withJSONObject: message, options: [.sortedKeys])
-        data.append(10)
+        switch framing {
+        case .line: data.append(10)
+        case .contentLength:
+            data.insert(contentsOf: "Content-Length: \(data.count)\r\n\r\n".utf8, at: data.startIndex)
+        }
         try input.write(contentsOf: data)
     }
 

@@ -8,7 +8,7 @@ import WhubAgent
 // AU-F-018：更新に失敗すると、表示中の残量が前回取得した古い値だと分かる。
 // AU-D-002：4サービスの利用枠を共通モデルと共通UIで表示し、ViewにCLI固有の取得・変換処理を置かない。
 // 未作成：AU-D-002
-// 未検証：AU-F-016のAgy・Copilotと実際のToolbar表示。
+// 未検証：AU-F-016の実際のToolbar表示。
 // 設計レビュー：AU-D-002。
 @Suite @MainActor
 struct AgentUsageToolbarTests {
@@ -40,6 +40,55 @@ struct AgentUsageToolbarTests {
                 #expect(claudeBars.map(\.remainingPercent) == UsageCLITestData.claudeRemaining)
                 // AU-F-020 基準：Claude Codeの5時間枠のバーはオレンジになる。
                 #expect(claudeBars.first?.tint == .orange)
+            }
+        }
+    }
+
+    @Test func comparesAllServicesInToolbarOrderAfterStartup() async throws {
+        try await withUsageCLI(codexUsageCLI()) { codex in
+            try await withUsageCLI(claudeUsageCLI()) { claude in
+                try await withUsageCLI(agyUsageCLI()) { agy in
+                    try await withUsageCLI(copilotUsageCLI()) { copilot in
+                        let store = AgentUsageStore(codex: CodexUsageAdapter(executable: codex),
+                                                    claudeCode: ClaudeCodeUsageAdapter(executable: claude),
+                                                    antigravity: AntigravityUsageAdapter(executable: agy),
+                                                    copilot: CopilotUsageAdapter(executable: copilot))
+                        await store.loadOnStartup()
+
+                        let indicators = AgentUsageToolbar(store: store).indicators
+                        // AU-F-016 基準：指定順に4サービスが並び、AgyはGeminiの2枠だけを表示する。
+                        #expect(indicators.map(\.agent) == [.codex, .claudeCode, .antigravity, .copilot])
+                        #expect(indicators.map { $0.bars.map(\.remainingPercent) } == [
+                            UsageCLITestData.remaining, UsageCLITestData.claudeRemaining,
+                            UsageCLITestData.agyRemaining, [UsageCLITestData.copilotRemaining]
+                        ])
+                        // AU-F-020 基準：Agyの5時間枠のバーは青になる。
+                        let gemini = try #require(indicators.first { $0.agent == .antigravity })
+                        #expect(gemini.bars.first?.tint == .blue)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func showsOnlyCopilotAICreditQuotaAfterStartup(tokenBasedBilling: Bool) async throws {
+        try await withUsageCLI(codexUsageCLI()) { codex in
+            try await withUsageCLI(copilotUsageCLI(tokenBasedBilling: tokenBasedBilling)) { copilot in
+                let store = AgentUsageStore(codex: CodexUsageAdapter(executable: codex),
+                                            copilot: CopilotUsageAdapter(executable: copilot))
+                await store.loadOnStartup()
+
+                let codexBars = AgentUsageIndicator(usage: store.codexUsage, agent: .codex).bars
+                let copilotBars = AgentUsageIndicator(usage: store.copilotUsage, agent: .copilot).bars
+                // AU-F-016 基準：Codexの2枠とCopilotの月間枠1件を表示する。
+                #expect(codexBars.map(\.remainingPercent) == UsageCLITestData.remaining)
+                let monthly = try #require(copilotBars.first)
+                #expect(copilotBars.count == 1)
+                // AU-F-004 基準：旧リクエスト課金なら月間AIクレジット残量は未取得として表示する。
+                #expect(monthly.remainingPercent == (tokenBasedBilling ? UsageCLITestData.copilotRemaining : nil))
+                // AU-F-020 基準：Copilotの月間枠のバーは紫になる。
+                #expect(monthly.tint == .purple)
             }
         }
     }

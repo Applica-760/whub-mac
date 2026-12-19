@@ -2,15 +2,25 @@ import SwiftUI
 import WhubAgent
 
 struct AgentUsageToolbar: View {
-    @ObservedObject private var store = AgentUsageStore.shared
+    @ObservedObject var store = AgentUsageStore.shared
+
+    var indicators: [AgentUsageIndicator] {
+        store.agents.map { agent in
+            AgentUsageIndicator(usage: store.usage(for: agent), agent: agent, isStale: store.isUsageStale(for: agent))
+        }
+    }
 
     var body: some View {
+        let indicators = indicators
         HStack(spacing: 4) {
-            AgentUsageIndicator(usage: store.codexUsage, isStale: store.isCodexUsageStale)
-            Divider()
-                .frame(height: 16)
-                .accessibilityHidden(true)
-            AgentUsageIndicator(usage: store.claudeCodeUsage, agent: .claudeCode, isStale: store.isClaudeCodeUsageStale)
+            ForEach(indicators, id: \.agent) { indicator in
+                if indicator.agent != indicators.first?.agent {
+                    Divider()
+                        .frame(height: 16)
+                        .accessibilityHidden(true)
+                }
+                indicator
+            }
         }
         .onAppear { Task { await store.loadOnStartup() } }
     }
@@ -26,11 +36,15 @@ struct AgentUsageIndicator: View {
     }
 
     var bars: [AgentUsageBar] {
-        let tint: Color = agent == .claudeCode ? .orange : .green
-        let periods: [(UsageLimit.Period, String, Color)] = [
-            (.fiveHours, "5h", tint),
-            (.weekly, "週", tint.opacity(0.55))
-        ]
+        let tint: Color = switch agent {
+        case .codex: .green
+        case .claudeCode: .orange
+        case .antigravity: .blue
+        case .copilot: .purple
+        }
+        let periods: [(UsageLimit.Period, String, Color)] = agent == .copilot
+            ? [(.monthly, "月", tint)]
+            : [(.fiveHours, "5h", tint), (.weekly, "週", tint.opacity(0.55))]
         return periods.map { period, label, color in
             let remaining = usage?.limits.first { $0.period == period }?.remainingPercent
             return AgentUsageBar(label: label, remainingPercent: remaining, tint: color)

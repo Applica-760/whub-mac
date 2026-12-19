@@ -9,10 +9,7 @@ public struct ClaudeCodeRateLimit: Sendable {
               let used = window["utilization_precise"] as? NSNumber ?? window["utilization"] as? NSNumber,
               used.doubleValue.isFinite else { return nil }
         remainingPercent = max(0, min(100, 100 - used.doubleValue))
-        resetsAt = (window["resets_at"] as? String).flatMap {
-            (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0))
-                ?? (try? Date.ISO8601FormatStyle().parse($0))
-        }
+        resetsAt = AgentJSON.iso8601Date(window["resets_at"])
     }
 
     @MainActor
