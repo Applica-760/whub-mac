@@ -5,7 +5,6 @@ import WhubCore
 enum WorktreeCreateError: LocalizedError, Equatable {
     case projectNotFound(String)
     case missingGitURL(String)
-    case remoteHostUnsupported(String, host: String)
     case invalidIssueNumber(String)
     case issueNotFound(Int)
     case issueLookupFailed(String)
@@ -17,11 +16,21 @@ enum WorktreeCreateError: LocalizedError, Equatable {
     case issueBranchNotLinked(issueNumber: Int, branch: String)
     case pushVerificationFailed(String)
 
+    init(_ error: IssueTargetError) {
+        switch error {
+        case let .projectNotFound(name): self = .projectNotFound(name)
+        case let .missingGitURL(name): self = .missingGitURL(name)
+        case let .invalidIssueNumber(raw): self = .invalidIssueNumber(raw)
+        case let .issueNotFound(number): self = .issueNotFound(number)
+        case let .issueLookupFailed(reason): self = .issueLookupFailed(reason)
+        case let .invalidGHOutput(reason): self = .ghCommandFailed(reason)
+        }
+    }
+
     var errorDescription: String? {
         switch self {
         case let .projectNotFound(name): "Project was not found: \(name)"
         case let .missingGitURL(name): "Project Git URL is not configured: \(name)"
-        case let .remoteHostUnsupported(name, host): "Remote host is not supported for project \(name) (\(host))."
         case let .invalidIssueNumber(raw): "Issue number must be a positive integer: \(raw)"
         case let .issueNotFound(number): "Issue was not found: \(number)"
         case let .issueLookupFailed(reason): reason
@@ -40,14 +49,6 @@ enum WorktreeCreateError: LocalizedError, Equatable {
 
 @MainActor
 enum WorktreeCreate {
-    private struct Target {
-        let issueNumber: Int
-        let repository: String
-        let projectPath: String
-        let worktreePath: String
-        let branch: String
-    }
-
     static func run(
         projectName: String,
         issueNumber: String,
@@ -55,12 +56,16 @@ enum WorktreeCreate {
         runGH: GHCommand.Runner = GHCommand.run
     ) throws {
         let container = try makeContainer()
-        let target = try resolveTarget(
-            projectName: projectName,
-            issueNumber: issueNumber,
-            store: ProjectStore(context: container.mainContext)
-        )
-        try verifyIssue(target.issueNumber, repository: target.repository, runGH: runGH)
+        let target = try mapTargetError {
+            try IssueTarget.resolve(
+                projectName: projectName,
+                issueNumber: issueNumber,
+                store: ProjectStore(context: container.mainContext)
+            )
+        }
+        try mapTargetError {
+            try IssueTarget.verifyIssue(target.issueNumber, repository: target.repository, runGH: runGH)
+        }
         try verifyMainSynced(at: target.projectPath)
         try verifyNotExists(branch: target.branch, worktreePath: target.worktreePath, in: target.projectPath)
 
@@ -70,47 +75,12 @@ enum WorktreeCreate {
         try verifyPushedBranch(target.branch, at: target.worktreePath)
     }
 
-    private static func resolveTarget(
-        projectName: String,
-        issueNumber: String,
-        store: ProjectStore
-    ) throws -> Target {
-        let projects = try store.fetchProjects().filter { $0.name == projectName }
-        guard !projects.isEmpty else { throw WorktreeCreateError.projectNotFound(projectName) }
-        guard let project = projects.first(where: { $0.host is LocalHost }) else {
-            throw WorktreeCreateError.remoteHostUnsupported(projectName, host: projects[0].host.name)
+    private static func mapTargetError<T>(_ operation: () throws -> T) throws -> T {
+        do {
+            return try operation()
+        } catch let error as IssueTargetError {
+            throw WorktreeCreateError(error)
         }
-        guard let gitURL = project.gitURL?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !gitURL.isEmpty else {
-            throw WorktreeCreateError.missingGitURL(projectName)
-        }
-        guard let number = Int(issueNumber), number > 0 else {
-            throw WorktreeCreateError.invalidIssueNumber(issueNumber)
-        }
-        return Target(
-            issueNumber: number,
-            repository: repositoryArgument(from: gitURL),
-            projectPath: project.path,
-            worktreePath: project.worktreePath(issueNumber: number),
-            branch: "issue/\(number)"
-        )
-    }
-
-    private static func repositoryArgument(from gitURL: String) -> String {
-        guard let url = URL(string: gitURL), let host = url.host() else { return gitURL }
-        let repositoryURL = url.pathExtension == "git" ? url.deletingPathExtension() : url
-        return host + repositoryURL.path()
-    }
-
-    private static func verifyIssue(_ number: Int, repository: String, runGH: GHCommand.Runner) throws {
-        let result = try runGH(["issue", "view", String(number), "--repo", repository, "--json", "number"])
-        let message = result.standardError.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard result.status != 0 else { return }
-        if message.contains("Could not resolve to an issue or pull request with the number of \(number). (repository.issue)") {
-            throw WorktreeCreateError.issueNotFound(number)
-        }
-        throw WorktreeCreateError.issueLookupFailed(message)
     }
 
     private static func verifyMainSynced(at projectPath: String) throws {
