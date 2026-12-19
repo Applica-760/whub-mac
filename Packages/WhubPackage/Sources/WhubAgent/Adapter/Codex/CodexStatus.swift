@@ -77,18 +77,17 @@ extension CodexMapping {
                 ?? (limits["rateLimits"] as? [String: Any]).map { [("", $0)] } ?? []
             for (id, snapshot) in snapshots {
                 for key in ["primary", "secondary"] {
-                    guard let window = snapshot[key] as? [String: Any],
-                          let used = (window["usedPercent"] as? NSNumber)?.doubleValue, used.isFinite,
-                          let minutes = window["windowDurationMins"] as? Int, minutes > 0 else { continue }
+                    guard let window = CodexRateLimit(snapshot[key]) else { continue }
+                    let minutes = window.minutes
                     let label = minutes == 10080 ? "Weekly limit" : minutes % 60 == 0 ? "\(minutes / 60)h limit" : "\(minutes)m limit"
-                    let remaining = max(0, min(100, 100 - used))
+                    let remaining = window.remainingPercent
                     let filled = Int(remaining / 5)
                     var text = "[" + String(repeating: "█", count: filled) + String(repeating: "░", count: 20 - filled) + "] \(Int(remaining))% left"
-                    if let resets = (window["resetsAt"] as? NSNumber)?.doubleValue, resets.isFinite {
+                    if let resets = window.resetsAt {
                         let formatter = DateFormatter()
                         formatter.timeZone = timeZone
                         formatter.dateFormat = "MM/dd HH:mm z"
-                        text += " (resets \(formatter.string(from: Date(timeIntervalSince1970: resets))))"
+                        text += " (resets \(formatter.string(from: resets)))"
                     }
                     rows.append(((snapshots.count > 1 ? (value(snapshot, "limitName") ?? id) + " · " : "") + label, text))
                 }
