@@ -5,13 +5,20 @@ struct AgentUsageToolbar: View {
     @ObservedObject private var store = AgentUsageStore.shared
 
     var body: some View {
-        AgentUsageIndicator(usage: store.codexUsage, isStale: store.isCodexUsageStale)
-            .onAppear { Task { await store.loadOnStartup() } }
+        HStack(spacing: 4) {
+            AgentUsageIndicator(usage: store.codexUsage, isStale: store.isCodexUsageStale)
+            Divider()
+                .frame(height: 16)
+                .accessibilityHidden(true)
+            AgentUsageIndicator(usage: store.claudeCodeUsage, agent: .claudeCode, isStale: store.isClaudeCodeUsageStale)
+        }
+        .onAppear { Task { await store.loadOnStartup() } }
     }
 }
 
 struct AgentUsageIndicator: View {
     let usage: AgentUsage?
+    var agent: AgentKind = .codex
     var isStale = false
 
     var staleStatusLabel: String? {
@@ -19,9 +26,10 @@ struct AgentUsageIndicator: View {
     }
 
     var bars: [AgentUsageBar] {
+        let tint: Color = agent == .claudeCode ? .orange : .green
         let periods: [(UsageLimit.Period, String, Color)] = [
-            (.fiveHours, "5h", .green),
-            (.weekly, "週", .green.opacity(0.55))
+            (.fiveHours, "5h", tint),
+            (.weekly, "週", tint.opacity(0.55))
         ]
         return periods.map { period, label, color in
             let remaining = usage?.limits.first { $0.period == period }?.remainingPercent
@@ -32,11 +40,11 @@ struct AgentUsageIndicator: View {
     var body: some View {
         ControlGroup {
             HStack(spacing: 8) {
-                Image(AgentKind.codex.iconName)
+                Image(agent.iconName)
                     .resizable()
                     .scaledToFit()
                     .frame(width: 18, height: 18)
-                    .accessibilityLabel("Codex")
+                    .accessibilityLabel(agent.displayName)
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(bars, id: \.label) { bar in
                         bar
@@ -52,6 +60,6 @@ struct AgentUsageIndicator: View {
             .padding(.leading, 5)
             .padding(.trailing, 8)
         }
-        .help(staleStatusLabel ?? "Codexの利用枠")
+        .help(staleStatusLabel ?? "\(agent.displayName)の利用枠")
     }
 }
