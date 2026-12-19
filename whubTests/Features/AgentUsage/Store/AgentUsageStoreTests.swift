@@ -1,4 +1,7 @@
+import Foundation
 import Testing
+@testable import WhubAgent
+@testable import whub
 
 // AU-F-007：起動時は会話を送らなくても、このMacの4サービスの利用枠を順に取得する。
 // AU-F-008：ローカル・リモートのどちらのAgentBookセッションでも、初回から応答が完了するたびに該当サービスだけを再取得する。
@@ -12,8 +15,48 @@ import Testing
 // AU-N-001：利用枠を非同期で取得し、取得の応答待ちや失敗が進行中の会話を止めない。
 // AU-N-002：1サービスの利用枠を取得できなくても、他のサービスの取得は継続する。
 // AU-N-003：取得の成功・失敗にかかわらず、取得後にUsage専用のプロセスが常駐しない。
-// 未作成：AU-F-007〜AU-F-012、AU-F-014〜AU-F-015、AU-F-024、AU-N-001〜AU-N-003
+// 未作成：AU-F-007、AU-F-012、AU-F-014〜AU-F-015、AU-F-024、AU-N-001〜AU-N-003
+// 未検証：AU-F-008〜AU-F-011のリモート経路とCodex以外。
 // 実機確認：AU-F-024はリモートで応答が完了したときの取得先とToolbarの残量を確認する。
 // 実機確認：AU-N-003は取得終了後のプロセスも確認する。
-@Suite
-struct AgentUsageStoreTests {}
+@Suite @MainActor
+struct AgentUsageStoreTests {
+    @Test(arguments: [WhubAgent.AgentExecutionStatus.completed, .interrupted, .failed])
+    func refreshesCodexAfterLocalResponseEnds(status: WhubAgent.AgentExecutionStatus) async throws {
+        try await withUsageCLI(codexUsageCLI) { executable in
+            let usage = AgentUsageStore(codex: CodexUsageAdapter(executable: executable))
+            let backend = TestAgentSession()
+            let tab = AgentBookTabStore(kind: .codex, target: testAgentTarget(backend), usageStore: usage)
+            defer { tab.disconnect() }
+            let log = URL(fileURLWithPath: executable).deletingLastPathComponent()
+                .appendingPathComponent("usage-requests")
+            func requestCount() -> Int {
+                (try? String(contentsOf: log, encoding: .utf8).split(separator: "\n").count) ?? 0
+            }
+
+            await tab.store.connect(directory: "/project")
+            try #require(tab.store.isConnected)
+            for expectedCount in 1...2 {
+                await tab.store.send([.text("Work")])
+                try #require(tab.store.isBusy)
+                #expect(await tab.store.sendAdditionalInput([.text("Follow-up")]))
+                #expect(await tab.store.sendAdditionalInput([.text("One more")]))
+                // AU-F-009 基準：実行中の通常送信・追送では利用枠を取得しない。
+                #expect(requestCount() == expectedCount - 1)
+                let previous = usage.codexUsage
+                switch status {
+                case .completed: backend.emit(.completed)
+                case .interrupted:
+                    await tab.store.interrupt()
+                    backend.emit(.interrupted)
+                case .failed: backend.emit(.failed("fixture failure"))
+                case .running: Issue.record("Expected a terminal state")
+                }
+                // AU-F-008・010・011 基準：各終了後に1回取得し、表示する残量が更新される。
+                try #require(await testEventually { usage.codexUsage != previous })
+                #expect(requestCount() == expectedCount)
+                #expect(AgentUsageIndicator(usage: usage.codexUsage).bars.map(\.remainingPercent) == [25, 60])
+            }
+        }
+    }
+}

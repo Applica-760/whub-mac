@@ -1,4 +1,5 @@
 import Combine
+import WhubAgent
 
 @MainActor
 final class AgentUsageStore: ObservableObject {
@@ -8,6 +9,7 @@ final class AgentUsageStore: ObservableObject {
 
     private let codex: CodexUsageAdapter
     private var startupRequested = false
+    private var latestRefresh: Task<Void, Never>?
 
     init(codex: CodexUsageAdapter) {
         self.codex = codex
@@ -16,6 +18,24 @@ final class AgentUsageStore: ObservableObject {
     func loadOnStartup() async {
         guard !startupRequested else { return }
         startupRequested = true
-        codexUsage = try? await codex.fetch()
+        await enqueueCodexRefresh().value
+    }
+
+    func refreshAfterResponse(from agent: AgentKind) {
+        guard agent == .codex else { return }
+        _ = enqueueCodexRefresh()
+    }
+
+    private func enqueueCodexRefresh() -> Task<Void, Never> {
+        let previous = latestRefresh
+        let refresh = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            if let usage = try? await codex.fetch() {
+                codexUsage = usage
+            }
+        }
+        latestRefresh = refresh
+        return refresh
     }
 }
