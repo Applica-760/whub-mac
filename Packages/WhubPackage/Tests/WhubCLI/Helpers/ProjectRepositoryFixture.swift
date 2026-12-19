@@ -101,6 +101,14 @@ struct ProjectRepositoryFixture {
         (try? GitCommand.refExists("refs/heads/\(branchName)", at: originURL.path)) ?? false
     }
 
+    func mergeOriginBranchIntoMain(_ branchName: String, message: String) throws {
+        try GitCommand.run(["fetch", "-q", "origin"], at: seedURL.path)
+        try GitCommand.run(["checkout", "-q", "main"], at: seedURL.path)
+        try GitCommand.run(["pull", "-q", "--ff-only", "origin", "main"], at: seedURL.path)
+        try GitCommand.run(["merge", "-q", "--no-ff", "-m", message, "origin/\(branchName)"], at: seedURL.path)
+        try GitCommand.run(["push", "-q", "origin", "main"], at: seedURL.path)
+    }
+
     func cleanup() {
         try? FileManager.default.removeItem(at: base)
     }

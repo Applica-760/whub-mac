@@ -22,7 +22,7 @@ private enum DirtyWorktreeState {
         var queriedGH = false
 
         // PR-F-002 基準：未登録の Project 名と理由が分かるエラーになる。
-        let error = #expect(throws: PRCreateError.self) {
+        let error = #expect(throws: ProjectStoreError.self) {
             _ = try PRCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
@@ -50,12 +50,12 @@ private enum DirtyWorktreeState {
         var arguments: [String] = []
 
         // PR-F-003 基準：エラー内容に `Issue was not found: <番号>` が出る。
-        let error = #expect(throws: PRCreateError.self) {
+        let error = #expect(throws: GHCommandError.self) {
             _ = try PRCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
-                runGH: missingIssueGH { arguments = $0 }
+                runGH: missingIssueGH(issueNumber: issueNumber) { arguments = $0 }
             )
         }
         #expect(error == .issueNotFound(173))
@@ -75,7 +75,7 @@ private enum DirtyWorktreeState {
         var queriedGH = false
 
         // PR-F-027 基準：不正な Issue 番号は gh を呼ばずエラーになる。
-        let error = #expect(throws: PRCreateError.self) {
+        let error = #expect(throws: GHCommandError.self) {
             _ = try PRCreate.run(
                 projectName: projectName,
                 issueNumber: rawIssueNumber,
@@ -94,7 +94,7 @@ private enum DirtyWorktreeState {
         var queriedGH = false
 
         // PR-F-027 基準：GitURL 未設定の Project は gh を呼ばずエラーになる。
-        let error = #expect(throws: PRCreateError.self) {
+        let error = #expect(throws: ProjectStoreError.self) {
             _ = try PRCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
@@ -119,12 +119,12 @@ private enum DirtyWorktreeState {
         var arguments: [String] = []
 
         // PR-F-027 基準：LocalHost と RemoteHost に同名 Project がある場合は LocalHost 側を対象にする。
-        let error = #expect(throws: PRCreateError.self) {
+        let error = #expect(throws: GHCommandError.self) {
             _ = try PRCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { container },
-                runGH: missingIssueGH { arguments = $0 }
+                runGH: missingIssueGH(issueNumber: issueNumber) { arguments = $0 }
             )
         }
         #expect(error == .issueNotFound(173))
@@ -255,17 +255,6 @@ private enum DirtyWorktreeState {
         #expect(!calledPRCreate)
     }
 
-    private func missingIssueGH(onCall: @escaping ([String]) -> Void) -> GHCommand.Runner {
-        let issueNumber = issueNumber
-        return { arguments in
-            onCall(arguments)
-            return GHCommandResult(
-                status: 1,
-                standardError: "GraphQL: Could not resolve to an issue or pull request with the number of \(issueNumber). (repository.issue)\n"
-            )
-        }
-    }
-
     private func issueOnlyGH(onCreate: @escaping () -> Void) -> GHCommand.Runner {
         let issueTitle = issueTitle
         let repository = repository
@@ -276,12 +265,5 @@ private enum DirtyWorktreeState {
             if arguments.starts(with: ["pr", "create"]) { onCreate() }
             return GHCommandResult(status: 0, standardOutput: "https://github.com/\(repository)/pull/299\n")
         }
-    }
-
-    private func optionValue(_ flag: String, in arguments: [String]) -> String? {
-        guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else {
-            return nil
-        }
-        return arguments[index + 1]
     }
 }
