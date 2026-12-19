@@ -5,13 +5,18 @@ struct AgentUsageToolbar: View {
     @ObservedObject private var store = AgentUsageStore.shared
 
     var body: some View {
-        AgentUsageIndicator(usage: store.codexUsage)
+        AgentUsageIndicator(usage: store.codexUsage, isStale: store.isCodexUsageStale)
             .onAppear { Task { await store.loadOnStartup() } }
     }
 }
 
 struct AgentUsageIndicator: View {
     let usage: AgentUsage?
+    var isStale = false
+
+    var staleStatusLabel: String? {
+        isStale ? "更新できなかったため、前回の残量を表示しています" : nil
+    }
 
     var bars: [AgentUsageBar] {
         let periods: [(UsageLimit.Period, String, Color)] = [
@@ -37,10 +42,16 @@ struct AgentUsageIndicator: View {
                         bar
                     }
                 }
+                if let staleStatusLabel {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .foregroundStyle(.orange)
+                        .font(.caption2)
+                        .accessibilityLabel(Text(staleStatusLabel))
+                }
             }
             .padding(.leading, 5)
             .padding(.trailing, 8)
         }
-        .help("Codexの利用枠")
+        .help(staleStatusLabel ?? "Codexの利用枠")
     }
 }

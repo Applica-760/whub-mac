@@ -6,6 +6,7 @@ final class AgentUsageStore: ObservableObject {
     static let shared = AgentUsageStore(codex: CodexUsageAdapter())
 
     @Published private(set) var codexUsage: AgentUsage?
+    @Published private(set) var isCodexUsageStale = false
 
     private let codex: CodexUsageAdapter
     private var startupRequested = false
@@ -33,6 +34,9 @@ final class AgentUsageStore: ObservableObject {
             guard let self else { return }
             if let usage = try? await codex.fetch() {
                 codexUsage = usage
+                isCodexUsageStale = false
+            } else {
+                isCodexUsageStale = codexUsage != nil
             }
         }
         latestRefresh = refresh
