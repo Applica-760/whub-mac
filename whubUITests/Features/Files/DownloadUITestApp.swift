@@ -13,7 +13,7 @@ struct DownloadUITestApp: App {
         Window("Download UI Test", id: "download-ui-test") {
             DownloadUITestContent()
                 .toolbar {
-                    AppToolbar(selection: .constant(.editor), showsAgentBook: .constant(false))
+                    AppToolbar(selection: .constant(.editor), showsAgentBook: .constant(false), showsAgentUsage: false)
                 }
                 .environmentObject(connections)
                 .environmentObject(downloads)
