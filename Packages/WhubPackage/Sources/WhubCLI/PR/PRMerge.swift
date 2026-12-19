@@ -68,11 +68,15 @@ enum PRMerge {
         let branch = project.issueBranch(issueNumber: number)
         let worktreePath = project.worktreePath(issueNumber: number)
 
-        _ = try GHCommand.fetchIssueTitle(number, repository: repository, runGH: runGH)
+        let title = try GHCommand.fetchIssueTitle(number, repository: repository, runGH: runGH)
         let worktreeHead = try verifyWorktreeClean(at: worktreePath, expectedBranch: branch)
         try verifyProjectMainReady(at: project.path)
-        let prNumber = try findOpenPullRequestNumber(branch: branch, repository: repository, runGH: runGH)
-        let headRefOid = try fetchHeadRefOid(prNumber, repository: repository, runGH: runGH)
+        let prNumber = try findOpenPullRequestNumber(
+            issueNumber: number, title: title, branch: branch, repository: repository, runGH: runGH
+        )
+        let headRefOid = try verifyPullRequestReady(
+            prNumber, issueNumber: number, repository: repository, runGH: runGH
+        )
         guard worktreeHead == headRefOid else {
             throw PRMergeError.headCommitMismatch(local: worktreeHead, pullRequest: headRefOid)
         }
@@ -120,6 +124,8 @@ enum PRMerge {
     }
 
     private static func findOpenPullRequestNumber(
+        issueNumber: Int,
+        title: String,
         branch: String,
         repository: String,
         runGH: GHCommand.Runner
@@ -129,33 +135,105 @@ enum PRMerge {
             "--repo", repository,
             "--state", "open",
             "--head", branch,
-            "--json", "number",
+            "--json", "number,url,title,body,baseRefName,headRefName",
         ])
         guard result.status == 0 else {
             throw ghFailed(result, fallback: "gh pr list failed with status \(result.status).")
         }
-        guard let items = try? JSONSerialization.jsonObject(with: Data(result.standardOutput.utf8)) as? [[String: Any]],
-              let openPR = items.first,
-              let number = openPR["number"] as? Int else {
-            throw PRMergeError.invalidGHOutput("gh pr list did not return an open pull request number.")
+        guard let items = try? JSONSerialization.jsonObject(with: Data(result.standardOutput.utf8)) as? [[String: Any]] else {
+            throw PRMergeError.invalidGHOutput("gh pr list did not return a pull request list.")
+        }
+        guard let openPR = items.first else {
+            throw PRMergeError.openPullRequestNotFound(branch: branch)
+        }
+        guard items.count == 1 else {
+            throw PRMergeError.multipleOpenPullRequests(branch: branch, count: items.count)
+        }
+        guard let number = openPR["number"] as? Int,
+              let url = openPR["url"] as? String, !url.isEmpty,
+              let prTitle = openPR["title"] as? String,
+              let body = openPR["body"] as? String,
+              let base = openPR["baseRefName"] as? String,
+              let head = openPR["headRefName"] as? String else {
+            throw PRMergeError.invalidGHOutput("gh pr list returned an incomplete pull request.")
+        }
+        guard base == "main", head == branch, prTitle == title,
+              body.trimmingCharacters(in: .whitespacesAndNewlines) == "Closes #\(issueNumber)" else {
+            throw PRMergeError.unexpectedOpenPullRequest(url: url)
         }
         return number
     }
 
-    private static func fetchHeadRefOid(
+    private static func verifyPullRequestReady(
         _ prNumber: Int,
+        issueNumber: Int,
         repository: String,
         runGH: GHCommand.Runner
     ) throws -> String {
-        let result = try runGH(["pr", "view", String(prNumber), "--repo", repository, "--json", "headRefOid"])
+        let result = try runGH([
+            "pr", "view", String(prNumber),
+            "--repo", repository,
+            "--json", "headRefOid,mergeable,reviewDecision,mergeStateStatus,statusCheckRollup,closingIssuesReferences",
+        ])
         guard result.status == 0 else {
             throw ghFailed(result, fallback: "gh pr view failed with status \(result.status).")
         }
         guard let json = try? JSONSerialization.jsonObject(with: Data(result.standardOutput.utf8)) as? [String: Any],
-              let headRefOid = json["headRefOid"] as? String, !headRefOid.isEmpty else {
-            throw PRMergeError.invalidGHOutput("gh pr view did not return headRefOid.")
+              let headRefOid = json["headRefOid"] as? String, !headRefOid.isEmpty,
+              let mergeable = json["mergeable"] as? String,
+              let review = json["reviewDecision"] as? String,
+              let mergeState = json["mergeStateStatus"] as? String,
+              let checks = json["statusCheckRollup"],
+              let references = json["closingIssuesReferences"] as? [[String: Any]] else {
+            throw PRMergeError.invalidGHOutput("gh pr view did not return merge verification fields.")
+        }
+        guard mergeable == "MERGEABLE" else {
+            throw PRMergeError.notMergeable(mergeable)
+        }
+        guard review != "REVIEW_REQUIRED", review != "CHANGES_REQUESTED" else {
+            throw PRMergeError.reviewNotApproved(review)
+        }
+        guard mergeState != "BEHIND", mergeState != "BLOCKED" else {
+            throw PRMergeError.mergeStateNotReady(mergeState)
+        }
+        try verifyChecksPassed(checks)
+        guard containsReference(references, number: issueNumber, repository: repository) else {
+            throw PRMergeError.closingIssueNotLinked(issueNumber: issueNumber)
         }
         return headRefOid
+    }
+
+    private static func verifyChecksPassed(_ rollup: Any) throws {
+        if rollup is NSNull { return }
+        guard let checks = rollup as? [[String: Any]] else {
+            throw PRMergeError.invalidGHOutput("gh pr view returned an invalid statusCheckRollup.")
+        }
+        for check in checks {
+            switch check["__typename"] as? String {
+            case "CheckRun":
+                guard let name = check["name"] as? String, let status = check["status"] as? String else {
+                    throw PRMergeError.invalidGHOutput("gh pr view returned an incomplete check run.")
+                }
+                guard status == "COMPLETED" else {
+                    throw PRMergeError.checksNotPassed("\(name): \(status)")
+                }
+                guard let conclusion = check["conclusion"] as? String, !conclusion.isEmpty else {
+                    throw PRMergeError.invalidGHOutput("gh pr view returned a completed check run without a conclusion.")
+                }
+                guard ["SUCCESS", "NEUTRAL", "SKIPPED"].contains(conclusion) else {
+                    throw PRMergeError.checksNotPassed("\(name): \(conclusion)")
+                }
+            case "StatusContext":
+                guard let context = check["context"] as? String, let state = check["state"] as? String else {
+                    throw PRMergeError.invalidGHOutput("gh pr view returned an incomplete status context.")
+                }
+                guard state == "SUCCESS" else {
+                    throw PRMergeError.checksNotPassed("\(context): \(state)")
+                }
+            default:
+                throw PRMergeError.invalidGHOutput("gh pr view returned an unknown status check type.")
+            }
+        }
     }
 
     private static func mergePullRequest(
@@ -189,7 +267,7 @@ enum PRMerge {
             throw PRMergeError.invalidGHOutput("gh pr view did not return state.")
         }
         guard state == "MERGED" else {
-            throw PRMergeError.verificationFailed("Pull request was not merged: \(state)")
+            throw PRMergeError.pullRequestNotMerged(state: state)
         }
     }
 
@@ -212,9 +290,22 @@ enum PRMerge {
               let references = json["closedByPullRequestsReferences"] as? [[String: Any]] else {
             throw PRMergeError.invalidGHOutput("gh issue view did not return close verification fields.")
         }
-        let closedByMergedPR = references.contains { ($0["number"] as? Int) == mergedPRNumber }
-        guard state == "CLOSED", closedByMergedPR else {
-            throw PRMergeError.verificationFailed("Issue #\(issueNumber) closure by PR #\(mergedPRNumber) was not confirmed.")
+        guard state == "CLOSED", containsReference(references, number: mergedPRNumber, repository: repository) else {
+            throw PRMergeError.issueNotClosedByPullRequest(
+                issueNumber: issueNumber, pullRequestNumber: mergedPRNumber, state: state
+            )
+        }
+    }
+
+    private static func containsReference(_ references: [[String: Any]], number: Int, repository: String) -> Bool {
+        let ownerAndName = repository.split(separator: "/").suffix(2).joined(separator: "/")
+        return references.contains { reference in
+            guard reference["number"] as? Int == number,
+                  let repo = reference["repository"] as? [String: Any],
+                  let name = repo["name"] as? String,
+                  let owner = repo["owner"] as? [String: Any],
+                  let login = owner["login"] as? String else { return false }
+            return "\(login)/\(name)".caseInsensitiveCompare(ownerAndName) == .orderedSame
         }
     }
 
