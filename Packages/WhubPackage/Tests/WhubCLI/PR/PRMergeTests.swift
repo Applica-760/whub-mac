@@ -5,10 +5,7 @@ import Testing
 // エラー時は理由を標準エラーに出して `exit 1`、引数過不足時は `usage` を標準エラーに出して `exit 2`（CLI入口の結合テストは WhubCLIIntegrationTests）。
 // PR-F-012：`whub pr merge "Project名" "Issue番号"` で、指定した Issue の PR マージから親リポジトリの `main` 同期まで完了できる（成功時は標準出力なしで `exit 0`）。
 // 未検証：標準出力なしと `exit 0`・引数過不足時の `exit 2`（WhubCLIIntegrationTests で検証）。
-// PR-F-030：対象の worktree が存在しない、現在ブランチが `issue/ISSUE` でない、または未コミットの変更・未追跡ファイルがあれば、マージ前にエラー。
-// PR-F-031：親リポジトリが `main` ブランチでない、未コミットの変更がある、または `git fetch origin` 後にローカル `main` に `origin/main` 未反映のコミット（`ahead`・`diverged`）があれば、マージ前にエラー。
 // PR-F-015：対象リポジトリで `issue/ISSUE` のオープン中の PR を1件に特定できなければ、または期待形式（`base=main`、タイトル＝Issue のタイトル、本文＝`Closes #ISSUE`）と一致しなければ、マージ前にエラー。
-// PR-F-032：対象 worktree の `HEAD` と対象 PR の `headRefOid` が一致しなければ、マージ前にエラー。
 // PR-F-016：マージ直前の `mergeable` が `MERGEABLE` 以外（`CONFLICTING`・`UNKNOWN`）なら、その判定を示してマージ前にエラー。
 // PR-F-017：レビュー承認不足（`reviewDecision` が `REVIEW_REQUIRED`・`CHANGES_REQUESTED`）または保護・追従条件未達（`mergeStateStatus` が `BEHIND`・`BLOCKED`）なら、不足している条件を示してマージ前にエラー（レビュー未設定の空文字は通過）。
 // PR-F-018：`statusCheckRollup` に実行中または未通過の CI チェックがあれば、その状態を示し、待機せずマージ前にエラー（チェック 0 件は通過）。
@@ -17,7 +14,7 @@ import Testing
 // PR-F-023：マージ実行後に対象 Issue が `CLOSED` になり、`closedByPullRequestsReferences` にマージした PR が含まれることを確認できなければ、エラー。
 // PR-F-025：マージまたは前後の確認に失敗したら、worktree とブランチを保持してエラー。
 // 廃止（欠番）：PR-F-020、PR-F-024（#173 の `Closes #ISSUE` 固定方針に合わせ `Refs #ISSUE` を対象外としたため）
-// 未作成：PR-F-015〜PR-F-019、PR-F-022、PR-F-023、PR-F-025、PR-F-030〜PR-F-032
+// 未作成：PR-F-015〜PR-F-019、PR-F-022、PR-F-023、PR-F-025
 @Suite @MainActor struct PRMergeTests {
     private let projectName = "fixture-project"
     private let repository = "fixture-owner/fixture-repository"
