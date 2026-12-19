@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 import WhubAgent
@@ -28,11 +29,29 @@ struct AgentUsageAdapterTests {
         let weekly = try #require(usage.limits.first { $0.period == .weekly })
 
         // AU-F-005 基準：使用率75%と40%は、それぞれ残量25%と60%になる。
-        #expect(short.remainingPercent == 25)
-        #expect(weekly.remainingPercent == 60)
+        #expect([short.remainingPercent, weekly.remainingPercent] == UsageCLITestData.remaining)
 
         // AU-F-006 基準：各枠のリセット時刻をUnix秒から復元する。
-        #expect(short.resetsAt == Date(timeIntervalSince1970: 1_800_000_000))
-        #expect(weekly.resetsAt == Date(timeIntervalSince1970: 1_800_345_600))
+        #expect(short.resetsAt == Date(timeIntervalSince1970: UsageCLITestData.fiveHourReset))
+        #expect(weekly.resetsAt == Date(timeIntervalSince1970: UsageCLITestData.weeklyReset))
+    }
+
+    // AU-N-003：取得の成否にかかわらず、取得用の子プロセスは終了する。
+    @Test(arguments: [false, true])
+    func usageProcessExitsAfterResponse(fails: Bool) async throws {
+        try await withUsageCLI(codexUsageCLI) { executable in
+            let controls = UsageCLIControls(executable: executable)
+            let adapter = CodexUsageAdapter(executable: executable)
+            if fails {
+                try controls.failNextRequest()
+                await #expect(throws: (any Error).self) { try await adapter.fetch() }
+            } else {
+                _ = try await adapter.fetch()
+            }
+            let pids = controls.requestPIDs
+            try #require(pids.count == 1)
+            let pid = try #require(pids.first)
+            #expect(await testEventually { kill(pid, 0) == -1 && errno == ESRCH })
+        }
     }
 }

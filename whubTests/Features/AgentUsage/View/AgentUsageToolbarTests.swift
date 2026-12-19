@@ -6,7 +6,7 @@ import Testing
 // AU-F-017：一度も取得できていない利用枠と、取得した残量が0%の利用枠を見分けられる。
 // AU-F-018：更新に失敗すると、表示中の残量が前回取得した古い値だと分かる。
 // AU-D-002：4サービスの利用枠を共通モデルと共通UIで表示し、ViewにCLI固有の取得・変換処理を置かない。
-// 未作成：AU-F-016・AU-F-018・AU-D-002
+// 未作成：AU-F-016・AU-D-002
 // 設計レビュー：AU-D-002。
 @Suite @MainActor
 struct AgentUsageToolbarTests {
@@ -19,7 +19,7 @@ struct AgentUsageToolbarTests {
 
             let bars = AgentUsageIndicator(usage: store.codexUsage).bars
             #expect(bars.map(\.label) == ["5h", "週"])
-            #expect(bars.map(\.remainingPercent) == [25, 60])
+            #expect(bars.map(\.remainingPercent) == UsageCLITestData.remaining)
         }
     }
 
@@ -28,5 +28,18 @@ struct AgentUsageToolbarTests {
         let empty = AgentUsageBar(label: "5h", remainingPercent: 0, tint: .green)
         #expect(missing.valueLabel == "—")
         #expect(empty.valueLabel == "0%")
+    }
+
+    @Test func staleUsageKeepsTheBarsAndExposesAStatusLabel() async throws {
+        try await withUsageCLI(codexUsageCLI) { executable in
+            let usage = try await CodexUsageAdapter(executable: executable).fetch()
+            let fresh = AgentUsageIndicator(usage: usage)
+            let stale = AgentUsageIndicator(usage: usage, isStale: true)
+
+            // AU-F-018 基準：残量を表示し続け、古い値と分かるラベルを添える。
+            #expect(stale.bars.map(\.remainingPercent) == UsageCLITestData.remaining)
+            #expect(fresh.staleStatusLabel == nil)
+            #expect(stale.staleStatusLabel?.isEmpty == false)
+        }
     }
 }
