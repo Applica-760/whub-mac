@@ -49,4 +49,19 @@ import Testing
         #expect(error?.errorDescription?.contains("Issue was not found: 182") == true)
         #expect(optionValue("--repo", in: missingArgs) == repository)
     }
+
+    @Test(arguments: [
+        (Int32(4), "You are not logged into any GitHub hosts."),
+        (Int32(1), "error connecting to api.github.com"),
+    ])
+    func reportsIssueLookupFailureFromGH(_ status: Int32, reason: String) {
+        // PR-F-014 基準：認証・通信エラーを Issue 不在として扱わず、gh が返した理由を示す。
+        let error = #expect(throws: GHCommandError.self) {
+            _ = try GHCommand.fetchIssueTitle(182, repository: repository) { _ in
+                GHCommandResult(status: status, standardError: reason)
+            }
+        }
+        #expect(error == .issueLookupFailed(reason))
+        #expect(error?.errorDescription == reason)
+    }
 }

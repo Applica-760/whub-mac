@@ -61,7 +61,6 @@ private enum DirtyProjectState {
     }
 
     // PR-F-014：Project の GitURL から指定の Issue を確認できなければ、マージ前にエラー。
-    // 未検証：認証や通信の失敗で Issue を確認できない場合。
     @Test func rejectsMissingIssueBeforeMergeAndPreservesRepositoryState() throws {
         let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
