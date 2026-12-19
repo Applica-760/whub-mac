@@ -8,10 +8,20 @@ enum PRMergeError: LocalizedError, Equatable {
     case invalidIssueNumber(String)
     case issueNotFound(Int)
     case issueLookupFailed(String)
-    case invalidTarget(String)
     case ghCommandFailed(String)
     case invalidGHOutput(String)
     case verificationFailed(String)
+
+    init(_ error: IssueTargetError) {
+        switch error {
+        case let .projectNotFound(name): self = .projectNotFound(name)
+        case let .missingGitURL(name): self = .missingGitURL(name)
+        case let .invalidIssueNumber(raw): self = .invalidIssueNumber(raw)
+        case let .issueNotFound(number): self = .issueNotFound(number)
+        case let .issueLookupFailed(reason): self = .issueLookupFailed(reason)
+        case let .invalidGHOutput(reason): self = .invalidGHOutput(reason)
+        }
+    }
 
     var errorDescription: String? {
         switch self {
@@ -20,7 +30,6 @@ enum PRMergeError: LocalizedError, Equatable {
         case let .invalidIssueNumber(raw): "Issue number must be a positive integer: \(raw)"
         case let .issueNotFound(number): "Issue was not found: \(number)"
         case let .issueLookupFailed(reason): reason
-        case let .invalidTarget(reason): reason
         case let .ghCommandFailed(reason): reason
         case let .invalidGHOutput(reason): reason
         case let .verificationFailed(reason): reason
@@ -30,13 +39,6 @@ enum PRMergeError: LocalizedError, Equatable {
 
 @MainActor
 enum PRMerge {
-    private struct Target {
-        let issueNumber: Int
-        let repository: String
-        let projectPath: String
-        let branch: String
-    }
-
     static func run(
         projectName: String,
         issueNumber: String,
@@ -44,11 +46,16 @@ enum PRMerge {
         runGH: GHCommand.Runner = GHCommand.run
     ) throws {
         let container = try makeContainer()
-        let target = try resolveTarget(
-            projectName: projectName,
-            issueNumber: issueNumber,
-            store: ProjectStore(context: container.mainContext)
-        )
+        let target = try mapTargetError {
+            try IssueTarget.resolve(
+                projectName: projectName,
+                issueNumber: issueNumber,
+                store: ProjectStore(context: container.mainContext)
+            )
+        }
+        _ = try mapTargetError {
+            try IssueTarget.fetchIssueTitle(target.issueNumber, repository: target.repository, runGH: runGH)
+        }
         let prNumber = try findOpenPullRequestNumber(target, runGH: runGH)
         let headRefOid = try fetchHeadRefOid(prNumber, repository: target.repository, runGH: runGH)
         try mergePullRequest(prNumber, headRefOid: headRefOid, repository: target.repository, runGH: runGH)
@@ -57,33 +64,16 @@ enum PRMerge {
         try syncProjectMain(at: target.projectPath)
     }
 
-    private static func resolveTarget(
-        projectName: String,
-        issueNumber: String,
-        store: ProjectStore
-    ) throws -> Target {
-        guard let project = try store.fetchProjects().first(where: { $0.name == projectName && $0.host is LocalHost }),
-              let gitURL = project.gitURL?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !gitURL.isEmpty,
-              let number = Int(issueNumber), number > 0 else {
-            throw PRMergeError.invalidTarget("Invalid project or issue target: \(projectName) \(issueNumber)")
+    private static func mapTargetError<T>(_ operation: () throws -> T) throws -> T {
+        do {
+            return try operation()
+        } catch let error as IssueTargetError {
+            throw PRMergeError(error)
         }
-        return Target(
-            issueNumber: number,
-            repository: repositoryArgument(from: gitURL),
-            projectPath: project.path,
-            branch: "issue/\(number)"
-        )
-    }
-
-    private static func repositoryArgument(from gitURL: String) -> String {
-        guard let url = URL(string: gitURL), let host = url.host() else { return gitURL }
-        let repositoryURL = url.pathExtension == "git" ? url.deletingPathExtension() : url
-        return host + repositoryURL.path()
     }
 
     private static func findOpenPullRequestNumber(
-        _ target: Target,
+        _ target: IssueTarget,
         runGH: GHCommand.Runner
     ) throws -> Int {
         let result = try runGH([
