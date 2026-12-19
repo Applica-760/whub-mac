@@ -4,31 +4,45 @@ import WhubAgent
 
 @MainActor
 final class AgentUsageStore: ObservableObject {
-    static let shared = AgentUsageStore(codex: CodexUsageAdapter(), claudeCode: ClaudeCodeUsageAdapter())
+    static let shared = AgentUsageStore(codex: CodexUsageAdapter(), claudeCode: ClaudeCodeUsageAdapter(),
+                                        antigravity: AntigravityUsageAdapter(), copilot: CopilotUsageAdapter())
 
     @Published private var results: [AgentKind: (usage: AgentUsage, isStale: Bool)] = [:]
 
     var codexUsage: AgentUsage? { results[.codex]?.usage }
     var claudeCodeUsage: AgentUsage? { results[.claudeCode]?.usage }
-    var isCodexUsageStale: Bool { results[.codex]?.isStale ?? false }
-    var isClaudeCodeUsageStale: Bool { results[.claudeCode]?.isStale ?? false }
+    var copilotUsage: AgentUsage? { results[.copilot]?.usage }
+    var isCodexUsageStale: Bool { isUsageStale(for: .codex) }
+    var agents: [AgentKind] { AgentKind.allCases.filter { fetchers[$0] != nil } }
 
-    private let codex: CodexUsageAdapter
-    private let claudeCode: ClaudeCodeUsageAdapter?
+    private let fetchers: [AgentKind: @MainActor () async throws -> AgentUsage]
     private let logger = Logger(subsystem: "whub.agentusage", category: "refresh")
     private var startupRequested = false
     private var latestRefresh: [AgentKind: Task<Void, Never>] = [:]
 
-    init(codex: CodexUsageAdapter, claudeCode: ClaudeCodeUsageAdapter? = nil) {
-        self.codex = codex
-        self.claudeCode = claudeCode
+    init(codex: CodexUsageAdapter, claudeCode: ClaudeCodeUsageAdapter? = nil,
+         antigravity: AntigravityUsageAdapter? = nil, copilot: CopilotUsageAdapter? = nil) {
+        var fetchers: [AgentKind: @MainActor () async throws -> AgentUsage] = [.codex: codex.fetch]
+        if let claudeCode { fetchers[.claudeCode] = claudeCode.fetch }
+        if let antigravity { fetchers[.antigravity] = antigravity.fetch }
+        if let copilot { fetchers[.copilot] = copilot.fetch }
+        self.fetchers = fetchers
+    }
+
+    func usage(for agent: AgentKind) -> AgentUsage? {
+        results[agent]?.usage
+    }
+
+    func isUsageStale(for agent: AgentKind) -> Bool {
+        results[agent]?.isStale ?? false
     }
 
     func loadOnStartup() async {
         guard !startupRequested else { return }
         startupRequested = true
-        await enqueueRefresh(for: .codex)?.value
-        await enqueueRefresh(for: .claudeCode)?.value
+        for agent in agents {
+            await enqueueRefresh(for: agent)?.value
+        }
     }
 
     func refreshAfterResponse(from agent: AgentKind) {
@@ -36,15 +50,7 @@ final class AgentUsageStore: ObservableObject {
     }
 
     private func enqueueRefresh(for agent: AgentKind) -> Task<Void, Never>? {
-        let fetch: @MainActor () async throws -> AgentUsage
-        switch agent {
-        case .codex: fetch = codex.fetch
-        case .claudeCode:
-            guard let claudeCode else { return nil }
-            fetch = claudeCode.fetch
-        case .antigravity, .copilot: return nil
-        }
-
+        guard let fetch = fetchers[agent] else { return nil }
         let previous = latestRefresh[agent]
         let refresh = Task { [weak self] in
             await previous?.value

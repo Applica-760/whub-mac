@@ -17,6 +17,9 @@ enum UsageCLITestData {
     static let claudeWeeklyUsed = 75.0
     static let claudeRemaining: [Double?] = [67.5, 25]
     static let claudeOtherUsed = 100
+    static let agyRemaining: [Double?] = [37.5, 80]
+    static let copilotRemaining = 62.5
+    static let copilotReset: TimeInterval = 1_800_000_000
     static let fiveHourReset: TimeInterval = 1_800_000_000
     static let weeklyReset: TimeInterval = 1_800_345_600
     static let turns = 2
@@ -129,4 +132,71 @@ func claudeUsageCLI(fractionalSeconds: Bool = false) -> String {
     })
     sys.stdin.read()
     """
+}
+
+func agyUsageCLI() -> String {
+    let formatter = ISO8601DateFormatter()
+    let shortReset = formatter.string(from: Date(timeIntervalSince1970: UsageCLITestData.fiveHourReset))
+    let weeklyReset = formatter.string(from: Date(timeIntervalSince1970: UsageCLITestData.weeklyReset))
+    return """
+    #!/usr/bin/python3 -I
+    import json, sys
+
+    if sys.argv[1:] != ["usage", "--json"]:
+        sys.exit(1)
+
+    def bucket(id, name, window, remaining, reset):
+        return {"id": id, "name": name, "window": window, "remaining_fraction": remaining, "reset_time": reset}
+
+    groups = [
+        {"name": "Claude and GPT models", "buckets": [
+            bucket("3p-weekly", "Weekly", "weekly", 0.1, "\(weeklyReset)"),
+            bucket("3p-5h", "5-hour", "5h", 0.2, "\(shortReset)")
+        ]},
+        {"name": "Gemini Models", "buckets": [
+            bucket("gemini-weekly", "Weekly", "weekly", 0.8, "\(weeklyReset)"),
+            bucket("gemini-5h", "5-hour", "5h", 0.375, "\(shortReset)")
+        ]}
+    ]
+    print(json.dumps({"command": {"data": {"groups": groups}}}))
+    """
+}
+
+func copilotUsageCLI(tokenBasedBilling: Bool = true) -> String {
+    let reset = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: UsageCLITestData.copilotReset))
+    return #"""
+    #!/usr/bin/python3 -I
+    import json, sys
+
+    stream = sys.stdin.buffer
+    headers = {}
+    while (line := stream.readline()) != b"\r\n":
+        if not line:
+            sys.exit(1)
+        name, value = line.split(b":", 1)
+        headers[name.lower()] = value.strip()
+    request = json.loads(stream.read(int(headers[b"content-length"])))
+    if request["jsonrpc"] != "2.0" or request["method"] != "account.getQuota":
+        sys.exit(1)
+
+    quota = {
+        "hasQuota": True,
+        "isUnlimitedEntitlement": False,
+        "tokenBasedBilling": \#(tokenBasedBilling ? "True" : "False"),
+        "entitlementRequests": 1000,
+        "usedRequests": 250,
+        "remainingPercentage": \#(UsageCLITestData.copilotRemaining),
+        "resetDate": "\#(reset)"
+    }
+    snapshots = {
+        "chat": {**quota, "remainingPercentage": 88},
+        "completions": {**quota, "remainingPercentage": 99},
+        "premium_interactions": quota
+    }
+    response = {"jsonrpc": "2.0", "id": request["id"], "result": {"quotaSnapshots": snapshots}}
+    body = json.dumps(response).encode()
+    sys.stdout.buffer.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+    sys.stdout.buffer.flush()
+    stream.read()
+    """#
 }
