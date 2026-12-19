@@ -10,6 +10,16 @@ enum PRMergeError: LocalizedError, Equatable {
     case dirtyProjectRepository(String)
     case mainNotSynced(MainSyncDifference)
     case headCommitMismatch(local: String, pullRequest: String)
+    case openPullRequestNotFound(branch: String)
+    case multipleOpenPullRequests(branch: String, count: Int)
+    case unexpectedOpenPullRequest(url: String)
+    case notMergeable(String)
+    case reviewNotApproved(String)
+    case mergeStateNotReady(String)
+    case checksNotPassed(String)
+    case closingIssueNotLinked(issueNumber: Int)
+    case pullRequestNotMerged(state: String)
+    case issueNotClosedByPullRequest(issueNumber: Int, pullRequestNumber: Int, state: String)
     case ghCommandFailed(String)
     case invalidGHOutput(String)
     case verificationFailed(String)
@@ -25,6 +35,17 @@ enum PRMergeError: LocalizedError, Equatable {
         case .mainNotSynced(.ahead): "Local main is ahead of origin/main."
         case .mainNotSynced(.diverged): "Local main and origin/main have diverged."
         case let .headCommitMismatch(local, pullRequest): "Worktree HEAD (\(local)) does not match pull request head (\(pullRequest))."
+        case let .openPullRequestNotFound(branch): "Open pull request was not found for branch: \(branch)"
+        case let .multipleOpenPullRequests(branch, count): "Multiple open pull requests were found for branch \(branch): \(count)"
+        case let .unexpectedOpenPullRequest(url): "Existing open pull request does not match expected format: \(url)"
+        case let .notMergeable(state): "Pull request is not mergeable: \(state)"
+        case let .reviewNotApproved(decision): "Pull request review requirement is not satisfied: \(decision)"
+        case let .mergeStateNotReady(state): "Pull request merge state is not ready: \(state)"
+        case let .checksNotPassed(summary): "Pull request CI checks are not passed: \(summary)"
+        case let .closingIssueNotLinked(issueNumber): "Pull request closingIssuesReferences does not include issue #\(issueNumber)."
+        case let .pullRequestNotMerged(state): "Pull request was not merged: \(state)"
+        case let .issueNotClosedByPullRequest(issueNumber, pullRequestNumber, state):
+            "Issue #\(issueNumber) was not closed by PR #\(pullRequestNumber) (state: \(state))."
         case let .ghCommandFailed(reason): reason
         case let .invalidGHOutput(reason): reason
         case let .verificationFailed(reason): reason

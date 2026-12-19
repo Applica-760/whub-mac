@@ -2,19 +2,19 @@ import Foundation
 import Testing
 @testable import WhubCLI
 
+private struct PRMergeStubConfig {
+    var reviewDecision = ""
+    var statusCheckRollupJSON = #"[{"__typename":"CheckRun","name":"CI","status":"COMPLETED","conclusion":"SUCCESS"}]"#
+    var mergeStatus: Int32 = 0
+    var mergeError = ""
+    var postMergePRState = "MERGED"
+    var postMergeIssueJSON: String?
+}
+
 // エラー時は理由を標準エラーに出して `exit 1`、引数過不足時は `usage` を標準エラーに出して `exit 2`（CLI入口の結合テストは WhubCLIIntegrationTests）。
 // PR-F-012：`whub pr merge "Project名" "Issue番号"` で、指定した Issue の PR マージから親リポジトリの `main` 同期まで完了できる（成功時は標準出力なしで `exit 0`）。
 // 未検証：標準出力なしと `exit 0`・引数過不足時の `exit 2`（WhubCLIIntegrationTests で検証）。
-// PR-F-015：対象リポジトリで `issue/ISSUE` のオープン中の PR を1件に特定できなければ、または期待形式（`base=main`、タイトル＝Issue のタイトル、本文＝`Closes #ISSUE`）と一致しなければ、マージ前にエラー。
-// PR-F-016：マージ直前の `mergeable` が `MERGEABLE` 以外（`CONFLICTING`・`UNKNOWN`）なら、その判定を示してマージ前にエラー。
-// PR-F-017：レビュー承認不足（`reviewDecision` が `REVIEW_REQUIRED`・`CHANGES_REQUESTED`）または保護・追従条件未達（`mergeStateStatus` が `BEHIND`・`BLOCKED`）なら、不足している条件を示してマージ前にエラー（レビュー未設定の空文字は通過）。
-// PR-F-018：`statusCheckRollup` に実行中または未通過の CI チェックがあれば、その状態を示し、待機せずマージ前にエラー（チェック 0 件は通過）。
-// PR-F-019：対象 PR の `closingIssuesReferences` に対象リポジトリの指定 Issue がなければ、マージ前にエラー。
-// PR-F-022：マージ実行後に PR が `MERGED` になったことを確認できなければ、その状態を示してエラー。
-// PR-F-023：マージ実行後に対象 Issue が `CLOSED` になり、`closedByPullRequestsReferences` にマージした PR が含まれることを確認できなければ、エラー。
-// PR-F-025：マージまたは前後の確認に失敗したら、worktree とブランチを保持してエラー。
 // 廃止（欠番）：PR-F-020、PR-F-024（#173 の `Closes #ISSUE` 固定方針に合わせ `Refs #ISSUE` を対象外としたため）
-// 未作成：PR-F-015〜PR-F-019、PR-F-022、PR-F-023、PR-F-025
 @Suite @MainActor struct PRMergeTests {
     private let projectName = "fixture-project"
     private let repository = "fixture-owner/fixture-repository"
@@ -86,17 +86,12 @@ import Testing
         try GitCommand.run(["push", "-q", "origin", worktree.branch], at: worktree.url.path)
         let worktreeHead = try fixture.revParse("HEAD", at: worktree.url)
 
+        let config = PRMergeStubConfig(reviewDecision: "APPROVED", statusCheckRollupJSON: "[]")
         try PRMerge.run(
             projectName: projectName,
             issueNumber: issueNumber,
             makeContainer: { fixture.container },
-            runGH: stubPRMergeGH(
-                fixture: fixture,
-                branch: worktree.branch,
-                headRefOid: worktreeHead,
-                reviewDecision: "APPROVED",
-                statusCheckRollupJSON: "[]"
-            )
+            runGH: stubPRMergeGH(fixture: fixture, branch: worktree.branch, headRefOid: worktreeHead, config: config)
         )
 
         // PR-F-012・PR-F-033 基準：origin/main が先行していても、APPROVED・CI 0件の MERGEABLE な PR をマージし親 main を最新へ同期できる。
@@ -106,12 +101,99 @@ import Testing
         try GitCommand.run(["merge-base", "--is-ancestor", worktreeHead, "HEAD"], at: fixture.projectURL.path)
     }
 
+    // PR-F-025：マージまたは前後の確認に失敗したら、worktree とブランチを保持してエラー。
+    @Test func preservesWorktreeAndBranchesWhenMergeCommandFails() throws {
+        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+        defer { fixture.cleanup() }
+
+        let initialMain = try fixture.revParse("main", at: fixture.projectURL)
+        let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
+        try fixture.addCommit("feature.txt", content: "feature", message: "feat:feature", in: worktree.url)
+        try GitCommand.run(["push", "-q", "origin", worktree.branch], at: worktree.url.path)
+        let worktreeHead = try fixture.revParse("HEAD", at: worktree.url)
+
+        let config = PRMergeStubConfig(mergeStatus: 1, mergeError: "GraphQL: Head branch was modified.")
+        // PR-F-025 基準：gh pr merge が失敗したらエラーになり、親 main・worktree・ローカル/リモートブランチを保持する。
+        let error = #expect(throws: PRMergeError.self) {
+            try PRMerge.run(
+                projectName: projectName,
+                issueNumber: issueNumber,
+                makeContainer: { fixture.container },
+                runGH: stubPRMergeGH(fixture: fixture, branch: worktree.branch, headRefOid: worktreeHead, config: config)
+            )
+        }
+        #expect(error == .ghCommandFailed("GraphQL: Head branch was modified."))
+        #expect(try fixture.revParse("main", at: fixture.projectURL) == initialMain)
+        #expect(FileManager.default.fileExists(atPath: worktree.url.path))
+        #expect(try GitCommand.refExists("refs/heads/\(worktree.branch)", at: fixture.projectURL.path))
+        #expect(fixture.remoteBranchExists(worktree.branch))
+    }
+
+    // PR-F-022：マージ実行後に PR が `MERGED` になったことを確認できなければ、その状態を示してエラー。
+    @Test(arguments: ["OPEN", "CLOSED"])
+    func rejectsWhenPRStateIsNotMergedAfterMerge(_ postState: String) throws {
+        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+        defer { fixture.cleanup() }
+
+        let initialMain = try fixture.revParse("main", at: fixture.projectURL)
+        let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
+        try fixture.addCommit("feature.txt", content: "feature", message: "feat:feature", in: worktree.url)
+        try GitCommand.run(["push", "-q", "origin", worktree.branch], at: worktree.url.path)
+        let worktreeHead = try fixture.revParse("HEAD", at: worktree.url)
+
+        let config = PRMergeStubConfig(postMergePRState: postState)
+        // PR-F-022 基準：マージ後の state が MERGED 以外なら状態を示してエラーになり、親 main 同期へ進まず worktree を保持する。
+        let error = #expect(throws: PRMergeError.self) {
+            try PRMerge.run(
+                projectName: projectName,
+                issueNumber: issueNumber,
+                makeContainer: { fixture.container },
+                runGH: stubPRMergeGH(fixture: fixture, branch: worktree.branch, headRefOid: worktreeHead, config: config)
+            )
+        }
+        #expect(error == .pullRequestNotMerged(state: postState))
+        #expect(error?.errorDescription?.contains(postState) == true)
+        #expect(try fixture.revParse("main", at: fixture.projectURL) == initialMain)
+        #expect(FileManager.default.fileExists(atPath: worktree.url.path))
+    }
+
+    // PR-F-023：マージ実行後に対象 Issue が `CLOSED` になり、`closedByPullRequestsReferences` にマージした PR が含まれることを確認できなければ、エラー。
+    @Test(arguments: [
+        (#"{"number":182,"title":"CLI：whub pr merge を実装する","state":"OPEN","closedByPullRequestsReferences":[]}"#, "OPEN"),
+        (#"{"number":182,"title":"CLI：whub pr merge を実装する","state":"CLOSED","closedByPullRequestsReferences":[]}"#, "CLOSED"),
+        (#"{"number":182,"title":"CLI：whub pr merge を実装する","state":"CLOSED","closedByPullRequestsReferences":[{"number":999,"repository":{"name":"fixture-repository","owner":{"login":"fixture-owner"}},"url":"https://github.com/fixture-owner/fixture-repository/pull/999"}]}"#, "CLOSED"),
+        (#"{"number":182,"title":"CLI：whub pr merge を実装する","state":"CLOSED","closedByPullRequestsReferences":[{"number":210,"repository":{"name":"other-repo","owner":{"login":"other-owner"}},"url":"https://github.com/other-owner/other-repo/pull/210"}]}"#, "CLOSED"),
+    ])
+    func rejectsWhenIssueIsNotClosedByMergedPR(_ postIssueJSON: String, expectedState: String) throws {
+        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+        defer { fixture.cleanup() }
+
+        let initialMain = try fixture.revParse("main", at: fixture.projectURL)
+        let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
+        try fixture.addCommit("feature.txt", content: "feature", message: "feat:feature", in: worktree.url)
+        try GitCommand.run(["push", "-q", "origin", worktree.branch], at: worktree.url.path)
+        let worktreeHead = try fixture.revParse("HEAD", at: worktree.url)
+
+        let config = PRMergeStubConfig(postMergeIssueJSON: postIssueJSON)
+        // PR-F-023 基準：Issue が対象リポジトリのマージ済み PR で CLOSED になったと確認できなければエラーになり、親 main を更新せず worktree を保持する。
+        let error = #expect(throws: PRMergeError.self) {
+            try PRMerge.run(
+                projectName: projectName,
+                issueNumber: issueNumber,
+                makeContainer: { fixture.container },
+                runGH: stubPRMergeGH(fixture: fixture, branch: worktree.branch, headRefOid: worktreeHead, config: config)
+            )
+        }
+        #expect(error == .issueNotClosedByPullRequest(issueNumber: 182, pullRequestNumber: prNumber, state: expectedState))
+        #expect(try fixture.revParse("main", at: fixture.projectURL) == initialMain)
+        #expect(FileManager.default.fileExists(atPath: worktree.url.path))
+    }
+
     private func stubPRMergeGH(
         fixture: ProjectRepositoryFixture,
         branch: String,
         headRefOid: String,
-        reviewDecision: String = "",
-        statusCheckRollupJSON: String = #"[{"__typename":"CheckRun","name":"CI","status":"COMPLETED","conclusion":"SUCCESS"}]"#,
+        config: PRMergeStubConfig = PRMergeStubConfig(),
         onCall: (([String]) -> Void)? = nil
     ) -> GHCommand.Runner {
         var didMerge = false
@@ -120,22 +202,22 @@ import Testing
         return { arguments in
             onCall?(arguments)
             if arguments.starts(with: ["issue", "view"]) {
-                return GHCommandResult(status: 0, standardOutput: issueViewJSON(merged: didMerge, prURL: prURL))
+                let output = didMerge ? (config.postMergeIssueJSON ?? issueViewJSON(merged: true, prURL: prURL)) : issueViewJSON(merged: false, prURL: prURL)
+                return GHCommandResult(status: 0, standardOutput: output)
             }
             if arguments.starts(with: ["pr", "list"]) {
                 return GHCommandResult(status: 0, standardOutput: didMerge ? "[]" : prListJSON)
             }
             if arguments.starts(with: ["pr", "view"]) {
-                let json = prViewJSON(
-                    merged: didMerge,
-                    prURL: prURL,
-                    headRefOid: headRefOid,
-                    reviewDecision: reviewDecision,
-                    statusCheckRollupJSON: statusCheckRollupJSON
+                return GHCommandResult(
+                    status: 0,
+                    standardOutput: prViewJSON(merged: didMerge, prURL: prURL, headRefOid: headRefOid, config: config)
                 )
-                return GHCommandResult(status: 0, standardOutput: json)
             }
             if arguments.starts(with: ["pr", "merge"]) {
+                guard config.mergeStatus == 0 else {
+                    return GHCommandResult(status: config.mergeStatus, standardError: config.mergeError)
+                }
                 try fixture.mergeOriginBranchIntoMain(branch, message: "Merge pull request #\(prNumber)")
                 didMerge = true
                 return GHCommandResult(status: 0)
@@ -156,13 +238,12 @@ import Testing
         merged: Bool,
         prURL: String,
         headRefOid: String,
-        reviewDecision: String,
-        statusCheckRollupJSON: String
+        config: PRMergeStubConfig
     ) -> String {
-        let state = merged ? "MERGED" : "OPEN"
+        let state = merged ? config.postMergePRState : "OPEN"
         let mergeable = merged ? "UNKNOWN" : "MERGEABLE"
         let mergeStateStatus = merged ? "UNKNOWN" : "CLEAN"
         let closingRef = #"[{"number":182,"repository":{"name":"fixture-repository","owner":{"login":"fixture-owner"}},"url":"https://github.com/\#(repository)/issues/182"}]"#
-        return #"{"number":\#(prNumber),"url":"\#(prURL)","state":"\#(state)","mergeable":"\#(mergeable)","mergeStateStatus":"\#(mergeStateStatus)","reviewDecision":"\#(reviewDecision)","statusCheckRollup":\#(statusCheckRollupJSON),"headRefOid":"\#(headRefOid)","closingIssuesReferences":\#(closingRef)}"#
+        return #"{"number":\#(prNumber),"url":"\#(prURL)","state":"\#(state)","mergeable":"\#(mergeable)","mergeStateStatus":"\#(mergeStateStatus)","reviewDecision":"\#(config.reviewDecision)","statusCheckRollup":\#(config.statusCheckRollupJSON),"headRefOid":"\#(headRefOid)","closingIssuesReferences":\#(closingRef)}"#
     }
 }
