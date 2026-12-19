@@ -29,9 +29,10 @@ final class CopilotClient {
     private var nextID = 0
     private var pending: [Int: PendingRequest] = [:]
 
-    init(executable: String?) {
+    init(executable: String?, headless: Bool = false) {
+        let arguments = headless ? ["--headless", "--stdio", "--no-auto-update", "--disable-builtin-mcps"] : ["--acp"]
         let process = AgentProcess(.init(name: "Copilot", executableName: "copilot", executable: executable,
-                                         arguments: ["--acp"]))
+                                         arguments: arguments), framing: headless ? .contentLength : .line)
         transport = .process(process)
         process.onLine = { [weak self] line in try self?.receive(line) }
         process.onExit = { [weak self] reason in self?.disconnect(reason: reason) }
@@ -67,14 +68,14 @@ final class CopilotClient {
             }
         }
         guard let message = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw AgentError(.adapterFailed, "CopilotのACP応答形式が不正です。")
+            throw AgentError(.adapterFailed, "Copilotの応答形式が不正です。")
         }
         if let error = message["error"] as? [String: Any],
            let code = error["code"] as? Int, let reason = error["message"] as? String {
             throw RPCError(code: code, message: reason)
         }
         guard let result = message["result"] as? [String: Any] else {
-            throw AgentError(.adapterFailed, "CopilotのACP応答に結果がありません。")
+            throw AgentError(.adapterFailed, "Copilotの応答に結果がありません。")
         }
         return result
     }
@@ -94,7 +95,7 @@ final class CopilotClient {
     private func receive(_ line: Data) throws {
         guard let message = try JSONSerialization.jsonObject(with: line) as? [String: Any],
               message["jsonrpc"] as? String == "2.0" else {
-            throw AgentError(.adapterFailed, "Copilotから不正なACPメッセージを受信しました。")
+            throw AgentError(.adapterFailed, "Copilotから不正なJSON-RPCメッセージを受信しました。")
         }
         if let method = message["method"] as? String {
             if let id = message["id"] {
