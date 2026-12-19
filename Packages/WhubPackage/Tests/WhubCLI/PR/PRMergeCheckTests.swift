@@ -171,6 +171,18 @@ private struct PRCheckStubConfig {
         (#"[{"__typename":"CheckRun","name":"SwiftLint","status":"COMPLETED","conclusion":"FAILURE"}]"#, "FAILURE"),
         (#"[{"__typename":"StatusContext","context":"ci/build","state":"PENDING"}]"#, "PENDING"),
         (#"[{"__typename":"StatusContext","context":"ci/build","state":"FAILURE"}]"#, "FAILURE"),
+        (#"""
+        [
+          {"__typename":"CheckRun","name":"SwiftLint","status":"COMPLETED","conclusion":"SUCCESS"},
+          {"__typename":"StatusContext","context":"ci/build","state":"PENDING"}
+        ]
+        """#, "PENDING"),
+        (#"""
+        [
+          {"__typename":"StatusContext","context":"ci/build","state":"SUCCESS"},
+          {"__typename":"CheckRun","name":"whubTests","status":"COMPLETED","conclusion":"FAILURE"}
+        ]
+        """#, "FAILURE"),
     ])
     func rejectsIncompleteOrFailedChecksWithoutWaiting(_ checksJSON: String, expectedState: String) throws {
         let (fixture, worktreeHead) = try makePushedWorktree()
@@ -178,7 +190,7 @@ private struct PRCheckStubConfig {
         var prViewCount = 0
         var calledMerge = false
 
-        // PR-F-018 基準：CI が実行中または失敗なら状態を示し、待機・再問い合わせせずマージ前にエラー。
+        // PR-F-018 基準：実行中または失敗の CI が1件でもあれば状態を示し、待機・再問い合わせせずマージ前にエラー。
         let error = #expect(throws: PRMergeError.self) {
             try PRMerge.run(
                 projectName: projectName,
