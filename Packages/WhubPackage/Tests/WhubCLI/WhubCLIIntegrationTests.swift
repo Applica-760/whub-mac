@@ -79,6 +79,57 @@ import WhubCore
         #expect(result.standardError.contains("whub pr create <Project.name> <Issue.number>"))
     }
 
+    // PR-F-012：CLI からマージと親 main の同期を実行し、標準出力なしで終了する。
+    @Test @MainActor func prMergeSyncsProjectMainWithoutStdout() throws {
+        let paths = try registerProject(gitURL: "https://github.com/\(repository).git", issueNumber: 182)
+        try prepareWorktree(projectPath: paths.projectPath, worktreePath: paths.worktreePath, branch: "issue/182")
+        try GitCommand.run(["push", "-q", "origin", "issue/182"], at: paths.worktreePath)
+        let seedPath = home.appendingPathComponent("seed").path
+        try GitCommand.run(["fetch", "-q", "origin", "issue/182"], at: seedPath)
+        try GitCommand.run(["merge", "-q", "--no-ff", "-m", "Merge pull request #210", "FETCH_HEAD"], at: seedPath)
+        try GitCommand.run(["push", "-q", "origin", "main"], at: seedPath)
+
+        let head = try GitCommand.run(["rev-parse", "HEAD"], at: paths.worktreePath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let prURL = "https://github.com/\(repository)/pull/210"
+        let repoJSON = #"{"name":"fixture-repository","owner":{"login":"fixture-owner"}}"#
+        let ghScript = #"""
+        #!/bin/sh
+        case "$1 $2" in
+          "issue view")
+            case "$*" in
+              *closedByPullRequestsReferences) printf '%s\n' '{"state":"CLOSED","closedByPullRequestsReferences":[{"number":210,"repository":\#(repoJSON)}]}' ;;
+              *) printf '%s\n' '{"number":182,"title":"Merge feature"}' ;;
+            esac ;;
+          "pr list") printf '%s\n' '[{"number":210,"url":"\#(prURL)","title":"Merge feature","body":"Closes #182","baseRefName":"main","headRefName":"issue/182"}]' ;;
+          "pr view")
+            case "$*" in
+              *"--json state") printf '%s\n' '{"state":"MERGED"}' ;;
+              *) printf '%s\n' '{"headRefOid":"\#(head)","mergeable":"MERGEABLE","reviewDecision":"","mergeStateStatus":"CLEAN","statusCheckRollup":[],"closingIssuesReferences":[{"number":182,"repository":\#(repoJSON)}]}' ;;
+            esac ;;
+          "pr merge") : > pr-merge-called ;;
+          *) printf 'Unexpected gh call: %s\n' "$*" >&2; exit 1 ;;
+        esac
+        """#
+
+        let result = try runWhub(["pr", "merge", projectName, "182"], ghScript: ghScript)
+
+        try #require(result.exitedNormally && result.status == 0, "\(result.standardError)")
+        #expect(result.standardOutput.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: home.appendingPathComponent("pr-merge-called").path))
+        try GitCommand.run(["merge-base", "--is-ancestor", head, "main"], at: paths.projectPath)
+    }
+
+    // PR-F-012：引数過不足は使用法を標準エラーに出して exit 2。
+    @Test(arguments: [[], ["182", "--merge"]])
+    func prMergeRejectsMissingOrExtraArgumentsWithUsage(_ issueArguments: [String]) throws {
+        let result = try runWhub(["pr", "merge", projectName] + issueArguments)
+
+        #expect(result.exitedNormally && result.status == 2)
+        #expect(result.standardOutput.isEmpty)
+        #expect(result.standardError.contains("whub pr merge <Project.name> <Issue.number>"))
+    }
+
     @MainActor
     @discardableResult
     private func registerProject(gitURL: String, issueNumber: Int = 170) throws -> (projectPath: String, worktreePath: String) {

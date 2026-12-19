@@ -1,10 +1,12 @@
 import Foundation
 import SwiftData
 
-public enum ProjectStoreError: LocalizedError {
+public enum ProjectStoreError: LocalizedError, Equatable {
     case nameRequired
     case duplicateName(String)
     case invalidName
+    case projectNotFound(String)
+    case missingGitURL(String)
     case directoryNotFound(String)
     case remoteCheckFailed(String)
 
@@ -16,6 +18,10 @@ public enum ProjectStoreError: LocalizedError {
             "A project named \(name) already exists on this host."
         case .invalidName:
             "Project name must be one directory name."
+        case let .projectNotFound(name):
+            "Project was not found: \(name)"
+        case let .missingGitURL(name):
+            "Project Git URL is not configured: \(name)"
         case let .directoryNotFound(path):
             "Project directory was not found: \(path)"
         case let .remoteCheckFailed(name):
@@ -45,6 +51,13 @@ public struct ProjectStore {
 
     public func fetchProjects() throws -> [Project] {
         try context.fetch(FetchDescriptor(sortBy: [SortDescriptor(\Project.name)]))
+    }
+
+    public func localProject(named name: String) throws -> Project {
+        guard let project = try fetchProjects().first(where: { $0.name == name && $0.host is LocalHost }) else {
+            throw ProjectStoreError.projectNotFound(name)
+        }
+        return project
     }
 
     /// The loader returns immediate directory names only; retrieval failures must throw.
