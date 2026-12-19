@@ -22,6 +22,12 @@ func run() throws {
         try PRCreate.run(projectName: operands[0], issueNumber: operands[1])
         return
     }
+    if arguments.starts(with: ["pr", "merge"]) {
+        let operands = Array(arguments.dropFirst(2))
+        guard operands.count == 2 else { throw CLIError.usage }
+        try PRMerge.run(projectName: operands[0], issueNumber: operands[1])
+        return
+    }
     if arguments == ["projects"] {
         try printProjects()
         return
@@ -49,6 +55,7 @@ do {
         + "       whub host <Host.name>\n"
         + "       whub wt create <Project.name> <Issue.number>\n"
         + "       whub pr create <Project.name> <Issue.number>\n"
+        + "       whub pr merge <Project.name> <Issue.number>\n"
     FileHandle.standardError.write(Data(usage.utf8))
     exit(2)
 } catch {
