@@ -1,14 +1,38 @@
+import Foundation
 import Testing
+import WhubAgent
+@testable import whub
 
-// AU-F-001：Codexの全体枠が単一枠と複数枠の両方に含まれても、5時間・週間の残量率をそれぞれ1件だけ取得できる。
 // AU-F-002：Claude Codeのモデル別枠や追加利用枠があっても、全体の5時間・週間の残量率を取得できる。
 // AU-F-003：AgyはGemini Modelsの5時間・週間の残量率だけを取得し、Claude and GPT modelsの値を含めない。
 // AU-F-004：Copilotは月間AIクレジットの残量率を取得し、会話のコンテキスト残量や従来のリクエスト回数と混同しない。
 // AU-F-005：同じ残量なら、使用率75%・残量比0.25・残量率25%のどの形式で報告されても、残量率は25%になる。
 // AU-F-006：サービスから通知されたリセット時刻を、該当する利用枠の日時として取得できる。
 // AU-D-001：各CLI固有の取得と変換をAdapterに集約し、WhubAgentの既存の通信・解析処理を活用する。
-// 未作成：AU-F-001〜AU-F-006、AU-D-001
+// 未作成：AU-F-002〜AU-F-004、AU-D-001
+// 未検証：AU-F-005・AU-F-006のClaude Code・Agy・Copilot分。Codex分はcodexAccountLimitsで検証。
 // 設計レビュー：AU-D-001。
 // 実機確認：AU-F-001〜AU-F-006は各CLIの実際の応答と照合する。Copilotの絶対量の単位は未確認。
-@Suite
-struct AgentUsageAdapterTests {}
+@Suite @MainActor
+struct AgentUsageAdapterTests {
+    // AU-F-001：Codexの全体枠が単一枠と複数枠の両方に含まれても、5時間・週間の残量率をそれぞれ1件だけ取得できる。
+    @Test func codexAccountLimits() async throws {
+        let usage: AgentUsage = try await withUsageCLI(codexUsageCLI) { executable in
+            try await CodexUsageAdapter(executable: executable).fetch()
+        }
+
+        // AU-F-001 基準：Codex全体の5時間枠と週間枠が1件ずつあり、別枠は含まない。
+        #expect(usage.agent == .codex)
+        #expect(usage.limits.count == 2)
+        let short = try #require(usage.limits.first { $0.period == .fiveHours })
+        let weekly = try #require(usage.limits.first { $0.period == .weekly })
+
+        // AU-F-005 基準：使用率75%と40%は、それぞれ残量25%と60%になる。
+        #expect(short.remainingPercent == 25)
+        #expect(weekly.remainingPercent == 60)
+
+        // AU-F-006 基準：各枠のリセット時刻をUnix秒から復元する。
+        #expect(short.resetsAt == Date(timeIntervalSince1970: 1_800_000_000))
+        #expect(weekly.resetsAt == Date(timeIntervalSince1970: 1_800_345_600))
+    }
+}

@@ -5,7 +5,15 @@ struct AppToolbar: ToolbarContent {
     @Binding var selection: FeaturePage
     @Binding var showsAgentBook: Bool
 
+    var showsAgentUsage = true
+
     var body: some ToolbarContent {
+        if showsAgentUsage {
+            ToolbarItem(placement: .primaryAction) {
+                AgentUsageToolbar()
+            }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
         ToolbarItem(placement: .primaryAction) {
             Picker("ページ", selection: $selection) {
                 ForEach(FeaturePage.allCases, id: \.self) { page in
