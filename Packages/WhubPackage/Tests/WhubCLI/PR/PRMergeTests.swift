@@ -25,7 +25,6 @@ private struct PRMergeStubConfig {
     // PR-F-021：事前確認を通過した PR を、確認した先端コミットを指定してマージする。
     // - 操作：`gh pr merge <PR番号> --repo <対象リポジトリ> --merge --match-head-commit <確認したheadRefOid>`
     // PR-F-033：PR の `MERGED` と Issue の `CLOSED` を確認した後に、親リポジトリで `git pull --ff-only origin main` を実行し、`HEAD` と `origin/main` が一致することを確認できなければ、エラー。
-    // 未検証：pull 後に `HEAD` と `origin/main` が一致しない異常系。
     @Test func mergesOpenPRVerifiesClosedIssueAndFastForwardsProjectMain() throws {
         let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
@@ -187,6 +186,74 @@ private struct PRMergeStubConfig {
         #expect(error == .issueNotClosedByPullRequest(issueNumber: 182, pullRequestNumber: prNumber, state: expectedState))
         #expect(try fixture.revParse("main", at: fixture.projectURL) == initialMain)
         #expect(FileManager.default.fileExists(atPath: worktree.url.path))
+    }
+
+    @Test func rejectsWhenPullWouldOverwriteAnUntrackedFileAfterMerge() throws {
+        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+        defer { fixture.cleanup() }
+
+        let initialMain = try fixture.revParse("main", at: fixture.projectURL)
+        let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
+        try fixture.addCommit("feature.txt", content: "feature", message: "feat:feature", in: worktree.url)
+        try GitCommand.run(["push", "-q", "origin", worktree.branch], at: worktree.url.path)
+        let worktreeHead = try fixture.revParse("HEAD", at: worktree.url)
+        let untrackedFile = fixture.projectURL.appendingPathComponent("feature.txt")
+        let localContent = Data("local draft".utf8)
+        try localContent.write(to: untrackedFile)
+
+        // PR-F-033 基準：マージ後の pull が未追跡ファイルの上書きで失敗したら、対象ファイルを示すエラーになり、親 main を変更しない。
+        let error = #expect(throws: GitCommandError.self) {
+            try PRMerge.run(
+                projectName: projectName,
+                issueNumber: issueNumber,
+                makeContainer: { fixture.container },
+                runGH: stubPRMergeGH(fixture: fixture, branch: worktree.branch, headRefOid: worktreeHead)
+            )
+        }
+        #expect(error?.message.contains("feature.txt") == true)
+        #expect(try fixture.revParse("refs/heads/main", at: fixture.originURL) != initialMain)
+        #expect(try fixture.revParse("HEAD", at: fixture.projectURL) == initialMain)
+        #expect(try Data(contentsOf: untrackedFile) == localContent)
+
+        // PR-F-025 基準：マージ済みでも、親 main の同期に失敗したら worktree とローカル・リモートブランチを保持する。
+        #expect(try fixture.revParse("HEAD", at: worktree.url) == worktreeHead)
+        #expect(try GitCommand.refExists("refs/heads/\(worktree.branch)", at: fixture.projectURL.path))
+        #expect(fixture.remoteBranchExists(worktree.branch))
+    }
+
+    @Test func rejectsWhenSuccessfulPullLeavesOriginMainOutOfSync() throws {
+        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+        defer { fixture.cleanup() }
+
+        let initialMain = try fixture.revParse("main", at: fixture.projectURL)
+        let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
+        try fixture.addCommit("feature.txt", content: "feature", message: "feat:feature", in: worktree.url)
+        try GitCommand.run(["push", "-q", "origin", worktree.branch], at: worktree.url.path)
+        let worktreeHead = try fixture.revParse("HEAD", at: worktree.url)
+        try GitCommand.run(
+            ["config", "--replace-all", "remote.origin.fetch", "+refs/heads/issue/*:refs/remotes/origin/issue/*"],
+            at: fixture.projectURL.path
+        )
+
+        // PR-F-033 基準：pull で HEAD が更新されても、追跡対象外の origin/main が更新されず不一致なら、理由を示してエラーになる。
+        let error = #expect(throws: PRMergeError.self) {
+            try PRMerge.run(
+                projectName: projectName,
+                issueNumber: issueNumber,
+                makeContainer: { fixture.container },
+                runGH: stubPRMergeGH(fixture: fixture, branch: worktree.branch, headRefOid: worktreeHead)
+            )
+        }
+        #expect(error?.errorDescription == "Local main HEAD does not match origin/main.")
+        let mergedMain = try fixture.revParse("refs/heads/main", at: fixture.originURL)
+        #expect(mergedMain != initialMain)
+        #expect(try fixture.revParse("HEAD", at: fixture.projectURL) == mergedMain)
+        #expect(try fixture.revParse("refs/remotes/origin/main", at: fixture.projectURL) == initialMain)
+
+        // PR-F-025 基準：同期後の確認に失敗しても、worktree とローカル・リモートブランチを保持する。
+        #expect(try fixture.revParse("HEAD", at: worktree.url) == worktreeHead)
+        #expect(try GitCommand.refExists("refs/heads/\(worktree.branch)", at: fixture.projectURL.path))
+        #expect(fixture.remoteBranchExists(worktree.branch))
     }
 
     private func stubPRMergeGH(
