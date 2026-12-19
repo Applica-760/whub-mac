@@ -55,7 +55,7 @@ struct UsageCLIControls {
     }
 }
 
-func codexUsageCLI() -> String {
+func codexUsageCLI(refreshedFiveHourUsed: Int = 75) -> String {
     """
     #!/usr/bin/python3 -I
     import json, os, sys, time
@@ -74,7 +74,9 @@ func codexUsageCLI() -> String {
     request("initialized")
     directory = Path(sys.argv[0]).parent
     request_id = request("account/rateLimits/read")["id"]
-    with (directory / "usage-requests").open("a") as log:
+    requests = directory / "usage-requests"
+    five_hour_used = \(refreshedFiveHourUsed) if requests.exists() else 75
+    with requests.open("a") as log:
         print(os.getpid(), file=log)
     hold = directory / "hold-next"
     deadline = time.monotonic() + \(UsageCLITestData.gateTimeoutSeconds)
@@ -85,7 +87,7 @@ func codexUsageCLI() -> String {
     fail = directory / "fail-next"
     account = {
         "limitId": "codex",
-        "primary": {"windowDurationMins": 300, "usedPercent": 75, "resetsAt": \(Int(UsageCLITestData.fiveHourReset))},
+        "primary": {"windowDurationMins": 300, "usedPercent": five_hour_used, "resetsAt": \(Int(UsageCLITestData.fiveHourReset))},
         "secondary": {"windowDurationMins": 10080, "usedPercent": 40, "resetsAt": \(Int(UsageCLITestData.weeklyReset))}
     }
     other = {"limitId": "other", "primary": {"windowDurationMins": 300, "usedPercent": 10}}
@@ -102,20 +104,24 @@ func codexUsageCLI() -> String {
     """
 }
 
-func claudeUsageCLI(fractionalSeconds: Bool = false) -> String {
+func claudeUsageCLI(fractionalSeconds: Bool = false, resetOffset: TimeInterval = 0) -> String {
     let formatter = ISO8601DateFormatter()
     if fractionalSeconds { formatter.formatOptions.insert(.withFractionalSeconds) }
-    let shortReset = formatter.string(from: Date(timeIntervalSince1970: UsageCLITestData.fiveHourReset))
-    let weeklyReset = formatter.string(from: Date(timeIntervalSince1970: UsageCLITestData.weeklyReset))
+    let shortReset = formatter.string(from: Date(timeIntervalSince1970: UsageCLITestData.fiveHourReset + resetOffset))
+    let weeklyReset = formatter.string(from: Date(timeIntervalSince1970: UsageCLITestData.weeklyReset + resetOffset))
 
     return """
     #!/usr/bin/python3 -I
-    import json, sys
+    import json, os, sys
+    from pathlib import Path
 
     def reply(subtype, result):
         message = json.loads(sys.stdin.readline())
         if message["type"] != "control_request" or message["request"]["subtype"] != subtype:
             sys.exit(1)
+        if subtype == "get_usage":
+            with (Path(sys.argv[0]).parent / "usage-requests").open("a") as log:
+                print(os.getpid(), file=log)
         response = {"subtype": "success", "request_id": message["request_id"], "response": result}
         print(json.dumps({"type": "control_response", "response": response}), flush=True)
 
