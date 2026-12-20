@@ -17,7 +17,9 @@ nonisolated final class LocalFileIO: Sendable {
         try await perform {
             let data = try Data(contentsOf: url)
             if data == savedData { return nil }
-            return Content(data: data, source: FileEncoding.decode(data))
+            let kind = FileKind.resolve(path: url.path)
+            let source = kind.isPDF ? nil : FileEncoding.decode(data)
+            return Content(data: data, source: source)
         }
     }
 
