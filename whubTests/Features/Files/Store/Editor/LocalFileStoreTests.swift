@@ -13,6 +13,9 @@ struct LocalFileStoreTests {
         return directory
     }
 
+    // PDF-F-001：FilesでローカルPDFを開くと、メインコンテンツ領域にPDFが表示される。
+    // 未作成：PDF-F-001
+
     @Test func saveKeepsLaterEditsAndPreservesSymlinkAndEncoding() async throws {
         let directory = try fixture()
         defer { try? FileManager.default.removeItem(at: directory) }
