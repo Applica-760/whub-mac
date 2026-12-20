@@ -36,7 +36,7 @@ final class ClaudeCodeClient {
         let currentDirectory = writeOverride != nil ? connectedDirectory : process.directory?.standardizedFileURL
         guard !isConnected || currentDirectory != cwd
                 || (sessionID != nil && sessionID != resumedSessionID) else { return }
-        disconnect()
+        close()
         let task = Task { try await startConnection(directory: cwd, resuming: sessionID) }
         connecting = task
         defer { connecting = nil }
@@ -54,7 +54,7 @@ final class ClaudeCodeClient {
         do {
             initialization = try await request("initialize")
         } catch {
-            disconnect()
+            close()
             throw error
         }
     }
@@ -159,11 +159,11 @@ final class ClaudeCodeClient {
     }
 
     private func fail(_ message: String) {
-        disconnect(reason: message)
+        close(reason: message)
         onDisconnect?(message)
     }
 
-    func disconnect(reason: String = "Claude Code接続を終了しました。") {
+    func close(reason: String = "Claude Code接続を終了しました。") {
         process.stop()
         simulatedConnected = false
         connectedDirectory = nil

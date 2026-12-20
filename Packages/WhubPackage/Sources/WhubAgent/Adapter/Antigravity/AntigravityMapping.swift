@@ -1,7 +1,7 @@
 import Foundation
 
 enum AntigravityMapping {
-    static func prompt(_ input: [AgentInput], skills: [AgentSkill] = []) throws -> [[String: String]] {
+    static func input(_ input: [AgentInput], skills: [AgentSkill] = []) throws -> [[String: String]] {
         guard !input.isEmpty else { throw AgentError(.invalidInput, "入力が空です。") }
         var texts: [String] = []
         var images: [[String: String]] = []

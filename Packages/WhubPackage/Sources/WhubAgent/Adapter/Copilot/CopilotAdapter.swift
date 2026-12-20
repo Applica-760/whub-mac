@@ -118,7 +118,7 @@ final class CopilotAdapter: AgentAdapter {
         }
         guard turn == nil, replay == nil else { throw AgentError(.conflict, "Copilotの会話は実行中です。") }
         let skills = session.id.flatMap { skillsBySession[$0] } ?? []
-        let prompt = try CopilotMapping.prompt(input, skills: skills, supportsImages: supportsImages)
+        let prompt = try CopilotMapping.input(input, skills: skills, supportsImages: supportsImages)
         turn = Turn()
         promptTask = Task { [weak self] in
             await self?.runPrompt(prompt, directory: directory)
@@ -209,7 +209,7 @@ final class CopilotAdapter: AgentAdapter {
         guard let turn, !turn.stopRequested, turn.inFlightPrompt, let id = session.id else {
             throw AgentError(.conflict, "追加送信できる実行がありません。")
         }
-        let prompt = try CopilotMapping.prompt(input, skills: skillsBySession[id] ?? [], supportsImages: supportsImages)
+        let prompt = try CopilotMapping.input(input, skills: skillsBySession[id] ?? [], supportsImages: supportsImages)
         let result = try await client.request("_session/steering", ["sessionId": id, "prompt": prompt])
         guard result["outcome"] as? String == "injected" else {
             throw AgentError(.conflict, "実行中の依頼へ追送できませんでした。")
