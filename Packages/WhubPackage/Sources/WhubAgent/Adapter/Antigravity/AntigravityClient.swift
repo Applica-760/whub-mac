@@ -30,7 +30,7 @@ final class AntigravityClient {
             try self?.receive(line)
         }
         process.onExit = { [weak self] message in
-            self?.disconnect(reason: message)
+            self?.fail(reason: message)
         }
     }
 
@@ -60,7 +60,7 @@ final class AntigravityClient {
                 let deadline = timeout.map { duration in
                     Task { [weak self] in
                         do { try await Task.sleep(for: duration) } catch { return }
-                        self?.disconnect(reason: "Antigravityの \(method) への応答が期限内に届きませんでした。")
+                        self?.fail(reason: "Antigravityの \(method) への応答が期限内に届きませんでした。")
                     }
                 }
                 pending[id] = PendingRequest(continuation: continuation, timeout: deadline)
@@ -128,7 +128,7 @@ final class AntigravityClient {
         try process.write(message)
     }
 
-    private func disconnect(reason: String) {
+    private func fail(reason: String) {
         stop(reason: reason)
         onDisconnect?(reason)
     }

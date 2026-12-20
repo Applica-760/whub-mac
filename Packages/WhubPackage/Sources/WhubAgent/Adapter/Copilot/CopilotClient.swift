@@ -35,7 +35,7 @@ final class CopilotClient {
                                          arguments: arguments), framing: headless ? .contentLength : .line)
         transport = .process(process)
         process.onLine = { [weak self] line in try self?.receive(line) }
-        process.onExit = { [weak self] reason in self?.disconnect(reason: reason) }
+        process.onExit = { [weak self] reason in self?.fail(reason: reason) }
     }
 
     init(start: @escaping Start, write: @escaping Write) {
@@ -57,7 +57,7 @@ final class CopilotClient {
             let deadline = timeout.map { duration in
                 Task { [weak self] in
                     do { try await Task.sleep(for: duration) } catch { return }
-                    self?.disconnect(reason: "Copilotの \(method) への応答が期限内に届きませんでした。")
+                    self?.fail(reason: "Copilotの \(method) への応答が期限内に届きませんでした。")
                 }
             }
             pending[id] = PendingRequest(continuation: continuation, timeout: deadline)
@@ -125,7 +125,7 @@ final class CopilotClient {
         request.continuation.resume(with: result)
     }
 
-    func disconnect(reason: String) {
+    func fail(reason: String) {
         stop(reason: reason)
         onDisconnect?(reason)
     }

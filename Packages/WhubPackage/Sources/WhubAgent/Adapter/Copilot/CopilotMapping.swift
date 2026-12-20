@@ -1,7 +1,7 @@
 import Foundation
 
 enum CopilotMapping {
-    static func prompt(_ input: [AgentInput], skills: [AgentSkill] = [],
+    static func input(_ input: [AgentInput], skills: [AgentSkill] = [],
                        supportsImages: Bool = true) throws -> [[String: String]] {
         guard !input.isEmpty else { throw AgentError(.invalidInput, "入力が空です。") }
         var texts: [String] = []

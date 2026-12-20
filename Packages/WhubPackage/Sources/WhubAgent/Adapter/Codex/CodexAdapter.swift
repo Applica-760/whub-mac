@@ -252,7 +252,7 @@ final class CodexAdapter: AgentAdapter {
         updateSettings(result)
         needsResume = false
         emitter.yield(.conversationIDChanged(entry.id))
-        return AgentHistorySnapshot(entry: entry, exchanges: exchanges, selectedModelOption: selectedOption)
+        return AgentHistorySnapshot(entry: entry, exchanges: exchanges, selectedModelOption: selectedModelOption)
     }
 
     func close() {
@@ -260,7 +260,7 @@ final class CodexAdapter: AgentAdapter {
         isClosed = true
         pendingRequests.removeAll()
         turn = nil
-        client.disconnect()
+        client.close()
         emitter.finish()
     }
 
@@ -334,7 +334,7 @@ final class CodexAdapter: AgentAdapter {
         }
     }
 
-    private var selectedOption: AgentModelOption? {
+    private var selectedModelOption: AgentModelOption? {
         guard let model = settings["model"] as? String else { return nil }
         let effort = settings["effort"] as? String
         if let option = models.flatMap(\.options).first(where: { $0.modelID == model && $0.effort == effort }) {
@@ -345,7 +345,7 @@ final class CodexAdapter: AgentAdapter {
     }
 
     private func publishModelOption() {
-        if let option = selectedOption { emitter.yield(.modelOptionChanged(option)) }
+        if let option = selectedModelOption { emitter.yield(.modelOptionChanged(option)) }
     }
 
     private func updateSettings(_ result: [String: Any]) {

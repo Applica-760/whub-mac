@@ -15,7 +15,7 @@ public struct ClaudeCodeRateLimit: Sendable {
     @MainActor
     public static func fetch(executable: String? = nil) async throws -> (fiveHours: Self?, weekly: Self?) {
         let client = ClaudeCodeClient(executable: executable)
-        defer { client.disconnect() }
+        defer { client.close() }
         try await client.connect(directory: NSHomeDirectory())
         try Task.checkCancellation()
 
