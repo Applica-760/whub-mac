@@ -89,6 +89,8 @@ enum CopilotMapping {
         case elicitation([QuestionField])
     }
 
+    private static func requestID(_ rpcID: Any) -> String { "request:" + AgentJSON.pretty(rpcID) }
+
     static func request(method: String, params: [String: Any],
                         rpcID: Any) -> (request: AgentRequest, reply: ReplyContext)? {
         switch method {
@@ -205,7 +207,7 @@ enum CopilotMapping {
             directory: nil, changePreview: nil, permissionsDescription: nil,
             details: AgentJSON.pretty(params), options: options
         )
-        return AgentRequest(id: "request:" + AgentJSON.pretty(rpcID), kind: .approval(approval))
+        return AgentRequest(id: requestID(rpcID), kind: .approval(approval))
     }
 
     private static func elicitationRequest(params: [String: Any],
@@ -234,7 +236,7 @@ enum CopilotMapping {
             fields.append(.init(id: key, isMultiSelect: isMultiSelect, values: values))
         }
         guard !questions.isEmpty else { return nil }
-        return (AgentRequest(id: "request:" + AgentJSON.pretty(rpcID), kind: .questions(questions), allowsDismiss: true),
+        return (AgentRequest(id: requestID(rpcID), kind: .questions(questions), allowsDismiss: true),
                 .elicitation(fields))
     }
 

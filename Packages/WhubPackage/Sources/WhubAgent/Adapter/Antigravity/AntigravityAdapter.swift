@@ -161,9 +161,7 @@ final class AntigravityAdapter: AgentAdapter {
         guard !modelOptions.isEmpty else {
             throw AgentError(.adapterFailed, "Antigravityのモデル一覧を取得できませんでした。")
         }
-        if let selectedModelOption {
-            emitter.yield(.modelOptionChanged(selectedModelOption))
-        }
+        publishModelOption()
         return modelOptions
     }
 
@@ -187,9 +185,7 @@ final class AntigravityAdapter: AgentAdapter {
             ])
             selectedModelOption = AntigravityMapping.selectedModelOption(from: result["configOptions"], in: modelOptions)
         }
-        if let selectedModelOption {
-            emitter.yield(.modelOptionChanged(selectedModelOption))
-        }
+        publishModelOption()
     }
 
     func loadSkills() async throws -> [AgentSkill] {
@@ -306,6 +302,10 @@ final class AntigravityAdapter: AgentAdapter {
         guard let catalog = AntigravityMapping.modelCatalog(result) else { return }
         modelOptions = catalog.options
         selectedModelOption = catalog.selected
+    }
+
+    private func publishModelOption() {
+        if let selectedModelOption { emitter.yield(.modelOptionChanged(selectedModelOption)) }
     }
 
     private func runPrompt(_ prompt: [[String: String]], directory: String, turnID: String) async {
