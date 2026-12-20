@@ -151,14 +151,12 @@ final class CopilotAdapter: AgentAdapter {
     }
 
     func respond(to requestID: String, with response: AgentResponse) async throws {
-        guard var pending = pendingRequests[requestID] else {
+        guard let pending = pendingRequests[requestID] else {
             throw AgentError(.notFound, "未回答の要求を確認できませんでした。")
         }
         let mapped = try CopilotMapping.response(response, for: pending.request, reply: pending.reply)
         try client.respond(id: pending.rpcID, result: mapped.result)
-        pendingRequests.removeValue(forKey: requestID)
-        pending.request.outcome = mapped.outcome
-        emitter.yield(.output(.request(pending.request)))
+        resolve(requestID, outcome: mapped.outcome)
     }
 
     func loadHistory(cursor: String?) async throws -> AgentHistoryPage {
@@ -232,7 +230,7 @@ final class CopilotAdapter: AgentAdapter {
         guard !modelOptions.isEmpty else {
             throw AgentError(.adapterFailed, "Copilotのモデル一覧を取得できませんでした。")
         }
-        if let selectedModelOption { emitter.yield(.modelOptionChanged(selectedModelOption)) }
+        publishModelOption()
         return modelOptions
     }
 
@@ -264,7 +262,7 @@ final class CopilotAdapter: AgentAdapter {
             ])
             selectedModelOption = CopilotMapping.selectedModelOption(from: result["configOptions"], in: modelOptions)
         }
-        if let selectedModelOption { emitter.yield(.modelOptionChanged(selectedModelOption)) }
+        publishModelOption()
     }
 
     private func unsupported(_ operation: String) -> AgentError {
@@ -295,6 +293,10 @@ private extension CopilotAdapter {
         modelOptions = catalog.options
         selectedModelOption = catalog.selected
         if let id = catalog.effortConfigID { effortConfigID = id }
+    }
+
+    func publishModelOption() {
+        if let selectedModelOption { emitter.yield(.modelOptionChanged(selectedModelOption)) }
     }
 
     func runPrompt(_ prompt: [[String: String]], directory: URL) async {
@@ -381,15 +383,17 @@ private extension CopilotAdapter {
         return true
     }
 
+    func resolve(_ id: String, outcome: AgentRequestOutcome) {
+        guard var pending = pendingRequests.removeValue(forKey: id) else { return }
+        pending.request.outcome = outcome
+        emitter.yield(.output(.request(pending.request)))
+    }
+
     func finish(_ event: AgentEvent) {
         guard let turn else { return }
         self.turn = nil
         promptTask = nil
-        for key in Array(pendingRequests.keys) {
-            guard var pending = pendingRequests.removeValue(forKey: key) else { continue }
-            pending.request.outcome = .unanswered
-            emitter.yield(.output(.request(pending.request)))
-        }
+        for id in Array(pendingRequests.keys) { resolve(id, outcome: .unanswered) }
         if case .completed = event, let answer = turn.plainAnswer, !answer.isEmpty {
             emitter.yield(.output(.message(AgentMessage(id: UUID().uuidString, role: .answer, title: "回答",
                                                         content: .markdown(answer), status: .completed))))
