@@ -54,6 +54,35 @@ struct CodexAgentReceivingTests {
         #expect(turn.items.count == 2)
     }
 
+    // CDX-F-001：同じ会話で次のターンを中断すると、実行中のターンを指定して中断要求を送る。
+    @Test func interruptTargetsTheCurrentTurn() async throws {
+        var turnID = "turn-1"
+        var interrupts: [[String: Any]] = []
+        let session = CodexAdapter(request: { method, params, _ in
+            switch method {
+            case "thread/start": return ["thread": ["id": "thread-1"]]
+            case "turn/start": return ["turn": ["id": turnID]]
+            case "turn/interrupt":
+                interrupts.append(params)
+                return [:]
+            default: throw CodexAgentError(message: method)
+            }
+        })
+        defer { session.close() }
+        try await session.connect(directory: FileManager.default.currentDirectoryPath)
+        try await session.send([.text("first")])
+        session.receive("turn/completed", params: [
+            "threadId": "thread-1", "turn": ["id": "turn-1", "status": "completed"]
+        ], requestID: nil)
+        turnID = "turn-2"
+        try await session.send([.text("second")])
+        try await session.interrupt()
+
+        // CDX-F-001 基準：turn/interrupt は同じ会話の2ターン目だけを対象にする。
+        #expect(interrupts.map { $0["threadId"] as? String } == ["thread-1"])
+        #expect(interrupts.map { $0["turnId"] as? String } == ["turn-2"])
+    }
+
     @Test func liveSessionSteersImagesAndSkillsWithoutStartingAnotherTurn() async throws {
         var calls: [String] = []
         var steer: [String: Any] = [:]
@@ -81,8 +110,35 @@ struct CodexAgentReceivingTests {
         #expect(inputs[2]["path"] as? String == "/skills/review")
     }
 
+    // CDX-F-002：初回送信前とターン完了後は、追送を拒否して turn/steer を送らない。
+    @Test(arguments: [false, true])
+    func rejectsAdditionalInputWithoutActiveTurn(afterCompletion: Bool) async throws {
+        var calls: [String] = []
+        let session = CodexAdapter(request: { method, _, _ in
+            calls.append(method)
+            switch method {
+            case "thread/start": return ["thread": ["id": "thread-1"]]
+            case "turn/start": return ["turn": ["id": "turn-1"]]
+            case "turn/steer": return ["turnId": "turn-1"]
+            default: throw CodexAgentError(message: method)
+            }
+        })
+        defer { session.close() }
+        try await session.connect(directory: FileManager.default.currentDirectoryPath)
+        if afterCompletion {
+            try await session.send([.text("first")])
+            session.receive("turn/completed", params: [
+                "threadId": "thread-1", "turn": ["id": "turn-1", "status": "completed"]
+            ], requestID: nil)
+        }
+
+        // CDX-F-002 基準：有効な入力でもエラーになり、turn/steer の送信は0件。
+        await #expect(throws: CodexAgentError.self) { try await session.sendAdditionalInput([.text("more")]) }
+        #expect(!calls.contains("turn/steer"))
+    }
+
     @Test(.timeLimit(.minutes(1)))
-    func foreignThreadEventsAreIgnoredAndCompletedTurnCannotBeSteered() async throws {
+    func foreignThreadEventsAreIgnored() async throws {
         let session = CodexAdapter(request: { method, _, _ in
             method == "thread/start" ? ["thread": ["id": "thread-1"]] : ["turn": ["id": "turn-1"]]
         })
@@ -103,6 +159,5 @@ struct CodexAgentReceivingTests {
             return message
         }
         #expect(answers.count == 1)
-        await #expect(throws: CodexAgentError.self) { try await session.sendAdditionalInput([.text("late")]) }
     }
 }
