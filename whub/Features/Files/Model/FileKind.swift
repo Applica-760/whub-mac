@@ -4,6 +4,7 @@ nonisolated struct FileKind: Equatable, Sendable {
     let iconName: String
     let highlightLanguage: String?
     var isMarkdown: Bool { self == Self.kinds["md"] }
+    var isPDF: Bool { self == Self.kinds["pdf"] }
 
     static func resolve(path: String) -> FileKind {
         kinds[(path as NSString).pathExtension.lowercased()] ?? unknown
