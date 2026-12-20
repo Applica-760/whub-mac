@@ -94,6 +94,9 @@ private func registerFilesRoutes(on router: Router<BasicRequestContext>, files: 
     router.get("files/read-image") { request, _ -> Response in
         await files.readImage(query: request.uri.query)
     }
+    router.get("files/read-pdf") { request, _ -> Response in
+        await files.download(query: request.uri.query)
+    }
     router.get("files/download") { request, _ -> Response in
         await files.download(query: request.uri.query)
     }
