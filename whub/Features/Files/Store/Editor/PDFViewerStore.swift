@@ -17,3 +17,9 @@ final class PDFViewerStore {
         return destination
     }
 }
+
+struct PDFPresentation {
+    var showsSpreads = false
+    var showsCover = false
+    var page = 1
+}

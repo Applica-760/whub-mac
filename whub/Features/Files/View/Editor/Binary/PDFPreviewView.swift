@@ -1,0 +1,157 @@
+import CoreGraphics
+import PDFKit
+import SwiftUI
+
+struct PDFPreviewView: View {
+    let fileURL: URL
+    @Binding var presentation: PDFPresentation
+    @State private var document: PDFDocument?
+    @State private var didLoad = false
+
+    var body: some View {
+        Group {
+            if let document {
+                PDFPageScrollView(document: document, presentation: $presentation)
+            } else if didLoad {
+                BinaryView(fileURL: fileURL)
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: fileURL) {
+            let pdf = PDFDocument(url: fileURL)
+            document = if let pdf, !pdf.isLocked, pdf.pageCount > 0 { pdf } else { nil }
+            didLoad = true
+        }
+    }
+}
+
+private struct PDFPageScrollView: View {
+    let document: PDFDocument
+    @Binding var presentation: PDFPresentation
+    @State private var position = ScrollPosition(y: 0)
+    @State private var readingAnchor: PDFLayout.ReadingAnchor?
+
+    private let spacing: CGFloat = 8
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PDFToolbarView(showsSpreads: $presentation.showsSpreads, showsCover: $presentation.showsCover)
+            Divider()
+            GeometryReader { viewport in
+                let width = max(1, viewport.size.width - 2 * spacing)
+                let rows = rows(for: width)
+                let layout = PDFLayout(pageFrames: rows.map(\.frame))
+                ScrollView {
+                    LazyVStack(spacing: spacing) {
+                        ForEach(rows, id: \.pageIDs) { row in
+                            HStack(alignment: .top, spacing: spacing) {
+                                ForEach(row.pages) { pageLayout in
+                                    let pageNumber = pageLayout.id
+                                    if let page = document.page(at: pageNumber - 1),
+                                       let pageRef = page.pageRef {
+                                        PDFPageCanvas(page: pageRef)
+                                            .frame(width: pageLayout.size.width, height: pageLayout.size.height)
+                                            .accessibilityLabel("ページ \(pageNumber)")
+                                    }
+                                }
+                            }
+                            .frame(width: width, height: row.frame.height, alignment: .top)
+                        }
+                    }
+                    .padding(.top, spacing)
+                    .padding(.bottom, max(spacing, viewport.size.height - (rows.last?.frame.height ?? 0)))
+                    .frame(maxWidth: .infinity)
+                }
+                .scrollPosition($position)
+                .onChange(of: rows, initial: true) {
+                    if let readingAnchor,
+                       let frame = rows.lazy.compactMap({ $0.pageFrame(for: readingAnchor.page) }).first {
+                        position.scrollTo(y: readingAnchor.scrollOffset(in: frame, viewportHeight: viewport.size.height))
+                    } else if presentation.page > 1,
+                              let frame = rows.lazy.compactMap({ $0.pageFrame(for: presentation.page) }).first {
+                        position.scrollTo(y: frame.minY)
+                    }
+                }
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.visibleRect.midY
+                } action: { _, center in
+                    guard position.isPositionedByUser, let index = layout.pageNumber(atVerticalCenter: center),
+                          let first = rows[index - 1].pages.first else { return }
+                    let row = rows[index - 1]
+                    let page = row.pageFrame(for: presentation.page) == nil ? first.id : presentation.page
+                    if let frame = row.pageFrame(for: page) {
+                        readingAnchor = PDFLayout.ReadingAnchor(page: page, verticalCenter: center, pageFrame: frame)
+                    }
+                    if presentation.page != page {
+                        presentation.page = page
+                    }
+                }
+            }
+        }
+    }
+
+    private func rows(for width: CGFloat) -> [PDFPageRow] {
+        let groups = presentation.showsSpreads
+            ? PDFLayout.spreads(pageCount: document.pageCount, showsCover: presentation.showsCover)
+            : (1...document.pageCount).map { [$0] }
+        let pageWidth = presentation.showsSpreads ? max(1, (width - spacing) / 2) : width
+        var y = spacing
+        return groups.map { group in
+            let pages = group.map { pageNumber in
+                let fallback = CGSize(width: pageWidth, height: pageWidth)
+                guard let pageRef = document.page(at: pageNumber - 1)?.pageRef else {
+                    return PDFPagePlacement(id: pageNumber, size: fallback)
+                }
+                let box = pageRef.getBoxRect(.cropBox)
+                guard box.width > 0, box.height > 0 else {
+                    return PDFPagePlacement(id: pageNumber, size: fallback)
+                }
+                let original = pageRef.rotationAngle.isMultiple(of: 180)
+                    ? box.size
+                    : CGSize(width: box.height, height: box.width)
+                return PDFPagePlacement(id: pageNumber, size: PDFLayout.pageSize(original: original, availableWidth: pageWidth))
+            }
+            let height = pages.map(\.size.height).max() ?? pageWidth
+            let frame = CGRect(x: 0, y: y, width: width, height: height)
+            y += height + spacing
+            return PDFPageRow(pages: pages, frame: frame)
+        }
+    }
+}
+
+private struct PDFPageRow: Equatable {
+    let pages: [PDFPagePlacement]
+    let frame: CGRect
+
+    var pageIDs: [Int] { pages.map(\.id) }
+
+    func pageFrame(for page: Int) -> CGRect? {
+        guard let size = pages.first(where: { $0.id == page })?.size else { return nil }
+        return CGRect(origin: frame.origin, size: size)
+    }
+}
+
+private struct PDFPagePlacement: Identifiable, Equatable {
+    let id: Int
+    let size: CGSize
+}
+
+private struct PDFPageCanvas: View {
+    let page: CGPDFPage
+
+    var body: some View {
+        Canvas { context, size in
+            let bounds = CGRect(origin: .zero, size: size)
+            context.withCGContext { graphics in
+                graphics.setFillColor(gray: 1, alpha: 1)
+                graphics.fill(bounds)
+                graphics.translateBy(x: 0, y: bounds.height)
+                graphics.scaleBy(x: 1, y: -1)
+                graphics.concatenate(page.getDrawingTransform(.cropBox, rect: bounds, rotate: 0, preserveAspectRatio: true))
+                graphics.drawPDFPage(page)
+            }
+        }
+    }
+}

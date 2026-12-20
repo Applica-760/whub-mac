@@ -56,7 +56,11 @@ private struct LocalFileContentView: View {
                                     state: state, editorID: editorID, onEdit: onEdit)
             }
         case .binary:
-            BinaryView(fileURL: state.fileURL)
+            if FileKind.resolve(path: state.fileURL.path).isPDF {
+                PDFPreviewView(fileURL: state.fileURL, presentation: $state.pdfPresentation)
+            } else {
+                BinaryView(fileURL: state.fileURL)
+            }
         case let .error(message):
             Text(message).foregroundStyle(.secondary)
         }
