@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import PDFKit
 import Testing
 @testable import whub
 
@@ -14,7 +15,25 @@ struct LocalFileStoreTests {
     }
 
     // PDF-F-001：FilesでローカルPDFを開くと、メインコンテンツ領域にPDFが表示される。
-    // 未作成：PDF-F-001
+    // 未検証：Filesからのビューア接続と実際の描画。
+    @Test func utf8CompatiblePDFDoesNotOpenAsText() async throws {
+        let directory = try fixture()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("document.pdf")
+        let data = PDFTestFixture.utf8CompatibleSinglePage
+        try #require(PDFDocument(data: data)?.pageCount == 1)
+        try data.write(to: url)
+
+        let file = LocalFileStore(fileURL: url)
+        defer { file.stop() }
+        try await waitForEditorTest { !file.isLoading }
+
+        // PDF-F-001 基準：UTF-8に変換できるPDFも非テキストの表示経路に渡る。
+        guard case .binary = file.document.content else {
+            Issue.record("Expected the PDF to open as binary, got \(file.document.content)")
+            return
+        }
+    }
 
     @Test func saveKeepsLaterEditsAndPreservesSymlinkAndEncoding() async throws {
         let directory = try fixture()
