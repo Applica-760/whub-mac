@@ -220,8 +220,7 @@ final class CodexAdapter: AgentAdapter {
                                    "sourceKinds": ["cli", "appServer", "vscode"], "archived": false]
         if let cursor { params["cursor"] = cursor }
         let result = try await rpc("thread/list", params)
-        guard let data = result["data"] as? [[String: Any]] else { throw CodexAgentError(message: "会話一覧を読み込めませんでした。") }
-        return AgentHistoryPage(entries: try data.map(CodexMapping.historyEntry), nextCursor: result["nextCursor"] as? String)
+        return try CodexMapping.historyPage(result)
     }
 
     func resume(_ entry: AgentHistoryEntry) async throws -> AgentHistorySnapshot {
