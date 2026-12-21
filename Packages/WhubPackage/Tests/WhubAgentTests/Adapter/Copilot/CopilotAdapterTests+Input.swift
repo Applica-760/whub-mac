@@ -97,7 +97,7 @@ extension CopilotAdapterTests {
         }
     }
 
-    // CP-F-010：選んだスキルを指定して本文を送信でき、スキル名が二重に付かない。
+    // CP-F-010：選んだスキルを指定順に送信でき、本文中のスキル名が二重に付かない。
     @Test(.timeLimit(.minutes(1)))
     func sendsSelectedSkillOnce() async throws {
         let sessionID = "copilot-skill-send-session"
@@ -109,7 +109,7 @@ extension CopilotAdapterTests {
             case "session/new":
                 try receive(CopilotTestACP.sessionUpdate([
                     "sessionUpdate": "available_commands_update",
-                    "availableCommands": [["name": "plan", "description": "計画"]],
+                    "availableCommands": [["name": "plan", "description": "計画"], ["name": "goal", "description": "目標"]],
                 ], sessionID: sessionID))
                 return .result(["sessionId": sessionID])
             case "session/prompt":
@@ -121,18 +121,20 @@ extension CopilotAdapterTests {
         defer { adapter.close() }
 
         try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
-        let plan = try #require(try await adapter.loadSkills().first { $0.name == "plan" })
+        let skills = try await adapter.loadSkills()
+        let plan = try #require(skills.first { $0.name == "plan" })
+        let goal = try #require(skills.first { $0.name == "goal" })
         try await adapter.send([.text("$plan 実装方針を整理して"), .skill(plan)])
         _ = try await collectTurn(adapter)
-        try await adapter.send([.text("確認して"), .skill(plan)])
+        try await adapter.send([.text("$goal 確認して /plan"), .skill(plan), .skill(goal)])
         _ = try await collectTurn(adapter)
 
-        // CP-F-010 基準：本文の $name を除き /name 形式で1回だけ指定され、本文のみの指定でも /name 形式で送られる。
+        // CP-F-010 基準：本文内の指定を除き、すべてのスキルを指定順に /name 形式で送る。
         let sent = acp.requests.filter { $0.method == "session/prompt" }
             .compactMap { $0.params["prompt"] as? [[String: String]] }
         #expect(sent == [
             [["type": "text", "text": "/plan 実装方針を整理して"]],
-            [["type": "text", "text": "/plan 確認して"]],
+            [["type": "text", "text": "/plan /goal 確認して"]],
         ])
     }
 
@@ -158,15 +160,13 @@ extension CopilotAdapterTests {
         defer { adapter.close() }
 
         try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
-        let skills = try await adapter.loadSkills()
-        let plan = try #require(skills.first { $0.name == "plan" })
-        let goal = try #require(skills.first { $0.name == "goal" })
+        _ = try await adapter.loadSkills()
         let unknown = AgentSkill(id: "unknown", name: "unknown", description: "")
         let image = try AgentImageAttachment(data: Data([0x89, 0x50, 0x4E, 0x47]), mediaType: "image/png")
 
-        // CP-F-011 基準：未取得スキル・複数スキル・画像非対応時の画像添付はいずれも拒否し、session/prompt を送らない。
-        for invalid: [AgentInput] in [[.text("実行"), .skill(unknown)], [.skill(plan), .skill(goal)]] {
-            await #expect { try await adapter.send(invalid) } throws: { ($0 as? AgentError)?.code == .invalidInput }
+        // CP-F-011 基準：未取得スキルや画像非対応時の画像添付は拒否し、session/prompt を送らない。
+        await #expect { try await adapter.send([.text("実行"), .skill(unknown)]) } throws: {
+            ($0 as? AgentError)?.code == .invalidInput
         }
         await #expect {
             try await adapter.send([.text("画像を見て"), .image(image)])

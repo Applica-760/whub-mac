@@ -28,11 +28,10 @@ struct AgentBookResponseView: View {
     }
 
     static func questionDismissActions(for request: AgentRequest) -> [Action] {
-        guard case .questions = request.kind, request.allowsDismiss else { return [] }
-        return [
-            Action(id: "cancel", title: "キャンセル", response: .cancelQuestions, isPrimary: false, isDestructive: false),
-            Action(id: "decline", title: "辞退", response: .declineQuestions, isPrimary: false, isDestructive: true),
-        ]
+        guard case .questions = request.kind, request.allowsDismiss || request.allowsQuestionCancel == true else { return [] }
+        let cancel = Action(id: "cancel", title: "キャンセル", response: .cancelQuestions, isPrimary: false, isDestructive: false)
+        guard request.allowsDismiss else { return [cancel] }
+        return [cancel, Action(id: "decline", title: "辞退", response: .declineQuestions, isPrimary: false, isDestructive: true)]
     }
 
     static func approvalResponse(for request: AgentRequest, allow: Bool) -> AgentResponse? {
