@@ -129,7 +129,7 @@ private struct PDFUITestContent: View {
             }
             if let host {
                 HStack {
-                    ForEach(["retry.pdf", "corrupt.pdf", "locked.pdf", "pages.pdf"], id: \.self) { name in
+                    ForEach(["retry.pdf", "corrupt.pdf", "locked.pdf", "pages.pdf", "six-pages.pdf"], id: \.self) { name in
                         Button(name) {
                             open(name, on: host)
                         }
@@ -191,6 +191,7 @@ private final class PDFUITestProtocol: URLProtocol, @unchecked Sendable {
         case "corrupt.pdf": data = Data("%PDF-1.4\ntruncated".utf8)
         case "locked.pdf": data = Self.makePDF(locked: true)
         case "pages.pdf": data = Self.makePDF(pageCount: 5, height: 480)
+        case "six-pages.pdf": data = Self.makePDF(pageCount: 6, height: 480)
         default: data = nil
         }
         guard let data else {

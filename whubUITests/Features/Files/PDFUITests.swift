@@ -53,6 +53,101 @@ final class PDFUITests: XCTestCase {
         try assertSpreadNavigation(showsCover: true, secondRow: 2, lastRow: 4)
     }
 
+    // PDF-F-005・014：同じ見開きを読むだけなら、単ページに戻っても右ページを維持する。
+    @MainActor
+    func testManualSpreadRoundTripPreservesTheRightPage() throws {
+        let window = launchPDFWindow()
+        let scroll = try openMultiPagePDF(in: window)
+        scroll.scroll(byDeltaX: 0, deltaY: -1_450)
+        let current = window.staticTexts["4 / 5"]
+        _ = try XCTUnwrap(current.waitForExistence(timeout: 5) ? current : nil)
+
+        try selectPDFMode("見開き", in: window)
+        try assertFacingPages(3, 4, in: scroll)
+        XCTAssertTrue(page(4, in: scroll).frame.contains(CGPoint(x: page(4, in: scroll).frame.midX, y: scroll.frame.midY)))
+        try selectPDFMode("単ページ", in: window)
+
+        XCTAssertTrue(current.waitForExistence(timeout: 5))
+        let fourth = page(4, in: scroll)
+        XCTAssertLessThan(fourth.frame.minY, scroll.frame.midY)
+        XCTAssertGreaterThan(fourth.frame.maxY, scroll.frame.midY)
+    }
+
+    // PDF-F-015：見開きの組を移動してから単ページに戻すと、移動先の左ページを表示する。
+    @MainActor
+    func testReturningToSinglePageAfterSpreadNavigationShowsItsLeftPage() throws {
+        let window = launchPDFWindow()
+        let scroll = try openMultiPagePDF(in: window)
+        try selectPDFMode("見開き", in: window)
+        page(1, in: scroll).click()
+        window.typeKey(XCUIKeyboardKey.rightArrow.rawValue, modifierFlags: [])
+        try assertFacingPages(3, 4, in: scroll)
+
+        try selectPDFMode("単ページ", in: window)
+        XCTAssertTrue(window.staticTexts["3 / 5"].waitForExistence(timeout: 5))
+        let third = page(3, in: scroll)
+        XCTAssertLessThan(third.frame.minY, scroll.frame.midY)
+        XCTAssertGreaterThan(third.frame.maxY, scroll.frame.midY)
+    }
+
+    // PDF-F-009・010・013・025：組間で止まれ、余白の直前の組を起点とする。
+    @MainActor
+    func testSpreadScrollStopsInTheGapAndOutsideArrowsLeaveItInPlace() throws {
+        let window = launchPDFWindow()
+        let scroll = try openMultiPagePDF("six-pages.pdf", in: window)
+        try selectPDFMode("見開き", in: window)
+        scroll.scroll(byDeltaX: 0, deltaY: -800)
+        try assertFacingPages(3, 4, in: scroll)
+        try assertFacingPages(5, 6, in: scroll)
+        let third = page(3, in: scroll)
+        let fifth = page(5, in: scroll)
+        scroll.scroll(byDeltaX: 0, deltaY: scroll.frame.midY + 4 - fifth.frame.minY)
+        let nextTop = fifth.frame.minY
+        XCTAssertLessThan(third.frame.maxY, scroll.frame.midY)
+        XCTAssertGreaterThan(nextTop, scroll.frame.midY)
+
+        scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)).click()
+        let field = window.textFields["PDF外の入力欄"]
+        field.click()
+        field.typeText("ab")
+        window.typeKey(XCUIKeyboardKey.leftArrow.rawValue, modifierFlags: [])
+        field.typeText("x")
+        window.typeKey(XCUIKeyboardKey.rightArrow.rawValue, modifierFlags: [])
+        field.typeText("y")
+        XCTAssertEqual(field.value as? String, "axby")
+        XCTAssertEqual(fifth.frame.minY, nextTop, accuracy: 2)
+
+        scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)).click()
+        window.typeKey(XCUIKeyboardKey.rightArrow.rawValue, modifierFlags: [])
+        try assertPageTop(5, in: scroll)
+    }
+
+    // PDF-F-027：タブを切り替えても手動モードと表紙設定を保持し、閉じると表紙を初期化する。
+    @MainActor
+    func testPDFTabKeepsSpreadAndCoverUntilClosed() throws {
+        let window = launchPDFWindow()
+        _ = try openMultiPagePDF(in: window)
+        try selectPDFMode("見開き", in: window)
+        let cover = window.checkBoxes["表紙あり"]
+        cover.click()
+        XCTAssertEqual(cover.value as? Int, 1)
+
+        _ = try openMultiPagePDF("six-pages.pdf", in: window)
+        XCTAssertTrue(window.staticTexts["1 / 6"].waitForExistence(timeout: 5))
+        let original = window.scrollViews.buttons["pages.pdf"].firstMatch
+        _ = try XCTUnwrap(original.wait(for: \.isHittable, toEqual: true, timeout: 5) ? original : nil)
+        original.click()
+        XCTAssertTrue(cover.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertEqual(cover.value as? Int, 1)
+
+        let close = window.buttons["Close pages.pdf"]
+        close.click()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        _ = try openMultiPagePDF(in: window)
+        try selectPDFMode("見開き", in: window)
+        XCTAssertEqual(cover.value as? Int, 0)
+    }
+
     // PDF-F-011：通常のFiles画面でも、横長PDFの本文をクリックしてから矢印で移動できる。
     @MainActor
     func testLandscapePDFArrowsInTheFilesWorkspace() throws {
@@ -203,10 +298,7 @@ final class PDFUITests: XCTestCase {
                                         file: StaticString = #filePath, line: UInt = #line) throws {
         let window = launchPDFWindow()
         let scroll = try openMultiPagePDF(in: window)
-        let spread = window.descendants(matching: .any)["見開き"].firstMatch
-        _ = try XCTUnwrap(spread.wait(for: \.isHittable, toEqual: true, timeout: 5) ? spread : nil,
-                          "見開き表示に切り替えられません", file: file, line: line)
-        spread.click()
+        try selectPDFMode("見開き", in: window, file: file, line: line)
         if showsCover {
             window.checkBoxes["表紙あり"].click()
         }
@@ -218,22 +310,63 @@ final class PDFUITests: XCTestCase {
         if showsCover {
             XCTAssertGreaterThan(second.frame.minY, first.frame.minY, file: file, line: line)
         } else {
-            XCTAssertEqual(second.frame.minY, first.frame.minY, accuracy: 2, file: file, line: line)
+            try assertFacingPages(1, 2, in: scroll, file: file, line: line)
         }
 
         first.click()
+        let firstTop = first.frame.minY
+        window.typeKey(XCUIKeyboardKey.leftArrow.rawValue, modifierFlags: [])
+        XCTAssertEqual(first.frame.minY, firstTop, accuracy: 2, file: file, line: line)
         for (key, destination) in [(XCUIKeyboardKey.rightArrow, secondRow), (.rightArrow, lastRow),
                                    (.leftArrow, secondRow), (.leftArrow, 1)] {
             window.typeKey(key.rawValue, modifierFlags: [])
-            let element = page(destination, in: scroll)
-            let aligned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                element.exists && abs(element.frame.minY - scroll.frame.minY) <= 2
-            }, object: nil)
-            guard XCTWaiter.wait(for: [aligned], timeout: 3) == .completed else {
-                XCTFail("\(destination)ページ目を含む見開きの先頭に移動しませんでした", file: file, line: line)
-                return
+            try assertPageTop(destination, in: scroll, file: file, line: line)
+            if key == .rightArrow && (destination == secondRow || showsCover) {
+                try assertFacingPages(destination, destination + 1, in: scroll, file: file, line: line)
+            }
+            if key == .rightArrow && destination == lastRow {
+                window.typeKey(XCUIKeyboardKey.rightArrow.rawValue, modifierFlags: [])
+                try assertPageTop(lastRow, in: scroll, file: file, line: line)
             }
         }
+        if showsCover {
+            window.checkBoxes["表紙あり"].click()
+            try assertFacingPages(1, 2, in: scroll, file: file, line: line)
+        }
+    }
+
+    @MainActor
+    private func selectPDFMode(_ name: String, in window: XCUIElement,
+                               file: StaticString = #filePath, line: UInt = #line) throws {
+        let mode = window.descendants(matching: .any)[name].firstMatch
+        _ = try XCTUnwrap(mode.wait(for: \.isHittable, toEqual: true, timeout: 5) ? mode : nil,
+                          "\(name)に切り替えられません", file: file, line: line)
+        mode.click()
+    }
+
+    @MainActor
+    private func assertFacingPages(_ left: Int, _ right: Int, in scroll: XCUIElement,
+                                   file: StaticString = #filePath, line: UInt = #line) throws {
+        let lhs = page(left, in: scroll)
+        let rhs = page(right, in: scroll)
+        let facing = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard lhs.exists, rhs.exists else { return false }
+            return abs(lhs.frame.minY - rhs.frame.minY) <= 2 && lhs.frame.maxX < rhs.frame.minX
+                && lhs.frame.intersects(scroll.frame) && rhs.frame.intersects(scroll.frame)
+        }, object: nil)
+        _ = try XCTUnwrap(XCTWaiter.wait(for: [facing], timeout: 3) == .completed ? true : nil,
+                          "\(left)・\(right)ページ目が左から同じ組に並んでいません", file: file, line: line)
+    }
+
+    @MainActor
+    private func assertPageTop(_ number: Int, in scroll: XCUIElement,
+                               file: StaticString = #filePath, line: UInt = #line) throws {
+        let element = page(number, in: scroll)
+        let aligned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            element.exists && abs(element.frame.minY - scroll.frame.minY) <= 2
+        }, object: nil)
+        _ = try XCTUnwrap(XCTWaiter.wait(for: [aligned], timeout: 3) == .completed ? true : nil,
+                          "\(number)ページ目が表示領域の先頭にありません", file: file, line: line)
     }
 
     @MainActor
@@ -253,8 +386,8 @@ final class PDFUITests: XCTestCase {
     }
 
     @MainActor
-    private func openMultiPagePDF(in window: XCUIElement) throws -> XCUIElement {
-        let open = window.buttons["pages.pdf"]
+    private func openMultiPagePDF(_ name: String = "pages.pdf", in window: XCUIElement) throws -> XCUIElement {
+        let open = window.buttons[name].firstMatch
         _ = try XCTUnwrap(open.waitForExistence(timeout: 5) ? open : nil, "PDFテストウインドウを準備できませんでした")
         open.click()
         return try multiPageScroll(in: window)
