@@ -140,6 +140,7 @@ private struct PDFPagePlacement: Identifiable, Equatable {
 
 private struct PDFPageCanvas: View {
     let page: CGPDFPage
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Canvas { context, size in
@@ -151,6 +152,13 @@ private struct PDFPageCanvas: View {
                 graphics.scaleBy(x: 1, y: -1)
                 graphics.concatenate(page.getDrawingTransform(.cropBox, rect: bounds, rotate: 0, preserveAspectRatio: true))
                 graphics.drawPDFPage(page)
+            }
+        }
+        .background {
+            if colorScheme == .light {
+                Rectangle()
+                    .fill(.background)
+                    .shadow(color: Color(nsColor: .shadowColor).opacity(0.16), radius: 4, y: 1)
             }
         }
     }
