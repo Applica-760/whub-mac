@@ -5,25 +5,44 @@ import SwiftUI
 struct PDFPreviewView: View {
     let fileURL: URL
     @Binding var presentation: PDFPresentation
-    @State private var document: PDFDocument?
-    @State private var didLoad = false
+    @State private var content: PDFPreviewContent?
 
     var body: some View {
         Group {
-            if let document {
+            switch content {
+            case .document(let document):
                 PDFPageScrollView(document: document, presentation: $presentation)
-            } else if didLoad {
-                BinaryView(fileURL: fileURL)
-            } else {
+            case .unavailable(let message):
+                Text(message)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case nil:
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .task(id: fileURL) {
-            let pdf = PDFDocument(url: fileURL)
-            document = if let pdf, !pdf.isLocked, pdf.pageCount > 0 { pdf } else { nil }
-            didLoad = true
+            content = PDFPreviewContent(fileURL: fileURL)
         }
+    }
+}
+
+enum PDFPreviewContent {
+    case document(PDFDocument)
+    case unavailable(String)
+
+    init(fileURL: URL) {
+        if let pdf = PDFDocument(url: fileURL) {
+            if pdf.isLocked {
+                self = .unavailable("このPDFはパスワードでロックされています")
+                return
+            }
+            if pdf.pageCount > 0 {
+                self = .document(pdf)
+                return
+            }
+        }
+        self = .unavailable("PDFが破損しているため開けません")
     }
 }
 
