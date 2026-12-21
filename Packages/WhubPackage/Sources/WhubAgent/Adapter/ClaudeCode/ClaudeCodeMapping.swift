@@ -19,12 +19,14 @@ enum ClaudeCodeMapping {
                 ]])
             }
         }
-        guard selected.count <= 1 else { throw AgentError(.invalidInput, "Claude Codeでは1回に1つのSkillだけ指定できます。") }
         var text = texts.joined(separator: "\n")
-        if let skill = selected.first {
+        for skill in selected {
             let mention = "(?<!\\S)\\$" + NSRegularExpression.escapedPattern(for: skill.name) + "(?![\\p{L}\\p{N}_-])"
             if let range = text.range(of: mention, options: .regularExpression) { text.removeSubrange(range) }
-            text = "/" + skill.name + " " + text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if !selected.isEmpty {
+            let commands = selected.map { "/\($0.name)" }.joined(separator: " ")
+            text = commands + " " + text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         if text.isEmpty && !images.isEmpty { return images }
         return [["type": "text", "text": text]] + images

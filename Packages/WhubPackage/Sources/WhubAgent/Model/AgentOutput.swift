@@ -104,6 +104,8 @@ public struct AgentRequest: Codable, Sendable, Equatable, Identifiable {
     public let kind: Kind
     public var outcome: AgentRequestOutcome?
     public var allowsDismiss = false
+    public var questionMessage: String? = nil
+    public var allowsQuestionCancel: Bool? = nil
 
     public var isApproval: Bool {
         if case .approval = kind { return true }

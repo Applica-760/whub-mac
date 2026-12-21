@@ -18,7 +18,7 @@ public struct CodexRateLimit: Sendable {
     @MainActor
     public static func fetch(executable: String? = nil) async throws -> [Self] {
         let client = CodexClient(executable: executable)
-        defer { client.disconnect() }
+        defer { client.close() }
         try await client.connect(directory: NSHomeDirectory())
         try Task.checkCancellation()
 

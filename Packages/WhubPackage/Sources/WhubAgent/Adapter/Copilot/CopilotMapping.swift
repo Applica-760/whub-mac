@@ -1,7 +1,7 @@
 import Foundation
 
 enum CopilotMapping {
-    static func prompt(_ input: [AgentInput], skills: [AgentSkill] = [],
+    static func input(_ input: [AgentInput], skills: [AgentSkill] = [],
                        supportsImages: Bool = true) throws -> [[String: String]] {
         guard !input.isEmpty else { throw AgentError(.invalidInput, "入力が空です。") }
         var texts: [String] = []
@@ -25,7 +25,7 @@ enum CopilotMapping {
                 selected.append(skill)
             }
         }
-        let text = try applyingSkill(selected, to: texts.joined(separator: "\n"))
+        let text = applyingSkills(selected, to: texts.joined(separator: "\n"))
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !images.isEmpty else {
             throw AgentError(.invalidInput, "入力が空です。")
@@ -34,16 +34,16 @@ enum CopilotMapping {
         return [["type": "text", "text": text]] + images
     }
 
-    private static func applyingSkill(_ selected: [AgentSkill], to text: String) throws -> String {
-        guard selected.count <= 1 else {
-            throw AgentError(.invalidInput, "Copilotでは1回に1つのSkillだけ指定できます。")
-        }
-        guard let skill = selected.first else { return text }
+    private static func applyingSkills(_ selected: [AgentSkill], to text: String) -> String {
+        guard !selected.isEmpty else { return text }
         var body = text
-        let mention = "(?<!\\S)[\\$/]" + NSRegularExpression.escapedPattern(for: skill.name) + "(?![\\p{L}\\p{N}_-])"
-        if let range = body.range(of: mention, options: .regularExpression) { body.removeSubrange(range) }
+        for skill in selected {
+            let mention = "(?<!\\S)[\\$/]" + NSRegularExpression.escapedPattern(for: skill.name) + "(?![\\p{L}\\p{N}_-])"
+            if let range = body.range(of: mention, options: .regularExpression) { body.removeSubrange(range) }
+        }
+        let commands = selected.map { "/\($0.name)" }.joined(separator: " ")
         let rest = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        return rest.isEmpty ? "/\(skill.name)" : "/\(skill.name) \(rest)"
+        return rest.isEmpty ? commands : "\(commands) \(rest)"
     }
 
     static func skills(from update: [String: Any]) -> [AgentSkill]? {
@@ -88,6 +88,8 @@ enum CopilotMapping {
         case approval
         case elicitation([QuestionField])
     }
+
+    private static func requestID(_ rpcID: Any) -> String { "request:" + AgentJSON.pretty(rpcID) }
 
     static func request(method: String, params: [String: Any],
                         rpcID: Any) -> (request: AgentRequest, reply: ReplyContext)? {
@@ -205,7 +207,7 @@ enum CopilotMapping {
             directory: nil, changePreview: nil, permissionsDescription: nil,
             details: AgentJSON.pretty(params), options: options
         )
-        return AgentRequest(id: "request:" + AgentJSON.pretty(rpcID), kind: .approval(approval))
+        return AgentRequest(id: requestID(rpcID), kind: .approval(approval))
     }
 
     private static func elicitationRequest(params: [String: Any],
@@ -234,7 +236,8 @@ enum CopilotMapping {
             fields.append(.init(id: key, isMultiSelect: isMultiSelect, values: values))
         }
         guard !questions.isEmpty else { return nil }
-        return (AgentRequest(id: "request:" + AgentJSON.pretty(rpcID), kind: .questions(questions), allowsDismiss: true),
+        return (AgentRequest(id: requestID(rpcID), kind: .questions(questions), allowsDismiss: true,
+                             questionMessage: params["message"] as? String),
                 .elicitation(fields))
     }
 
