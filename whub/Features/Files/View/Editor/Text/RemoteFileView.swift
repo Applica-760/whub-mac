@@ -22,23 +22,39 @@ struct RemoteFileView: View {
     private var hasImage: Bool { store.fileStores[location]?.image != nil }
 
     var body: some View {
+        let remote = store.fileStores[location]
+        let isPDF = location.kind.isPDF
+        let isLoadingPDF = if isPDF, case .loading = remote?.state { true } else { false }
         VStack(spacing: 0) {
-            switch store.states[location] {
+            switch remote?.state {
             case .loading:
-                EmptyView()
+                if isPDF {
+                    ProgressView()
+                        .controlSize(remote?.pdfFile == nil ? .regular : .small)
+                        .frame(maxWidth: .infinity, maxHeight: remote?.pdfFile == nil ? .infinity : nil)
+                        .padding(8)
+                }
             case let .failed(message):
-                Text("\(message)\n\(isImage ? (hasImage ? "前回の画像を表示しています。" : "リロードで再取得できます。") : (store.file(for: location) == nil ? "リロードで再取得できます。" : "本文・編集内容は保持されています。最新状態を確認できません。"))")
-                    .foregroundStyle(.orange).padding(8)
+                if isPDF, let remote {
+                    VStack(spacing: 8) {
+                        Text(message).foregroundStyle(.orange)
+                        Button("リロード", action: remote.refresh)
+                    }
+                    .padding(8)
+                } else {
+                    Text("\(message)\n\(isImage ? (hasImage ? "前回の画像を表示しています。" : "リロードで再取得できます。") : (store.file(for: location) == nil ? "リロードで再取得できます。" : "本文・編集内容は保持されています。最新状態を確認できません。"))")
+                        .foregroundStyle(.orange).padding(8)
+                }
             case .disconnected:
                 Text(isImage ? "切断しました。" : "切断しました。編集内容は保持されています。")
                     .foregroundStyle(.orange).padding(8)
             case .loaded, nil:
                 EmptyView()
             }
-            if let remote = store.fileStores[location] {
-                if let message = remote.message { Text(message).foregroundStyle(.orange).padding(8) }
+            if let message = remote?.message {
+                Text(message).foregroundStyle(.orange).padding(8)
             }
-            if let remote = store.fileStores[location], let pdfFile = remote.pdfFile {
+            if let remote, let pdfFile = remote.pdfFile {
                 PDFPreviewView(fileURL: pdfFile.url, presentation: Binding(
                     get: { remote.pdfPresentation }, set: { remote.pdfPresentation = $0 }
                 ))
@@ -55,7 +71,7 @@ struct RemoteFileView: View {
                             .background(Color(nsColor: .textBackgroundColor))
                     }
                 }
-            } else {
+            } else if !isLoadingPDF {
                 Spacer()
             }
         }
