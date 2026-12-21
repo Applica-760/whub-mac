@@ -127,6 +127,10 @@ struct AgentBookResponseView: View {
 
     private func questionFields() -> some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let message = request.questionMessage, !message.isEmpty {
+                Text(message)
+                    .textSelection(.enabled)
+            }
             ForEach(questions.indices, id: \.self) { index in
                 let question = questions[index]
                 let id = question.id
