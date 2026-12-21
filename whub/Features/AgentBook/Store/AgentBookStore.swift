@@ -25,7 +25,7 @@ final class AgentBookStore: ObservableObject {
          availableKinds: [AgentKind] = [.codex, .claudeCode, .antigravity, .copilot],
          runtime: AgentRuntime? = nil,
          notify: @escaping (String) -> Void = { NSSound(named: $0)?.play() }) {
-        let runtime = runtime ?? AgentRuntime(allowsCopilot: true)
+        let runtime = runtime ?? AgentRuntime()
         self.context = context
         self.availableKinds = availableKinds
         self.runtime = runtime
@@ -85,7 +85,7 @@ final class AgentBookStore: ObservableObject {
 
     func canChangeKind(in id: AgentBookTabStore.ID) -> Bool {
         guard pendingResumeSourceID != id, let tab = tabs.first(where: { $0.id == id }) else { return false }
-        return tab.canChangeKind && kinds(for: tab).count > 1
+        return tab.canChangeKind && availableKinds.count > 1
     }
 
     func canChangeHost(in id: AgentBookTabStore.ID) -> Bool {
@@ -94,7 +94,7 @@ final class AgentBookStore: ObservableObject {
 
     func nextHost(in id: AgentBookTabStore.ID, isConnected: (WhubCore.Host) -> Bool) -> WhubCore.Host? {
         guard let tab = tabs.first(where: { $0.id == id }) else { return nil }
-        let candidates = hosts.filter { supports(tab.store.agentKind, on: $0) && isConnected($0) }
+        let candidates = hosts.filter(isConnected)
         let currentID = tab.store.target.host?.persistentModelID
         if let index = candidates.firstIndex(where: { $0.persistentModelID == currentID }) {
             guard candidates.count > 1 else { return nil }
@@ -105,7 +105,7 @@ final class AgentBookStore: ObservableObject {
 
     func selectNextKind(in id: AgentBookTabStore.ID) {
         guard let tab = tabs.first(where: { $0.id == id }) else { return }
-        let candidates = kinds(for: tab)
+        let candidates = availableKinds
         guard !candidates.isEmpty else { return }
         let index = candidates.firstIndex(of: tab.store.agentKind) ?? -1
         changeKind(candidates[(index + 1) % candidates.count], in: id)
@@ -114,7 +114,6 @@ final class AgentBookStore: ObservableObject {
     @discardableResult
     func changeHost(_ host: WhubCore.Host, in id: AgentBookTabStore.ID, servers: RemoteServerStore) -> Bool {
         guard canChangeHost(in: id), let index = tabs.firstIndex(where: { $0.id == id }),
-              supports(tabs[index].store.agentKind, on: host),
               tabs[index].store.target.host?.persistentModelID != host.persistentModelID else { return false }
         let target: AgentExecutionTarget
         switch host {
@@ -135,7 +134,7 @@ final class AgentBookStore: ObservableObject {
     @discardableResult
     func changeKind(_ kind: AgentKind, in id: AgentBookTabStore.ID) -> Bool {
         guard canChangeKind(in: id), let index = tabs.firstIndex(where: { $0.id == id }),
-              kinds(for: tabs[index]).contains(kind),
+              availableKinds.contains(kind),
               tabs[index].store.agentKind != kind else { return false }
         let replacement = AgentBookTabStore(kind: kind, target: tabs[index].store.target)
         replacement.store.draft = tabs[index].store.draft
@@ -144,14 +143,6 @@ final class AgentBookStore: ObservableObject {
         observe(replacement)
         if selectedTabID == id { select(replacement.id) }
         return true
-    }
-
-    private func kinds(for tab: AgentBookTabStore) -> [AgentKind] {
-        availableKinds.filter { supports($0, on: tab.store.target.host) }
-    }
-
-    private func supports(_ kind: AgentKind, on host: WhubCore.Host?) -> Bool {
-        kind != .copilot || !(host is RemoteHost)
     }
 
     func select(_ id: AgentBookTabStore.ID) {
