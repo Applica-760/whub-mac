@@ -38,7 +38,12 @@ struct RemoteFileView: View {
             if let remote = store.fileStores[location] {
                 if let message = remote.message { Text(message).foregroundStyle(.orange).padding(8) }
             }
-            if let image = store.fileStores[location]?.image {
+            if let remote = store.fileStores[location], let pdfFile = remote.pdfFile {
+                PDFPreviewView(fileURL: pdfFile.url, presentation: Binding(
+                    get: { remote.pdfPresentation }, set: { remote.pdfPresentation = $0 }
+                ))
+                .id(pdfFile.url)
+            } else if let image = store.fileStores[location]?.image {
                 ImagePreviewView(image: image).accessibilityLabel(location.name)
             } else if let file = store.file(for: location), case let .text(source) = file.content {
                 MarkdownSplitView(source: source, showsPreview: showsMarkdownPreview) {

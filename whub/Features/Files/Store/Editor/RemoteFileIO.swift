@@ -1,4 +1,5 @@
 import Foundation
+import os
 import WhubCore
 import WhubClient
 
@@ -20,6 +21,12 @@ struct RemoteFileIO {
         try await perform { try await $0.files.readImage(root: root, path: path) }
     }
 
+    func readPDF(root: String, path: String) async throws -> RemotePDFFile {
+        let file = try RemotePDFFile(name: (path as NSString).lastPathComponent)
+        try await perform { try await $0.files.readPDF(root: root, path: path, to: file.url) }
+        return file
+    }
+
     func writeText(root: String, path: String, expectedText: String, text: String) async throws -> String {
         try await perform {
             try await $0.files.writeText(root: root, path: path, expectedText: expectedText, text: text)
@@ -34,5 +41,27 @@ struct RemoteFileIO {
         guard connections.connection(for: host) === connection,
               servers.configuredURL(for: host) == serverURL else { throw SSHError.disconnected }
         return result
+    }
+}
+
+nonisolated final class RemotePDFFile {
+    let url: URL
+    private let directory: URL
+
+    init(name: String) throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("whub-pdf-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        self.directory = directory
+        url = directory.appendingPathComponent(name, isDirectory: false)
+    }
+
+    deinit {
+        do {
+            try FileManager.default.removeItem(at: directory)
+        } catch {
+            Logger(subsystem: "whub.files", category: "pdf")
+                .error("Could not remove PDF preview: \(error.localizedDescription)")
+        }
     }
 }
