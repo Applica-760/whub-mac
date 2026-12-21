@@ -21,21 +21,26 @@ final class TabPaneFocus {
 struct TabPaneFocusView: NSViewRepresentable {
     let focus: TabPaneFocus
     var activatesOnClick = true
+    var onScrollWheel: ((NSEvent) -> Bool)? = nil
     var onKeyDown: ((NSEvent) -> Bool)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> FocusView {
         let view = FocusView()
+        view.onScrollWheel = onScrollWheel
         view.onKeyDown = onKeyDown
         focus.view = view
-        guard activatesOnClick else { return view }
-        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) {
+        var events: NSEvent.EventTypeMask = activatesOnClick ? .leftMouseDown : []
+        if onScrollWheel != nil { events.insert(.scrollWheel) }
+        guard !events.isEmpty else { return view }
+        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: events) {
             [weak view] event in
             guard let view, let window = view.window,
                   event.window === window, !view.isHiddenOrHasHiddenAncestor,
                   view.bounds.intersection(view.visibleRect).contains(view.convert(event.locationInWindow, from: nil))
             else { return event }
+            if event.type == .scrollWheel { return view.onScrollWheel?(event) == true ? nil : event }
             if view.onKeyDown != nil || !focus.contains(window) { window.makeFirstResponder(view) }
             return event
         }
@@ -44,6 +49,7 @@ struct TabPaneFocusView: NSViewRepresentable {
 
     func updateNSView(_ view: FocusView, context: Context) {
         focus.view = view
+        view.onScrollWheel = onScrollWheel
         view.onKeyDown = onKeyDown
     }
 
@@ -56,6 +62,7 @@ struct TabPaneFocusView: NSViewRepresentable {
     }
 
     final class FocusView: NSView {
+        var onScrollWheel: ((NSEvent) -> Bool)?
         var onKeyDown: ((NSEvent) -> Bool)?
 
         override var acceptsFirstResponder: Bool { true }

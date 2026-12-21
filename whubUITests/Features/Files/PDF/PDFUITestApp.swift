@@ -141,7 +141,7 @@ private struct PDFUITestContent: View {
             }
             if let host {
                 HStack {
-                    ForEach(["retry.pdf", "corrupt.pdf", "locked.pdf", "pages.pdf", "six-pages.pdf"], id: \.self) { name in
+                    ForEach(["retry.pdf", "corrupt.pdf", "locked.pdf", "pages.pdf", "six-pages.pdf", "mixed-sizes.pdf"], id: \.self) { name in
                         Button(name) {
                             open(name, on: host)
                         }
@@ -209,6 +209,7 @@ private final class PDFUITestProtocol: URLProtocol, @unchecked Sendable {
         case "locked.pdf": data = Self.makePDF(locked: true)
         case "pages.pdf": data = Self.makePDF(pageCount: 5, height: 480)
         case "six-pages.pdf": data = Self.makePDF(pageCount: 6, height: 480)
+        case "mixed-sizes.pdf": data = Self.makePDF(pageSizes: [CGSize(width: 550, height: 350), CGSize(width: 1050, height: 520)])
         default: data = nil
         }
         guard let data else {
@@ -232,16 +233,23 @@ private final class PDFUITestProtocol: URLProtocol, @unchecked Sendable {
     }
 
     static func makePDF(locked: Bool = false, pageCount: Int = 1, width: CGFloat = 200, height: CGFloat = 200) -> Data? {
+        makePDF(pageSizes: Array(repeating: CGSize(width: width, height: height), count: pageCount), locked: locked)
+    }
+
+    private static func makePDF(pageSizes: [CGSize], locked: Bool = false) -> Data? {
+        guard let firstSize = pageSizes.first else { return nil }
         let data = NSMutableData()
-        var page = CGRect(x: 0, y: 0, width: width, height: height)
+        var firstPage = CGRect(origin: .zero, size: firstSize)
         let options: [String: String] = locked ? [
             kCGPDFContextOwnerPassword as String: "fixture-owner",
             kCGPDFContextUserPassword as String: "fixture-reader"
         ] : [:]
         guard let consumer = CGDataConsumer(data: data as CFMutableData),
-              let pdf = CGContext(consumer: consumer, mediaBox: &page, options as CFDictionary) else { return nil }
-        for _ in 0..<pageCount {
-            pdf.beginPDFPage(nil)
+              let pdf = CGContext(consumer: consumer, mediaBox: &firstPage, options as CFDictionary) else { return nil }
+        for size in pageSizes {
+            var box = CGRect(origin: .zero, size: size)
+            let mediaBox = Data(bytes: &box, count: MemoryLayout<CGRect>.size)
+            pdf.beginPDFPage([kCGPDFContextMediaBox as String: mediaBox] as CFDictionary)
             pdf.endPDFPage()
         }
         pdf.closePDF()

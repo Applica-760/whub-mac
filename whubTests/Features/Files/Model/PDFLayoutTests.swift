@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 @testable import whub
 
@@ -11,6 +12,68 @@ struct PDFLayoutTests {
 
         #expect(PDFLayout.pageSize(original: slide, availableWidth: 1000) == slide)
         #expect(PDFLayout.pageSize(original: slide, availableWidth: 480) == CGSize(width: 480, height: 270))
+    }
+
+    @Test func drawingTransformEnlargesPDFInkBeyondItsNativeSize() throws {
+        let data = NSMutableData()
+        var mediaBox = CGRect(x: 0, y: 0, width: 200, height: 100)
+        let consumer = try #require(CGDataConsumer(data: data))
+        let writer = try #require(CGContext(consumer: consumer, mediaBox: &mediaBox, nil))
+        writer.beginPDFPage(nil)
+        writer.setFillColor(gray: 0, alpha: 1)
+        writer.fill(CGRect(x: 20, y: 40, width: 20, height: 20))
+        writer.endPDFPage()
+        writer.closePDF()
+
+        let provider = try #require(CGDataProvider(data: data))
+        let document = try #require(CGPDFDocument(provider))
+        let page = try #require(document.page(at: 1))
+        let size = CGSize(width: 400, height: 200)
+        let bitmap = try #require(CGContext(data: nil, width: Int(size.width), height: Int(size.height),
+                                            bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                            bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        bitmap.setFillColor(gray: 1, alpha: 1)
+        bitmap.fill(CGRect(origin: .zero, size: size))
+        bitmap.concatenate(try #require(PDFLayout.drawingTransform(for: page, in: size)))
+        bitmap.drawPDFPage(page)
+
+        let pixels = try #require(bitmap.data).assumingMemoryBound(to: UInt8.self)
+        let midline = 100 * bitmap.bytesPerRow
+        #expect(pixels[midline + 60] == 0)
+        #expect(pixels[midline + 30] == 255)
+        #expect(pixels[midline + 90] == 255)
+    }
+
+    @Test func fitUsesTheHeightForAPortraitPage() {
+        let page = CGSize(width: 300, height: 600)
+        let viewport = CGSize(width: 500, height: 300)
+
+        #expect(PDFLayout.fittingScale(for: [page], in: viewport, spacing: 8) == 0.5)
+    }
+
+    @Test func fitReservesTheGapBetweenFacingPages() {
+        let pages = [CGSize(width: 180, height: 240), CGSize(width: 220, height: 300)]
+        let viewport = CGSize(width: 208, height: 500)
+
+        #expect(PDFLayout.fittingScale(for: pages, in: viewport, spacing: 8) == 0.5)
+    }
+
+    @Test func zoomMaintainsTheSamePointAtTheViewportCenter() {
+        let original = CGRect(x: 0, y: 100, width: 300, height: 200)
+        let enlarged = CGRect(x: 0, y: 200, width: 600, height: 400)
+        let anchor = PDFLayout.ZoomAnchor(page: 2, verticalCenter: 150, rowFrame: original)
+
+        #expect(anchor.scrollOffset(in: enlarged, viewportHeight: 100, maximumOffset: 700) == 250)
+        #expect(anchor.scrollOffset(in: original, viewportHeight: 100, maximumOffset: 350) == 100)
+    }
+
+    @Test func zoomKeepsTheGapAtTheCenterUnlessTheDocumentEnds() {
+        let original = CGRect(x: 0, y: 100, width: 300, height: 200)
+        let enlarged = CGRect(x: 0, y: 200, width: 600, height: 400)
+        let anchor = PDFLayout.ZoomAnchor(page: 2, verticalCenter: 304, rowFrame: original)
+
+        #expect(anchor.scrollOffset(in: enlarged, viewportHeight: 100, maximumOffset: 700) == 554)
+        #expect(anchor.scrollOffset(in: enlarged, viewportHeight: 100, maximumOffset: 500) == 500)
     }
 
     // PDF-F-007・014：レイアウトを切り替えても、ページ内の同じ箇所をできるだけ画面中央に残す。

@@ -6,6 +6,11 @@ struct PDFToolbarView: View {
     let showsSpreads: Bool
     let currentPage: Int
     let pageCount: Int
+    let canZoomIn: Bool
+    let canZoomOut: Bool
+    let zoomIn: () -> Void
+    let zoomOut: () -> Void
+    let fit: () -> Void
 
     var body: some View {
         HStack {
@@ -25,6 +30,14 @@ struct PDFToolbarView: View {
                     .monospacedDigit()
             }
             Spacer()
+            Group {
+                Button("縮小", systemImage: "minus", action: zoomOut)
+                    .disabled(!canZoomOut)
+                Button("拡大", systemImage: "plus", action: zoomIn)
+                    .disabled(!canZoomIn)
+                Button("全体表示", systemImage: "arrow.down.right.and.arrow.up.left", action: fit)
+            }
+            .labelStyle(.iconOnly)
         }
         .padding(8)
     }
