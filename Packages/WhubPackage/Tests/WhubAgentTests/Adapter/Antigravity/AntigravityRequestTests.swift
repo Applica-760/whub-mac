@@ -259,6 +259,7 @@ struct AntigravityRequestTests {
     func answersSingleMultiAndFreeTextElicitationQuestions() async throws {
         var receivedQuestions: [AgentQuestion]?
         let result = try await runElicitation(rpcID: "1") { adapter, request in
+            #expect(request.questionMessage == "方針を確認させてください")
             guard case .questions(let questions) = request.kind else {
                 Issue.record("質問要求ではなく別の要求種別が届いた")
                 return
