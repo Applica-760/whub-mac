@@ -88,6 +88,7 @@ struct CopilotRequestTests {
 
         var receivedQuestions: [AgentQuestion]?
         let events = try await collectRequests(adapter) { request in
+            #expect(request.questionMessage == "方針を確認させてください")
             guard case .questions(let questions) = request.kind else {
                 Issue.record("質問要求ではなく別の要求種別が届いた")
                 try acp.finishPrompt()
@@ -107,6 +108,7 @@ struct CopilotRequestTests {
         #expect(elicitation?["form"] is [String: Any])
         let questions = try #require(receivedQuestions)
         #expect(questions.map(\.id) == ["q1", "q2", "q3"])
+        #expect(questions.first?.prompt == "出力形式を選んでください")
         #expect(!questions[0].isMultiSelect && questions[0].options.map(\.label) == ["JSON", "Markdown"])
         #expect(questions[1].isMultiSelect && questions[1].options.map(\.label) == ["macOS", "Linux", "iOS"])
         #expect(!questions[2].isMultiSelect && questions[2].options.isEmpty)

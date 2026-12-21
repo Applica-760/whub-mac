@@ -236,7 +236,8 @@ enum CopilotMapping {
             fields.append(.init(id: key, isMultiSelect: isMultiSelect, values: values))
         }
         guard !questions.isEmpty else { return nil }
-        return (AgentRequest(id: requestID(rpcID), kind: .questions(questions), allowsDismiss: true),
+        return (AgentRequest(id: requestID(rpcID), kind: .questions(questions), allowsDismiss: true,
+                             questionMessage: params["message"] as? String),
                 .elicitation(fields))
     }
 
