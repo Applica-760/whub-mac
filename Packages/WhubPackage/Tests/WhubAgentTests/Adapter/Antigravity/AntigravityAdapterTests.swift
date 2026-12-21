@@ -373,9 +373,9 @@ struct AntigravityAdapterTests {
         #expect(skills == [AgentSkill(id: "delayed-skill", name: "delayed-skill", description: "遅延通知")])
     }
 
-    // AG-F-021：取得済みスキルを1つ指定して送信すると、本文の $name を除き /name 形式で session/prompt に送られる。未取得・複数指定は .invalidInput で拒否する。
+    // AG-F-021：取得済みのスキルは指定順に /name 形式で送り、未取得のスキルは .invalidInput で拒否する。
     @Test(.timeLimit(.minutes(1)))
-    func sendsSelectedSkillAsSlashCommandAndRejectsInvalidSelections() async throws {
+    func sendsSelectedSkillsAsSlashCommandsAndRejectsUnknownSkill() async throws {
         var sentPrompts: [[[String: Any]]] = []
         let adapter = AntigravityAdapter(request: { method, params, receive in
             switch method {
@@ -405,12 +405,19 @@ struct AntigravityAdapterTests {
         #expect(sentPrompts.count == 1 && sentPrompts[0].count == 1)
         #expect(sentPrompts[0][0]["type"] as? String == "text" && sentPrompts[0][0]["text"] as? String == "/plan 実装方針を整理して")
 
-        // AG-F-021 基準：複数指定や未取得スキルは .invalidInput で拒否し、session/prompt を送らない。
+        try await adapter.send([.text("$goal 実装方針を整理して $plan"), .skill(plan), .skill(goal)])
+        for await event in adapter.events { if case .completed = event { break } }
+
+        // AG-F-021 基準：複数のスキルは指定順に並び、対応する $name は本文から除かれる。
+        try #require(sentPrompts.count == 2 && sentPrompts[1].count == 1)
+        #expect(sentPrompts[1][0]["text"] as? String == "/plan /goal 実装方針を整理して")
+
+        // AG-F-021 基準：未取得スキルを含むと .invalidInput で拒否し、session/prompt を送らない。
         let unknown = AgentSkill(id: "unknown", name: "unknown", description: "")
-        for invalid: [AgentInput] in [[.skill(plan), .skill(goal)], [.skill(unknown)]] {
-            await #expect { try await adapter.send(invalid) } throws: { ($0 as? AgentError)?.code == .invalidInput }
+        await #expect { try await adapter.send([.skill(plan), .skill(unknown)]) } throws: {
+            ($0 as? AgentError)?.code == .invalidInput
         }
-        #expect(sentPrompts.count == 1)
+        #expect(sentPrompts.count == 2)
     }
 
     private func replay(_ updates: [(sessionID: String, update: [String: Any])]) async throws -> [AgentOutput] {
