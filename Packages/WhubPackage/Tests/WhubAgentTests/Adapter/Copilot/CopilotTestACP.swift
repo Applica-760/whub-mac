@@ -55,7 +55,7 @@ final class CopilotTestACP {
     func disconnect(reason: String) throws {
         let client = try #require(client)
         heldPrompt = nil
-        client.disconnect(reason: reason)
+        client.fail(reason: reason)
     }
 
     func deliver(_ message: [String: Any]) throws {

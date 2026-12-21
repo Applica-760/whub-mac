@@ -95,7 +95,7 @@ struct CopilotAgentBookTests {
     }
 
     @Test
-    func keepsCopilotSelectionLocal() throws {
+    func selectsCopilotOnRemoteHostInEitherOrder() throws {
         let database = try makeContainer(directory: FileManager.default.temporaryDirectory.standardizedFileURL.path)
         let remote = RemoteHost(name: "Remote", basePath: "/", hostname: "unused", user: "test", identityFile: "")
         database.mainContext.insert(remote)
@@ -105,13 +105,13 @@ struct CopilotAgentBookTests {
         defer { book.disconnect() }
         book.loadHosts()
 
-        #expect(book.nextHost(in: book.selectedTabID, isConnected: { _ in true }) == nil)
-        #expect(!book.changeHost(remote, in: book.selectedTabID, servers: servers))
-        try #require(book.changeKind(.antigravity, in: book.selectedTabID))
+        #expect(book.nextHost(in: book.selectedTabID, isConnected: { _ in true })?.persistentModelID == remote.persistentModelID)
         try #require(book.changeHost(remote, in: book.selectedTabID, servers: servers))
-        #expect(!book.changeKind(.copilot, in: book.selectedTabID))
+        #expect(book.selectedTab.store.agentKind == .copilot)
+        try #require(book.changeKind(.antigravity, in: book.selectedTabID))
         book.selectNextKind(in: book.selectedTabID)
-        #expect(book.selectedTab.store.agentKind == .codex)
+        #expect(book.selectedTab.store.agentKind == .copilot)
+        #expect(book.selectedTab.store.target.host?.persistentModelID == remote.persistentModelID)
     }
 
     // CP-F-022：前面の応答が止まっただけでは通知せず、依頼に紐づくバックグラウンド処理も含めて正常に完了した時点で1回だけ通知する。

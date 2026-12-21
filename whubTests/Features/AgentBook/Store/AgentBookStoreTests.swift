@@ -3,7 +3,7 @@ import Combine
 import SwiftData
 import SwiftUI
 import Testing
-import WhubCore
+@testable import WhubCore
 @testable import WhubAgent
 @testable import whub
 
@@ -132,6 +132,44 @@ struct AgentBookStoreTests {
         #expect(fresh.selectedTab.store.agentKind == .copilot)
         fresh.selectNextKind(in: fresh.selectedTabID)
         #expect(fresh.selectedTab.store.agentKind == .codex)
+    }
+
+    // AGENTBOOK-F-001：空のタブは初期化中でも、選んだHostまたはAgentをすぐ反映する。
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func changesSelectionWhileEmptyTabIsConnecting(changeHost: Bool) async throws {
+        let context = try container()
+        let remote = RemoteHost(name: "Remote", basePath: "/", hostname: "unused", user: "test", identityFile: "")
+        context.mainContext.insert(remote)
+        try context.mainContext.save()
+        var initialization: (id: Any, receive: CopilotAdapter.Incoming)?
+        let runtime = AgentRuntime(makeAdapter: { _ in
+            CopilotAdapter(start: { _ in }, write: { message, receive in
+                try #require(message["method"] as? String == "initialize")
+                initialization = (try #require(message["id"]), receive)
+            })
+        })
+        let book = AgentBookStore(context: context.mainContext, kind: .copilot, runtime: runtime, notify: { _ in })
+        let servers = RemoteServerStore(connections: RemoteConnectionStore())
+        defer { book.disconnect() }
+        let original = book.selectedTab
+        let connecting = Task { await book.connect(original.id) }
+        defer { connecting.cancel() }
+        try #require(await testEventually { initialization != nil })
+        let pending = try #require(initialization)
+
+        // AGENTBOOK-F-001 基準：初期化の応答を返す前に、選択とタブの表示が切り替わる。
+        if changeHost {
+            #expect(book.changeHost(remote, in: original.id, servers: servers))
+            #expect(book.selectedTab.store.target.host?.persistentModelID == remote.persistentModelID)
+        } else {
+            #expect(book.changeKind(.claudeCode, in: original.id))
+            #expect(book.selectedTab.store.agentKind == .claudeCode)
+        }
+
+        try pending.receive(JSONSerialization.data(withJSONObject: [
+            "jsonrpc": "2.0", "id": pending.id, "result": ["protocolVersion": 1],
+        ]))
+        await connecting.value
     }
 
     private func container() throws -> ModelContainer {

@@ -88,6 +88,7 @@ struct CopilotRequestTests {
 
         var receivedQuestions: [AgentQuestion]?
         let events = try await collectRequests(adapter) { request in
+            #expect(request.questionMessage == "方針を確認させてください")
             guard case .questions(let questions) = request.kind else {
                 Issue.record("質問要求ではなく別の要求種別が届いた")
                 try acp.finishPrompt()
@@ -107,6 +108,7 @@ struct CopilotRequestTests {
         #expect(elicitation?["form"] is [String: Any])
         let questions = try #require(receivedQuestions)
         #expect(questions.map(\.id) == ["q1", "q2", "q3"])
+        #expect(questions.first?.prompt == "出力形式を選んでください")
         #expect(!questions[0].isMultiSelect && questions[0].options.map(\.label) == ["JSON", "Markdown"])
         #expect(questions[1].isMultiSelect && questions[1].options.map(\.label) == ["macOS", "Linux", "iOS"])
         #expect(!questions[2].isMultiSelect && questions[2].options.isEmpty)
@@ -274,6 +276,29 @@ struct CopilotRequestTests {
 }
 
 extension CopilotRequestTests {
+    // CP-F-044：未対応の要求には元のIDでエラーを返し、利用者に承認や回答を求めない。
+    @Test(.timeLimit(.minutes(1)))
+    func rejectsUnsupportedRequestWithoutPromptingUser() async throws {
+        let sessionID = "copilot-unsupported-request"
+        let acp = CopilotTestACP()
+        let adapter = try await startHeldTurn(acp: acp, sessionID: sessionID)
+        defer { adapter.close() }
+        try acp.deliver([
+            "jsonrpc": "2.0", "id": "unknown-1", "method": "session/unknown",
+            "params": ["sessionId": sessionID],
+        ])
+        try acp.finishPrompt()
+        let events = try await collectRequests(adapter) { _ in }
+
+        // CP-F-044 基準：要求イベントはなく、同じIDに -32601 を1回だけ返す。
+        #expect(events.isEmpty)
+        try #require(acp.responses.count == 1)
+        let response = acp.responses[0]
+        #expect(response["id"] as? String == "unknown-1")
+        #expect((response["error"] as? [String: Any])?["code"] as? Int == -32601)
+        #expect(response["result"] == nil)
+    }
+
     // CP-F-029：必須の回答が欠けている場合や選択が無効な場合は送信せず、回答を修正できる。
     @Test(.timeLimit(.minutes(1)))
     func rejectsIncompleteOrMismatchedElicitationResponse() async throws {

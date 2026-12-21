@@ -33,7 +33,7 @@ final class CodexClient {
         if let connecting { try await connecting.value }
         let cwd = URL(fileURLWithPath: directory).standardizedFileURL
         guard !isConnected || process.directory?.standardizedFileURL != cwd else { return }
-        disconnect()
+        close()
         let task = Task { try await startConnection(directory: cwd) }
         connecting = task
         defer { connecting = nil }
@@ -47,7 +47,7 @@ final class CodexClient {
                                                  "capabilities": ["experimentalApi": true]])
             try process.write(["method": "initialized", "params": [:]])
         } catch {
-            disconnect()
+            close()
             throw error
         }
     }
@@ -98,11 +98,11 @@ final class CodexClient {
     }
 
     private func fail(_ message: String) {
-        disconnect(reason: message)
+        close(reason: message)
         onDisconnect?(message)
     }
 
-    func disconnect(reason: String = "Codex接続を終了しました。") {
+    func close(reason: String = "Codex接続を終了しました。") {
         process.stop()
         for task in timeouts.values { task.cancel() }
         timeouts.removeAll()

@@ -99,7 +99,7 @@ final class AntigravityAdapter: AgentAdapter {
         }
         guard turn == nil, replay == nil else { throw AgentError(.conflict, "Antigravityの会話は実行中です。") }
         let skills = session.id.flatMap { skillsBySession[$0] } ?? []
-        let prompt = try AntigravityMapping.prompt(input, skills: skills)
+        let prompt = try AntigravityMapping.input(input, skills: skills)
         let active = Turn()
         turn = active
         promptTasks = [Task { [weak self] in
@@ -114,7 +114,7 @@ final class AntigravityAdapter: AgentAdapter {
         guard var active = turn, !active.stopRequested, active.inFlightPrompts > 0, let sessionID = session.id else {
             throw AgentError(.conflict, "追加送信できる実行がありません。")
         }
-        let prompt = try AntigravityMapping.prompt(input, skills: skillsBySession[sessionID] ?? [])
+        let prompt = try AntigravityMapping.input(input, skills: skillsBySession[sessionID] ?? [])
         active.inFlightPrompts += 1
         turn = active
         let turnID = active.answerID
@@ -161,9 +161,7 @@ final class AntigravityAdapter: AgentAdapter {
         guard !modelOptions.isEmpty else {
             throw AgentError(.adapterFailed, "Antigravityのモデル一覧を取得できませんでした。")
         }
-        if let selectedModelOption {
-            emitter.yield(.modelOptionChanged(selectedModelOption))
-        }
+        publishModelOption()
         return modelOptions
     }
 
@@ -187,9 +185,7 @@ final class AntigravityAdapter: AgentAdapter {
             ])
             selectedModelOption = AntigravityMapping.selectedModelOption(from: result["configOptions"], in: modelOptions)
         }
-        if let selectedModelOption {
-            emitter.yield(.modelOptionChanged(selectedModelOption))
-        }
+        publishModelOption()
     }
 
     func loadSkills() async throws -> [AgentSkill] {
@@ -306,6 +302,10 @@ final class AntigravityAdapter: AgentAdapter {
         guard let catalog = AntigravityMapping.modelCatalog(result) else { return }
         modelOptions = catalog.options
         selectedModelOption = catalog.selected
+    }
+
+    private func publishModelOption() {
+        if let selectedModelOption { emitter.yield(.modelOptionChanged(selectedModelOption)) }
     }
 
     private func runPrompt(_ prompt: [[String: String]], directory: String, turnID: String) async {
