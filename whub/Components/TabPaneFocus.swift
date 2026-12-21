@@ -21,11 +21,13 @@ final class TabPaneFocus {
 struct TabPaneFocusView: NSViewRepresentable {
     let focus: TabPaneFocus
     var activatesOnClick = true
+    var onKeyDown: ((NSEvent) -> Bool)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> NSView {
+    func makeNSView(context: Context) -> FocusView {
         let view = FocusView()
+        view.onKeyDown = onKeyDown
         focus.view = view
         guard activatesOnClick else { return view }
         context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) {
@@ -34,15 +36,18 @@ struct TabPaneFocusView: NSViewRepresentable {
                   event.window === window, !view.isHiddenOrHasHiddenAncestor,
                   view.bounds.intersection(view.visibleRect).contains(view.convert(event.locationInWindow, from: nil))
             else { return event }
-            if !focus.contains(window) { window.makeFirstResponder(view) }
+            if view.onKeyDown != nil || !focus.contains(window) { window.makeFirstResponder(view) }
             return event
         }
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) { focus.view = view }
+    func updateNSView(_ view: FocusView, context: Context) {
+        focus.view = view
+        view.onKeyDown = onKeyDown
+    }
 
-    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+    static func dismantleNSView(_ view: FocusView, coordinator: Coordinator) {
         if let monitor = coordinator.monitor { NSEvent.removeMonitor(monitor) }
     }
 
@@ -50,8 +55,14 @@ struct TabPaneFocusView: NSViewRepresentable {
         var monitor: Any?
     }
 
-    private final class FocusView: NSView {
+    final class FocusView: NSView {
+        var onKeyDown: ((NSEvent) -> Bool)?
+
         override var acceptsFirstResponder: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func keyDown(with event: NSEvent) {
+            if onKeyDown?(event) != true { super.keyDown(with: event) }
+        }
     }
 }

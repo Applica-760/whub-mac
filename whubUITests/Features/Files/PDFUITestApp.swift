@@ -8,11 +8,95 @@ import Synchronization
 struct PDFUITestApp: App {
     var body: some Scene {
         Window("PDF UI Test", id: "pdf-ui-test") {
-            PDFUITestContent()
+            if let path = ProcessInfo.processInfo.environment["WHUB_PDF_TEST_WORKSPACE"] {
+                PDFWorkspaceUITestContent(base: URL(fileURLWithPath: path, isDirectory: true))
+            } else {
+                PDFUITestContent()
+            }
         }
         .defaultSize(width: 900, height: 600)
         .restorationBehavior(.disabled)
         .modelContainer(for: [WhubCore.Host.self, LocalHost.self, RemoteHost.self, Project.self], inMemory: true)
+    }
+}
+
+private struct PDFWorkspaceUITestContent: View {
+    let base: URL
+    @Environment(\.modelContext) private var context
+    @StateObject private var files = FilesStore()
+    @StateObject private var pages = FeaturePageStore()
+    @StateObject private var connections = RemoteConnectionStore()
+    @StateObject private var servers: RemoteServerStore
+    @State private var focus = ExplorerFocusNavigation()
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var setupError: String?
+
+    init(base: URL) {
+        self.base = base
+        let connections = RemoteConnectionStore()
+        _connections = StateObject(wrappedValue: connections)
+        _servers = StateObject(wrappedValue: RemoteServerStore(connections: connections))
+    }
+
+    var body: some View {
+        AppLayout(columnVisibility: $columnVisibility, showsBottom: false, showsInspector: .constant(false)) {
+            FeatureContentView(selection: pages.page, explorerFocus: focus.content, contentFocus: pages.contentFocus)
+        } sidebar: {
+            ExplorerView(store: files.explorer, focus: focus)
+        } bottom: {
+            EmptyView()
+        } inspector: {
+            EmptyView()
+        } toolbar: {
+            ToolbarItem(placement: .principal) { WorkspaceStatus(editor: files.activeEditor, error: setupError) }
+        }
+        .environment(\.explorerFocusNavigation, focus)
+        .environmentObject(files).environmentObject(files.git).environmentObject(pages)
+        .environmentObject(connections).environmentObject(servers)
+        .task {
+            do {
+                let host = try HostStore(context: context).addLocal(name: "PDF fixture", basePath: base.path)
+                let project = try ProjectStore(context: context).add(name: "pdf-fixture", gitURL: nil, host: host)
+                let directory = URL(fileURLWithPath: project.path, isDirectory: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                guard let pdf = PDFUITestProtocol.makePDF(pageCount: 5, width: 720, height: 405) else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                try pdf.write(to: directory.appendingPathComponent("landscape.pdf"))
+                let folder = directory.appendingPathComponent("fixtures", isDirectory: true)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+                try Data().write(to: folder.appendingPathComponent("child.txt"))
+                files.explorer.selectedLocation = .local(directory)
+            } catch {
+                setupError = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct WorkspaceStatus: View {
+    @ObservedObject var editor: EditorStore
+    let error: String?
+
+    var body: some View {
+        if let error {
+            Text(error)
+        } else if case .file(let location) = editor.selectedTab, let file = editor.local.fileStores[location] {
+            WorkspacePageStatus(file: file)
+        } else {
+            Text("PDF Workspace")
+        }
+    }
+}
+
+// The retained AppKit host does not expose its SwiftUI children to the XCUI test window.
+private struct WorkspacePageStatus: View {
+    @ObservedObject var file: LocalFileStore
+
+    var body: some View {
+        if !file.isLoading, case .binary = file.document.content {
+            Text("workspace-page-\(file.pdfPresentation.page)")
+        }
     }
 }
 
@@ -23,6 +107,7 @@ private struct PDFUITestContent: View {
     @StateObject private var servers: RemoteServerStore
     @State private var host: RemoteHost?
     @State private var setupError: String?
+    @State private var outsideText = ""
 
     init() {
         let connections = RemoteConnectionStore { host in
@@ -44,12 +129,13 @@ private struct PDFUITestContent: View {
             }
             if let host {
                 HStack {
-                    ForEach(["retry.pdf", "corrupt.pdf", "locked.pdf"], id: \.self) { name in
+                    ForEach(["retry.pdf", "corrupt.pdf", "locked.pdf", "pages.pdf"], id: \.self) { name in
                         Button(name) {
-                            let root = FileLocation.remote(hostID: host.persistentModelID, path: "/workspace/project")
-                            files.open(root.appending(name), hosts: [host], connections: connections, servers: servers, root: root)
+                            open(name, on: host)
                         }
                     }
+                    TextField("PDF外の入力欄", text: $outsideText)
+                        .onSubmit { open("pages.pdf", on: host) }
                 }
             }
             EditorView()
@@ -72,6 +158,11 @@ private struct PDFUITestContent: View {
                 setupError = error.localizedDescription
             }
         }
+    }
+
+    private func open(_ name: String, on host: RemoteHost) {
+        let root = FileLocation.remote(hostID: host.persistentModelID, path: "/workspace/project")
+        files.open(root.appending(name), hosts: [host], connections: connections, servers: servers, root: root)
     }
 }
 
@@ -99,6 +190,7 @@ private final class PDFUITestProtocol: URLProtocol, @unchecked Sendable {
         case "retry.pdf": data = Self.makePDF()
         case "corrupt.pdf": data = Data("%PDF-1.4\ntruncated".utf8)
         case "locked.pdf": data = Self.makePDF(locked: true)
+        case "pages.pdf": data = Self.makePDF(pageCount: 5, height: 480)
         default: data = nil
         }
         guard let data else {
@@ -121,17 +213,19 @@ private final class PDFUITestProtocol: URLProtocol, @unchecked Sendable {
         client?.urlProtocolDidFinishLoading(self)
     }
 
-    private static func makePDF(locked: Bool = false) -> Data? {
+    static func makePDF(locked: Bool = false, pageCount: Int = 1, width: CGFloat = 200, height: CGFloat = 200) -> Data? {
         let data = NSMutableData()
-        var page = CGRect(x: 0, y: 0, width: 200, height: 200)
+        var page = CGRect(x: 0, y: 0, width: width, height: height)
         let options: [String: String] = locked ? [
             kCGPDFContextOwnerPassword as String: "fixture-owner",
             kCGPDFContextUserPassword as String: "fixture-reader"
         ] : [:]
         guard let consumer = CGDataConsumer(data: data as CFMutableData),
               let pdf = CGContext(consumer: consumer, mediaBox: &page, options as CFDictionary) else { return nil }
-        pdf.beginPDFPage(nil)
-        pdf.endPDFPage()
+        for _ in 0..<pageCount {
+            pdf.beginPDFPage(nil)
+            pdf.endPDFPage()
+        }
         pdf.closePDF()
         return data as Data
     }

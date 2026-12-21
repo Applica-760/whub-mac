@@ -3,6 +3,8 @@ import SwiftUI
 struct PDFToolbarView: View {
     @Binding var showsSpreads: Bool
     @Binding var showsCover: Bool
+    let currentPage: Int
+    let pageCount: Int
 
     var body: some View {
         HStack {
@@ -16,6 +18,10 @@ struct PDFToolbarView: View {
 
             Toggle("表紙あり", isOn: $showsCover)
                 .disabled(!showsSpreads)
+            if !showsSpreads {
+                Text("\(currentPage) / \(pageCount)")
+                    .monospacedDigit()
+            }
             Spacer()
         }
         .padding(8)
