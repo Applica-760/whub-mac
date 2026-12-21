@@ -6,15 +6,17 @@ import Synchronization
 @testable import WhubCore
 
 struct PDFUITestApp: App {
+    private let testsAutomaticMode = ProcessInfo.processInfo.environment["WHUB_PDF_TEST_AUTO"] == "1"
+
     var body: some Scene {
         Window("PDF UI Test", id: "pdf-ui-test") {
             if let path = ProcessInfo.processInfo.environment["WHUB_PDF_TEST_WORKSPACE"] {
                 PDFWorkspaceUITestContent(base: URL(fileURLWithPath: path, isDirectory: true))
             } else {
-                PDFUITestContent()
+                PDFUITestContent(testsAutomaticMode: testsAutomaticMode)
             }
         }
-        .defaultSize(width: 900, height: 600)
+        .defaultSize(width: testsAutomaticMode ? 1100 : 900, height: 600)
         .restorationBehavior(.disabled)
         .modelContainer(for: [WhubCore.Host.self, LocalHost.self, RemoteHost.self, Project.self], inMemory: true)
     }
@@ -101,6 +103,7 @@ private struct WorkspacePageStatus: View {
 }
 
 private struct PDFUITestContent: View {
+    let testsAutomaticMode: Bool
     @Environment(\.modelContext) private var context
     @StateObject private var files = FilesStore()
     @StateObject private var connections: RemoteConnectionStore
@@ -108,8 +111,11 @@ private struct PDFUITestContent: View {
     @State private var host: RemoteHost?
     @State private var setupError: String?
     @State private var outsideText = ""
+    @State private var limitsPDFWidth = false
+    @State private var showsInspector = false
 
-    init() {
+    init(testsAutomaticMode: Bool) {
+        self.testsAutomaticMode = testsAutomaticMode
         let connections = RemoteConnectionStore { host in
             let process = try SSH.Connection(executable: URL(fileURLWithPath: "/bin/cat"), arguments: [])
             return SSHConnectionService(configuration: try SSH.Configuration(hostname: host.hostname, user: host.user),
@@ -124,6 +130,12 @@ private struct PDFUITestContent: View {
 
     var body: some View {
         VStack {
+            if testsAutomaticMode {
+                HStack {
+                    Toggle("Constrain PDF width", isOn: $limitsPDFWidth)
+                    Toggle("PDF test inspector", isOn: $showsInspector)
+                }
+            }
             if let setupError {
                 Text(setupError)
             }
@@ -141,6 +153,11 @@ private struct PDFUITestContent: View {
             EditorView()
                 .environmentObject(files.activeEditor).environmentObject(files).environmentObject(files.git)
                 .environmentObject(connections).environmentObject(servers)
+                .frame(maxWidth: limitsPDFWidth ? 360 : .infinity)
+        }
+        .inspector(isPresented: $showsInspector) {
+            Text("PDF inspector content")
+                .inspectorColumnWidth(min: 680, ideal: 720, max: 740)
         }
         .task {
             do {
