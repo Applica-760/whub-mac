@@ -18,21 +18,21 @@ enum AntigravityMapping {
                 selected.append(skill)
             }
         }
-        let text = try applyingSkill(selected, to: texts.joined(separator: "\n"))
+        let text = applyingSkills(selected, to: texts.joined(separator: "\n"))
         if text.isEmpty && !images.isEmpty { return images }
         return [["type": "text", "text": text]] + images
     }
 
-    private static func applyingSkill(_ selected: [AgentSkill], to text: String) throws -> String {
-        guard selected.count <= 1 else {
-            throw AgentError(.invalidInput, "Antigravityでは1回に1つのSkillだけ指定できます。")
-        }
-        guard let skill = selected.first else { return text }
+    private static func applyingSkills(_ selected: [AgentSkill], to text: String) -> String {
+        guard !selected.isEmpty else { return text }
         var body = text
-        let mention = "(?<!\\S)\\$" + NSRegularExpression.escapedPattern(for: skill.name) + "(?![\\p{L}\\p{N}_-])"
-        if let range = body.range(of: mention, options: .regularExpression) { body.removeSubrange(range) }
+        for skill in selected {
+            let mention = "(?<!\\S)\\$" + NSRegularExpression.escapedPattern(for: skill.name) + "(?![\\p{L}\\p{N}_-])"
+            if let range = body.range(of: mention, options: .regularExpression) { body.removeSubrange(range) }
+        }
+        let commands = selected.map { "/\($0.name)" }.joined(separator: " ")
         let rest = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        return rest.isEmpty ? "/\(skill.name)" : "/\(skill.name) \(rest)"
+        return rest.isEmpty ? commands : "\(commands) \(rest)"
     }
 
     static func toolUse(id: String, update: [String: Any], previous: AgentToolUse?) -> AgentToolUse? {
