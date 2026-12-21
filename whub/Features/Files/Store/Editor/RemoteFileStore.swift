@@ -17,6 +17,8 @@ final class RemoteFileStore: ObservableObject {
     @Published private(set) var isSaving = false
     @Published private(set) var message: String?
     @Published private(set) var image: NSImage?
+    @Published private(set) var pdfFile: RemotePDFFile?
+    @Published var pdfPresentation = PDFPresentation()
     private(set) var document: EditContentStore?
     let isImage: Bool
     private let name: String
@@ -25,7 +27,7 @@ final class RemoteFileStore: ObservableObject {
         let read: () async throws -> Content
         let write: (String, String) async throws -> String
     }
-    private enum Content { case text(String), image(Data) }
+    private enum Content { case text(String), image(Data), pdf(RemotePDFFile) }
     private var request: Request?
     private var sessionID: ObjectIdentifier?
     private var job: Task<Void, Never>?
@@ -38,6 +40,7 @@ final class RemoteFileStore: ObservableObject {
          connection: (() -> ObjectIdentifier?)?,
          write: @escaping @MainActor (String, String, String, String) async throws -> String,
          readImage: (@MainActor (String, String) async throws -> Data)? = nil,
+         readPDF: (@MainActor (String, String) async throws -> RemotePDFFile)? = nil,
          read: @escaping @MainActor (FileLocation, String, String) async throws -> String) {
         name = location.name
         isImage = UTType(filenameExtension: (location.name as NSString).pathExtension)?.conforms(to: .image) == true
@@ -58,7 +61,12 @@ final class RemoteFileStore: ObservableObject {
             return
         }
         let isImage = self.isImage
+        let isPDF = location.kind.isPDF
         request = Request(connection: connection, read: {
+            if isPDF {
+                guard let readPDF else { throw PDFError.unavailable }
+                return .pdf(try await readPDF(rootPath, relative))
+            }
             if isImage {
                 guard let readImage else { throw ImageError.unavailable }
                 return .image(try await readImage(rootPath, relative))
@@ -85,8 +93,8 @@ final class RemoteFileStore: ObservableObject {
     }
 
     var canSave: Bool {
-        guard let request, document != nil,
-              !isImage, !isFileOperationLocked, !isSaving, job == nil, pendingSave == nil else { return false }
+        guard let request, document?.isEditable == true,
+              !isFileOperationLocked, !isSaving, job == nil, pendingSave == nil else { return false }
         return request.connection == nil || request.connection?() != nil
     }
 
@@ -118,6 +126,11 @@ final class RemoteFileStore: ObservableObject {
                 return
             }
             switch result {
+            case let .success(.pdf(file)):
+                self.pdfFile = file
+                let document = self.document ?? EditContentStore(content: .binary, isEditable: false)
+                self.document = document
+                state = .loaded(document)
             case let .success(.image(data)):
                 guard let image = NSImage(data: data) else {
                     self.state = .failed("画像を表示できません。")
@@ -216,6 +229,11 @@ final class RemoteFileStore: ObservableObject {
     private enum ImageError: LocalizedError {
         case unavailable
         var errorDescription: String? { "画像を取得できません。" }
+    }
+
+    private enum PDFError: LocalizedError {
+        case unavailable
+        var errorDescription: String? { "PDFを取得できません。" }
     }
 
     func close() {
