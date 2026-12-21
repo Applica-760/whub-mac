@@ -1,16 +1,18 @@
 import SwiftUI
 
 struct PDFToolbarView: View {
-    @Binding var showsSpreads: Bool
+    @Binding var displayMode: PDFPresentation.DisplayMode
     @Binding var showsCover: Bool
+    let showsSpreads: Bool
     let currentPage: Int
     let pageCount: Int
 
     var body: some View {
         HStack {
-            Picker("表示モード", selection: $showsSpreads) {
-                Text("単ページ").tag(false)
-                Text("見開き").tag(true)
+            Picker("表示モード", selection: $displayMode) {
+                Text("自動").tag(PDFPresentation.DisplayMode.automatic)
+                Text("単ページ").tag(PDFPresentation.DisplayMode.singlePage)
+                Text("見開き").tag(PDFPresentation.DisplayMode.spread)
             }
             .pickerStyle(.segmented)
             .labelsHidden()

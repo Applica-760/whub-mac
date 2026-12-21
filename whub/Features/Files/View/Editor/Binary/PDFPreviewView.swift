@@ -57,88 +57,96 @@ private struct PDFPageScrollView: View {
     private let spacing: CGFloat = 8
 
     var body: some View {
-        VStack(spacing: 0) {
-            PDFToolbarView(showsSpreads: $presentation.showsSpreads, showsCover: $presentation.showsCover,
-                           currentPage: presentation.page, pageCount: document.pageCount)
-            Divider()
-            GeometryReader { viewport in
-                let width = max(1, viewport.size.width - 2 * spacing)
-                let groups = presentation.showsSpreads
-                    ? PDFLayout.spreads(pageCount: document.pageCount, showsCover: presentation.showsCover)
-                    : (1...document.pageCount).map { [$0] }
-                let rows = rows(for: width, groups: groups)
-                let layout = PDFLayout(pageFrames: rows.map(\.frame))
-                ScrollView {
-                    LazyVStack(spacing: spacing) {
-                        ForEach(rows, id: \.pageIDs) { row in
-                            HStack(alignment: .top, spacing: spacing) {
-                                ForEach(row.pages) { pageLayout in
-                                    let pageNumber = pageLayout.id
-                                    if let page = document.page(at: pageNumber - 1),
-                                       let pageRef = page.pageRef {
-                                        PDFPageCanvas(page: pageRef)
-                                            .frame(width: pageLayout.size.width, height: pageLayout.size.height)
-                                            .accessibilityLabel("ページ \(pageNumber)")
-                                    }
+        GeometryReader { container in
+            let showsSpreads = presentation.showsSpreads(at: container.size.width)
+            VStack(spacing: 0) {
+                PDFToolbarView(displayMode: $presentation.displayMode, showsCover: $presentation.showsCover,
+                               showsSpreads: showsSpreads, currentPage: presentation.page, pageCount: document.pageCount)
+                Divider()
+                pageScroll(width: max(1, container.size.width - 2 * spacing), showsSpreads: showsSpreads)
+            }
+        }
+    }
+
+    private func pageScroll(width: CGFloat, showsSpreads: Bool) -> some View {
+        GeometryReader { viewport in
+            let groups = showsSpreads
+                ? PDFLayout.spreads(pageCount: document.pageCount, showsCover: presentation.showsCover)
+                : (1...document.pageCount).map { [$0] }
+            let pageWidth = showsSpreads ? max(1, (width - spacing) / 2) : width
+            let rows = rows(for: width, pageWidth: pageWidth, groups: groups)
+            let layout = PDFLayout(pageFrames: rows.map(\.frame))
+            ScrollView {
+                LazyVStack(spacing: spacing) {
+                    ForEach(rows, id: \.pageIDs) { row in
+                        HStack(alignment: .top, spacing: spacing) {
+                            ForEach(row.pages) { pageLayout in
+                                let pageNumber = pageLayout.id
+                                if let page = document.page(at: pageNumber - 1),
+                                   let pageRef = page.pageRef {
+                                    PDFPageCanvas(page: pageRef)
+                                        .frame(width: pageLayout.size.width, height: pageLayout.size.height)
+                                        .accessibilityLabel("ページ \(pageNumber)")
                                 }
                             }
-                            .frame(width: width, height: row.frame.height, alignment: .top)
                         }
-                    }
-                    .padding(.top, spacing)
-                    .padding(.bottom, max(spacing, viewport.size.height - (rows.last?.frame.height ?? 0)))
-                    .frame(maxWidth: .infinity)
-                }
-                .scrollPosition($position)
-                .background {
-                    TabPaneFocusView(focus: bodyFocus) { event in
-                        guard event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty else { return false }
-                        let offset: Int
-                        switch event.specialKey {
-                        case .leftArrow: offset = -1
-                        case .rightArrow: offset = 1
-                        default: return false
-                        }
-                        if let index = presentation.rowToMove(by: offset, in: groups),
-                           let page = rows[index].pages.first?.id {
-                            let frame = rows[index].frame
-                            presentation.page = page
-                            readingAnchor = PDFLayout.ReadingAnchor(page: page, verticalCenter: frame.minY + viewport.size.height / 2,
-                                                                    pageFrame: frame)
-                            position.scrollTo(y: frame.minY)
-                        }
-                        return true
+                        .frame(width: width, height: row.frame.height, alignment: .top)
                     }
                 }
-                .onChange(of: rows, initial: true) {
-                    if let readingAnchor,
-                       let frame = rows.lazy.compactMap({ $0.pageFrame(for: readingAnchor.page) }).first {
-                        position.scrollTo(y: readingAnchor.scrollOffset(in: frame, viewportHeight: viewport.size.height))
-                    } else if presentation.page > 1,
-                              let frame = rows.lazy.compactMap({ $0.pageFrame(for: presentation.page) }).first {
+                .padding(.top, spacing)
+                .padding(.bottom, max(spacing, viewport.size.height - (rows.last?.frame.height ?? 0)))
+                .frame(maxWidth: .infinity)
+            }
+            .scrollPosition($position)
+            .background {
+                TabPaneFocusView(focus: bodyFocus) { event in
+                    guard event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty else { return false }
+                    let offset: Int
+                    switch event.specialKey {
+                    case .leftArrow: offset = -1
+                    case .rightArrow: offset = 1
+                    default: return false
+                    }
+                    if let index = presentation.rowToMove(by: offset, in: groups),
+                       let page = rows[index].pages.first?.id {
+                        let frame = rows[index].frame
+                        presentation.page = page
+                        readingAnchor = PDFLayout.ReadingAnchor(page: page, verticalCenter: frame.minY + viewport.size.height / 2,
+                                                                pageFrame: frame)
                         position.scrollTo(y: frame.minY)
                     }
+                    return true
                 }
-                .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                    geometry.visibleRect.midY
-                } action: { _, center in
-                    guard position.isPositionedByUser, let index = layout.pageNumber(atVerticalCenter: center),
-                          let first = rows[index - 1].pages.first else { return }
-                    let row = rows[index - 1]
-                    let page = row.pageFrame(for: presentation.page) == nil ? first.id : presentation.page
-                    if let frame = row.pageFrame(for: page) {
-                        readingAnchor = PDFLayout.ReadingAnchor(page: page, verticalCenter: center, pageFrame: frame)
-                    }
-                    if presentation.page != page {
-                        presentation.page = page
-                    }
+            }
+            .onChange(of: rows, initial: true) {
+                if let readingAnchor,
+                   let frame = rows.lazy.compactMap({ $0.pageFrame(for: readingAnchor.page) }).first {
+                    position.scrollTo(y: readingAnchor.scrollOffset(in: frame, viewportHeight: viewport.size.height))
+                } else if presentation.page > 1,
+                          let frame = rows.lazy.compactMap({ $0.pageFrame(for: presentation.page) }).first {
+                    position.scrollTo(y: frame.minY)
+                }
+            }
+            .onScrollGeometryChange(for: CGRect.self) { geometry in
+                geometry.visibleRect
+            } action: { previous, visible in
+                let center = visible.midY
+                guard previous.width == visible.width, position.isPositionedByUser,
+                      let index = layout.pageNumber(atVerticalCenter: center),
+                      let first = rows[index - 1].pages.first else { return }
+                let row = rows[index - 1]
+                let page = row.pageFrame(for: presentation.page) == nil ? first.id : presentation.page
+                if let frame = row.pageFrame(for: page) {
+                    readingAnchor = PDFLayout.ReadingAnchor(page: page, verticalCenter: center, pageFrame: frame)
+                }
+                if presentation.page != page {
+                    presentation.page = page
                 }
             }
         }
     }
 
-    private func rows(for width: CGFloat, groups: [[Int]]) -> [PDFPageRow] {
-        let pageWidth = presentation.showsSpreads ? max(1, (width - spacing) / 2) : width
+    private func rows(for width: CGFloat, pageWidth: CGFloat, groups: [[Int]]) -> [PDFPageRow] {
         var y = spacing
         return groups.map { group in
             let pages = group.map { pageNumber in
