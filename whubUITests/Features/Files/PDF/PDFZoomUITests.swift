@@ -28,6 +28,25 @@ final class PDFZoomUITests: PDFUITestCase {
         XCTAssertEqual(first.frame.width, widthAfterZoom, accuracy: 1)
     }
 
+    @MainActor
+    func testCommandZoomDoesNotAddMarginsFromAWiderPage() throws {
+        let window = launchPDFWindow()
+        let scroll = try openMultiPagePDF("mixed-sizes.pdf", in: window)
+        try selectPDFMode("単ページ", in: window)
+        let slide = page(1, in: scroll)
+        let width = scroll.frame.width
+        let center = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+
+        XCUIElement.perform(withKeyModifiers: .command) {
+            center.scroll(byDeltaX: 0, deltaY: 240)
+        }
+        try assertPDFPage(slide, "スライドが表示領域より広くなるまで拡大できませんでした") { $0.width > width }
+        let slideFrame = slide.frame
+        let viewport = scroll.frame
+        XCTAssertLessThanOrEqual(slideFrame.minX - viewport.minX, 16, "拡大したスライドの左側に余分な余白があります")
+        XCTAssertLessThanOrEqual(viewport.maxX - slideFrame.maxX, 16, "拡大したスライドの右側に余分な余白があります")
+    }
+
     // PDF-F-017・018：倍率ボタンで拡大・縮小し、全体表示で現在の単ページを収める。
     @MainActor
     func testZoomButtonsResizeAndFitTheCurrentSinglePage() throws {
