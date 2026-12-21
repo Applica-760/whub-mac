@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 import SwiftData
 import SwiftUI
 import Synchronization
@@ -13,6 +14,28 @@ import Testing
 // 実機確認：リモートからの取得と描画、ページや組の途中での停止、⌘の有無によるスクロールの切り替え。
 @Suite @MainActor
 struct PDFPreviewViewTests {
+    // PDF-F-021：読み込んだPDFが破損していると判別できる。
+    // PDF-F-023：パスワードが必要なPDFはロックされている旨を表示する。
+    @Test(arguments: [false, true])
+    func openingUnreadableLocalPDFProvidesTheReason(locked: Bool) throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        if locked {
+            try PDFTestFixture.passwordLocked(at: url)
+            try #require(PDFDocument(url: url)?.isLocked == true)
+        } else {
+            try PDFTestFixture.corrupt.write(to: url)
+        }
+
+        // PDF-F-021・023 基準：破損とロックで異なる説明が表示される。
+        let expected = locked ? "このPDFはパスワードでロックされています" : "PDFが破損しているため開けません"
+        guard case .unavailable(let message) = PDFPreviewContent(fileURL: url) else {
+            Issue.record("閲覧できないPDFが文書として読み込まれた")
+            return
+        }
+        #expect(message == expected)
+    }
+
     // PDF-F-002：FilesでリモートPDFを開くと、取得したPDFがメインコンテンツ領域に表示され、ローカルと同じ操作で閲覧できる。
     @Test func openingRemotePDFShowsTheSharedViewer() async throws {
         PDFResponseProtocol.receivedRequest.withLock { $0 = nil }
