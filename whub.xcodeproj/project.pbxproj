@@ -47,6 +47,7 @@
 			membershipExceptions = (
 				Components/Markdown/MarkdownUITestApp.swift,
 				Features/Files/DownloadUITestApp.swift,
+				Features/Files/PDFUITestApp.swift,
 				WhubDebugLauncher.swift,
 			);
 			target = C8244D843052F9300038A6AF /* whub */;
@@ -56,6 +57,7 @@
 			membershipExceptions = (
 				Components/Markdown/MarkdownUITestApp.swift,
 				Features/Files/DownloadUITestApp.swift,
+				Features/Files/PDFUITestApp.swift,
 				WhubDebugLauncher.swift,
 			);
 			target = D9133CA33077887B0039C5F5 /* whubUITests */;
