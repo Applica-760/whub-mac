@@ -120,6 +120,13 @@ enum CodexMapping {
         }
     }
 
+    static func historyPage(_ result: [String: Any]) throws -> AgentHistoryPage {
+        guard let data = result["data"] as? [[String: Any]] else {
+            throw CodexAgentError(message: "会話一覧を読み込めませんでした。")
+        }
+        return AgentHistoryPage(entries: try data.map(historyEntry), nextCursor: result["nextCursor"] as? String)
+    }
+
     static func historyEntry(_ value: [String: Any]) throws -> AgentHistoryEntry {
         guard let id = value["id"] as? String, !id.isEmpty,
               let directory = value["cwd"] as? String, directory.hasPrefix("/"),
