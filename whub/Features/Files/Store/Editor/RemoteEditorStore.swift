@@ -31,7 +31,7 @@ final class RemoteEditorStore: ObservableObject {
         let host = hosts.first { $0.persistentModelID == hostID }
         let io = RemoteFileIO(host: host, connections: connections, servers: servers)
         load(location, root: root, connection: { io.connectionID },
-             write: io.writeText, readImage: io.readImage) { _, rootPath, path in
+             write: io.writeText, readImage: io.readImage, readPDF: io.readPDF) { _, rootPath, path in
             try await io.readText(root: rootPath, path: path)
         }
     }
@@ -40,10 +40,11 @@ final class RemoteEditorStore: ObservableObject {
               connection: (() -> ObjectIdentifier?)? = nil,
               write: @escaping @MainActor (String, String, String, String) async throws -> String,
               readImage: (@MainActor (String, String) async throws -> Data)? = nil,
+              readPDF: (@MainActor (String, String) async throws -> RemotePDFFile)? = nil,
               read: @escaping @MainActor (FileLocation, String, String) async throws -> String) {
         guard case .remote = location, fileStores[location] == nil else { return }
         fileStores[location] = RemoteFileStore(location: location, root: root, connection: connection,
-                                               write: write, readImage: readImage, read: read)
+                                               write: write, readImage: readImage, readPDF: readPDF, read: read)
     }
 
     func refresh() {

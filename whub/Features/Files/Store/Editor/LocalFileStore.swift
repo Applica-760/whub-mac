@@ -8,6 +8,7 @@ final class LocalFileStore: ObservableObject {
     @Published private(set) var diskRevision = 0
     @Published private(set) var isLoading = true
     @Published private(set) var isSaving = false
+    @Published var pdfPresentation = PDFPresentation()
     private let io: LocalFileIO
     private var savedData: Data?
     private var external: LocalFileIO.Content?
