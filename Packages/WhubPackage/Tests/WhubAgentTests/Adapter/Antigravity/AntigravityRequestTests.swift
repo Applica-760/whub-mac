@@ -324,6 +324,21 @@ struct AntigravityRequestTests {
         #expect(result.written.isEmpty)
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func cancelsElicitationWithoutSubmittingAnswers() async throws {
+        let result = try await runElicitation(rpcID: "cancel-1") { adapter, request in
+            #expect(request.allowsQuestionCancel == true)
+            try await adapter.respond(to: request.id, with: .cancelQuestions)
+        }
+        try #require(result.written.count == 1)
+        let sent = result.written[0]
+        #expect(sent["id"] as? String == "cancel-1")
+        let payload = try #require(sent["result"] as? [String: Any])
+        #expect(payload["action"] as? String == "cancel")
+        #expect(payload["content"] == nil)
+        #expect(result.resolved.outcome == .cancelled)
+    }
+
     private struct ApprovalResponseResult {
         let written: [[String: Any]]
         let requestID: String

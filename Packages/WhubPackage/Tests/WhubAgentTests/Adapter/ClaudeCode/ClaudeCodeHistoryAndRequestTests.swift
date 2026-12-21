@@ -158,7 +158,7 @@ struct ClaudeCodeHistoryAndRequestTests {
         }
     }
 
-    // CC-F-013：取得済みSkillを1つ指定すると /name 形式へ変換し、複数指定や未取得Skillは拒否する。
+    // CC-F-013：取得済みSkillを指定順に /name 形式へ変換し、未取得Skillは拒否する。
     // 未検証：Adapter経由の送信（送信形式への変換のみ検証）。
     @Test func skillInputIsSentAsSlashCommand() throws {
         let review = AgentSkill(id: "review", name: "review", description: "")
@@ -166,11 +166,13 @@ struct ClaudeCodeHistoryAndRequestTests {
 
         let payload = try ClaudeCodeMapping.input([.text("$review check diff"), .skill(review)], skills: [review, simplify])
 
-        // CC-F-013 基準：本文の $name を除いた /review 形式になり、複数指定と未取得Skillは AgentError になる。
+        // CC-F-013 基準：本文の $name を除き、選択順に /name を並べる。未取得Skillはエラーになる。
         #expect(payload.first?["text"] as? String == "/review check diff")
-        #expect(throws: AgentError.self) {
-            try ClaudeCodeMapping.input([.skill(review), .skill(simplify)], skills: [review, simplify])
-        }
+        let multiple = try ClaudeCodeMapping.input(
+            [.text("$simplify check diff $review"), .skill(review), .skill(simplify)],
+            skills: [review, simplify]
+        )
+        #expect(multiple.first?["text"] as? String == "/review /simplify check diff")
         #expect(throws: AgentError.self) {
             try ClaudeCodeMapping.input([.skill(review)], skills: [])
         }

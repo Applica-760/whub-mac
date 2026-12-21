@@ -109,7 +109,7 @@ enum AntigravityMapping {
             }
             guard !questions.isEmpty else { throw AgentError(.adapterFailed, "質問の形式が不正です。") }
             return (AgentRequest(id: requestID(rpcID), kind: .questions(questions),
-                                 questionMessage: params["message"] as? String),
+                                 questionMessage: params["message"] as? String, allowsQuestionCancel: true),
                     .elicitation(fields))
         default:
             throw AgentError(.unsupported, "未対応の要求です: \(method)")
@@ -147,6 +147,8 @@ enum AntigravityMapping {
                 }
             }
             return (["action": "accept", "content": content], .answered)
+        case (.elicitation, .cancelQuestions):
+            return (["action": "cancel"], .cancelled)
         default:
             throw AgentError(.invalidInput, "要求に対応する種類の回答を指定してください。")
         }

@@ -106,5 +106,9 @@ struct AgentBookResponseViewTests {
         let fixed = WhubAgent.AgentRequest(id: "q-fixed", kind: .questions([question]), allowsDismiss: false)
         // 既存互換基準：非対応の質問要求では辞退・キャンセルのアクションを出さない。
         #expect(AgentBookResponseView.questionDismissActions(for: fixed).isEmpty)
+        let cancelOnly = WhubAgent.AgentRequest(
+            id: "q-cancellable", kind: .questions([question]), allowsQuestionCancel: true
+        )
+        #expect(AgentBookResponseView.questionDismissActions(for: cancelOnly).map(\.id) == ["cancel"])
     }
 }
