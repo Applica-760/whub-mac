@@ -13,6 +13,10 @@ enum WhubDebugLauncher {
             DownloadUITestApp.main()
             return
         }
+        if ProcessInfo.processInfo.environment["WHUB_UI_TEST"] == "pdf" {
+            PDFUITestApp.main()
+            return
+        }
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
             UnitTestHostApp.main()
             return
