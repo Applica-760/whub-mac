@@ -61,13 +61,17 @@ final class AgentBookTabStore: ObservableObject, Identifiable {
     }
 
     var canReplace: Bool {
-        !store.isConnecting && !store.isBusy && !store.isSendingAdditionalInput
-            && !store.isResuming && !store.isChangingModel && store.respondingRequestIDs.isEmpty
+        !store.isConnecting && !hasActiveConversationOperation
     }
 
     var canChangeKind: Bool {
-        canReplace && !store.isClosed && store.conversationID == nil
+        !hasActiveConversationOperation && !store.isClosed && store.conversationID == nil
             && store.historyEntry == nil && store.exchanges.isEmpty
+    }
+
+    private var hasActiveConversationOperation: Bool {
+        store.isBusy || store.isSendingAdditionalInput || store.isResuming
+            || store.isChangingModel || !store.respondingRequestIDs.isEmpty
     }
 
     func markRead() {
