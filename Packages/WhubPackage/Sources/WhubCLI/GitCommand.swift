@@ -42,6 +42,17 @@ enum GitCommand {
         )
     }
 
+    static func isAncestor(_ commit: String, of target: String, at directory: String) throws -> Bool {
+        let result = try execute(["merge-base", "--is-ancestor", commit, target], at: directory)
+        if result.status == 0 { return true }
+        if result.status == 1 { return false }
+        throw GitCommandError(
+            message: result.standardError.isEmpty
+                ? "git merge-base --is-ancestor \(commit) \(target) failed with status \(result.status)."
+                : result.standardError
+        )
+    }
+
     @discardableResult
     static func run(_ arguments: [String], at directory: String) throws -> String {
         let result = try execute(arguments, at: directory)
