@@ -18,13 +18,10 @@ enum WorktreeRemoveTestSupport {
         commit: String
     ) {
         let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
-        let worktree = try fixture.addWorktree(issueNumber: issueNumber, pushInitialBranch: true)
-        try fixture.addCommit("feature.txt", content: "done", message: "feat:done", in: worktree.url)
-        try GitCommand.run(["push", "-q", "origin", worktree.branch], at: worktree.url.path)
-        let commit = try fixture.revParse("HEAD", at: worktree.url)
+        let worktree = try fixture.addPushedWorktree(issueNumber: issueNumber)
         try fixture.mergeOriginBranchIntoMain(worktree.branch, message: "Merge pull request #\(prNumber)")
         try GitCommand.run(["pull", "-q", "--ff-only", "origin", "main"], at: fixture.projectURL.path)
-        return (fixture, worktree, commit)
+        return (fixture, (worktree.url, worktree.branch), worktree.head)
     }
 
     static func closedIssueJSON(

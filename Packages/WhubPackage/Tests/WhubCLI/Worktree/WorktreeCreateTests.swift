@@ -86,13 +86,7 @@ import WhubCore
         let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
-        if difference == .behind || difference == .diverged {
-            try fixture.addCommit("remote.txt", content: "remote", message: "remote", in: fixture.seedURL)
-            try GitCommand.run(["push", "-q", "origin", "main"], at: fixture.seedURL.path)
-        }
-        if difference == .ahead || difference == .diverged {
-            try fixture.addCommit("local.txt", content: "local", message: "local", in: fixture.projectURL)
-        }
+        try fixture.divergeMain(difference)
         let headBefore = try fixture.revParse("main", at: fixture.projectURL)
 
         // WT-F-004 基準：main と origin/main の不一致理由（behind / ahead / diverged）が分かるエラーになる。

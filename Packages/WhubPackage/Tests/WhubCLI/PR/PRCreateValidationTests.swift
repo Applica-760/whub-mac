@@ -3,12 +3,6 @@ import Testing
 @testable import WhubCLI
 import WhubCore
 
-private enum DirtyWorktreeState {
-    case modified
-    case staged
-    case untracked
-}
-
 // PR 作成前（push 前）の入力・Project・Issue・ローカル Git 状態の検証。
 @Suite @MainActor struct PRCreateValidationTests {
     private let projectName = "fixture-project"
@@ -133,7 +127,7 @@ private enum DirtyWorktreeState {
 
     // PR-F-004：対象の worktree に未コミットの変更や未追跡ファイルがあれば、push 前にエラー。
     @Test(arguments: [DirtyWorktreeState.modified, .staged, .untracked])
-    private func rejectsDirtyWorktree(_ state: DirtyWorktreeState) throws {
+    func rejectsDirtyWorktree(_ state: DirtyWorktreeState) throws {
         let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
@@ -141,15 +135,7 @@ private enum DirtyWorktreeState {
         let remoteHeadBefore = try fixture.revParse("refs/heads/\(worktree.branch)", at: fixture.originURL)
         try fixture.addCommit("change.txt", content: "committed", message: "feat:change", in: worktree.url)
 
-        switch state {
-        case .modified:
-            try Data("modified".utf8).write(to: worktree.url.appendingPathComponent("README.md"))
-        case .staged:
-            try Data("staged".utf8).write(to: worktree.url.appendingPathComponent("staged.txt"))
-            try GitCommand.run(["add", "staged.txt"], at: worktree.url.path)
-        case .untracked:
-            try Data("untracked".utf8).write(to: worktree.url.appendingPathComponent("untracked.txt"))
-        }
+        try fixture.makeDirty(state, at: worktree.url)
 
         var calledPRCreate = false
         let error = #expect(throws: PRCreateError.self) {
@@ -179,11 +165,7 @@ private enum DirtyWorktreeState {
         let remoteHeadBefore = try fixture.revParse("refs/heads/\(worktree.branch)", at: fixture.originURL)
         try fixture.addCommit("feature.txt", content: "feature", message: "feat:feature", in: worktree.url)
 
-        if difference == .diverged {
-            try fixture.addCommit("remote.txt", content: "remote", message: "chore:remote", in: fixture.seedURL)
-            try GitCommand.run(["push", "-q", "origin", "main"], at: fixture.seedURL.path)
-        }
-        try fixture.addCommit("local-main.txt", content: "local", message: "chore:local", in: fixture.projectURL)
+        try fixture.divergeMain(difference)
         let localMainBefore = try fixture.revParse("main", at: fixture.projectURL)
 
         var calledPRCreate = false
