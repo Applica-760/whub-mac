@@ -51,6 +51,15 @@ enum GHCommand {
         return title
     }
 
+    static func viewIssue(
+        _ number: Int,
+        repository: String,
+        fields: String,
+        runGH: Runner = run
+    ) throws -> String {
+        try runIssueView(number, repository: repository, fields: fields, runGH: runGH)
+    }
+
     static func run(_ arguments: [String]) throws -> GHCommandResult {
         let process = Process()
         let stdout = Pipe()
