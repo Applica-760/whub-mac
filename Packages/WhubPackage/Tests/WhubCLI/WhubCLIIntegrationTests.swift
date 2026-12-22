@@ -8,6 +8,7 @@ import WhubCore
     private let home: URL
     private let projectName = "fixture-project"
     private let repository = "fixture-owner/fixture-repository"
+    private let repoJSON = #"{"name":"fixture-repository","owner":{"login":"fixture-owner"}}"#
     private let issueNumber = "170"
 
     init() throws {
@@ -83,16 +84,11 @@ import WhubCore
     @Test @MainActor func prMergeSyncsProjectMainWithoutStdout() throws {
         let paths = try registerProject(gitURL: "https://github.com/\(repository).git", issueNumber: 182)
         try prepareWorktree(projectPath: paths.projectPath, worktreePath: paths.worktreePath, branch: "issue/182")
-        try GitCommand.run(["push", "-q", "origin", "issue/182"], at: paths.worktreePath)
-        let seedPath = home.appendingPathComponent("seed").path
-        try GitCommand.run(["fetch", "-q", "origin", "issue/182"], at: seedPath)
-        try GitCommand.run(["merge", "-q", "--no-ff", "-m", "Merge pull request #210", "FETCH_HEAD"], at: seedPath)
-        try GitCommand.run(["push", "-q", "origin", "main"], at: seedPath)
+        try mergeBranchIntoOriginMain(worktreePath: paths.worktreePath, branch: "issue/182", message: "Merge pull request #210")
 
         let head = try GitCommand.run(["rev-parse", "HEAD"], at: paths.worktreePath)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let prURL = "https://github.com/\(repository)/pull/210"
-        let repoJSON = #"{"name":"fixture-repository","owner":{"login":"fixture-owner"}}"#
         let ghScript = #"""
         #!/bin/sh
         case "$1 $2" in
@@ -128,6 +124,57 @@ import WhubCore
         #expect(result.exitedNormally && result.status == 2)
         #expect(result.standardOutput.isEmpty)
         #expect(result.standardError.contains("whub pr merge <Project.name> <Issue.number>"))
+    }
+
+    // WT-F-010・WT-F-025：CLI から worktree とローカル・リモート両ブランチを削除し、標準出力なしで exit 0。
+    @Test @MainActor func wtRemoveDeletesWorktreeAndBranchesWithoutStdout() throws {
+        let paths = try registerProject(gitURL: "https://github.com/\(repository).git", issueNumber: 191)
+        try prepareWorktree(projectPath: paths.projectPath, worktreePath: paths.worktreePath, branch: "issue/191")
+        try mergeBranchIntoOriginMain(worktreePath: paths.worktreePath, branch: "issue/191", message: "Merge pull request #220")
+        try GitCommand.run(["pull", "-q", "--ff-only", "origin", "main"], at: paths.projectPath)
+
+        let ghScript = #"""
+        #!/bin/sh
+        case "$1 $2" in
+          "issue view") printf '%s\n' '{"number":191,"state":"CLOSED","closedByPullRequestsReferences":[{"number":220,"repository":\#(repoJSON)}]}' ;;
+          "pr view") printf '%s\n' '{"state":"MERGED","baseRefName":"main","headRefName":"issue/191"}' ;;
+          *) printf 'Unexpected gh call: %s\n' "$*" >&2; exit 1 ;;
+        esac
+        """#
+
+        let result = try runWhub(["wt", "rm", projectName, "191"], ghScript: ghScript)
+
+        // WT-F-010・WT-F-025 基準：標準出力なしで exit 0 となり、worktree とローカル・リモート両ブランチが削除される。
+        try #require(result.exitedNormally && result.status == 0, "\(result.standardError)")
+        #expect(result.standardOutput.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: paths.worktreePath))
+        let worktreeList = try GitCommand.run(["worktree", "list", "--porcelain"], at: paths.projectPath)
+        let resolvedWorktreePath = URL(fileURLWithPath: paths.worktreePath).resolvingSymlinksInPath().standardizedFileURL.path
+        #expect(!worktreeList.contains("worktree \(resolvedWorktreePath)"))
+        #expect(try !GitCommand.refExists("refs/heads/issue/191", at: paths.projectPath))
+        #expect(try !GitCommand.refExists("refs/heads/issue/191", at: home.appendingPathComponent("origin.git").path))
+    }
+
+    // WT-F-010・WT-F-012：処理失敗時は標準出力を出さず、理由を標準エラーへ出して exit 1。
+    @Test @MainActor func wtRemoveReportsErrorToStderrAndExitsOne() throws {
+        _ = try registerProject(gitURL: "https://github.com/\(repository).git")
+        let result = try runWhub(["wt", "rm", projectName, "191"], ghScript: missingIssueScript(issueNumber: "191"))
+
+        // WT-F-010 基準：エラー時は標準出力を出さず、理由を標準エラーに出して exit 1。
+        #expect(result.exitedNormally && result.status == 1)
+        #expect(result.standardOutput.isEmpty)
+        #expect(result.standardError.contains("whub: Issue was not found: 191"))
+    }
+
+    // WT-F-010：引数過不足やオプション指定時は usage を標準エラーに出して exit 2。
+    @Test(arguments: [[], ["191", "--force"]])
+    func wtRemoveRejectsMissingOrExtraArgumentsWithUsage(_ issueArguments: [String]) throws {
+        let result = try runWhub(["wt", "rm", projectName] + issueArguments)
+
+        // WT-F-010 基準：引数過不足時は標準出力を出さず、wt rm の usage を標準エラーに出して exit 2。
+        #expect(result.exitedNormally && result.status == 2)
+        #expect(result.standardOutput.isEmpty)
+        #expect(result.standardError.contains("whub wt rm <Project.name> <Issue.number>"))
     }
 
     @MainActor
@@ -170,6 +217,14 @@ import WhubCore
         try configureGit(at: projectURL)
         try GitCommand.run(["worktree", "add", "-b", branch, worktreeURL.path, "main"], at: projectURL.path)
         try commitFile("change.txt", content: "updated", message: "feat:change", in: worktreeURL)
+    }
+
+    private func mergeBranchIntoOriginMain(worktreePath: String, branch: String, message: String) throws {
+        try GitCommand.run(["push", "-q", "origin", branch], at: worktreePath)
+        let seedPath = home.appendingPathComponent("seed").path
+        try GitCommand.run(["fetch", "-q", "origin", branch], at: seedPath)
+        try GitCommand.run(["merge", "-q", "--no-ff", "-m", message, "FETCH_HEAD"], at: seedPath)
+        try GitCommand.run(["push", "-q", "origin", "main"], at: seedPath)
     }
 
     private func configureGit(at directory: URL) throws {

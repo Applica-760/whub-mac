@@ -240,10 +240,8 @@ private struct PRCheckStubConfig {
 
     private func makePushedWorktree() throws -> (ProjectRepositoryFixture, String) {
         let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
-        let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
-        try fixture.addCommit("feature.txt", content: "feature", message: "feat:feature", in: worktree.url)
-        try GitCommand.run(["push", "-q", "origin", worktree.branch], at: worktree.url.path)
-        return (fixture, try fixture.revParse("HEAD", at: worktree.url))
+        let worktree = try fixture.addPushedWorktree(issueNumber: 182)
+        return (fixture, worktree.head)
     }
 
     private func stubGH(
