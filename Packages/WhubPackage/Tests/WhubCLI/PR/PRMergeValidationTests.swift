@@ -3,17 +3,6 @@ import Testing
 @testable import WhubCLI
 import WhubCore
 
-private enum DirtyMergeWorktreeState {
-    case modified
-    case staged
-    case untracked
-}
-
-private enum DirtyProjectState {
-    case modified
-    case staged
-}
-
 // PR マージ前の副作用抑制とローカル Git 状態の事前検証（Project 解決は ProjectTests、Issue 確認は GHCommandTests へ集約）。
 // PR-F-030：対象の worktree が存在しない、現在ブランチが `issue/ISSUE` でない、または未コミットの変更・未追跡ファイルがあれば、マージ前にエラー。
 // PR-F-031：親リポジトリが `main` ブランチでない、未コミットの変更がある、または `git fetch origin` 後にローカル `main` に `origin/main` 未反映のコミット（`ahead`・`diverged`）があれば、マージ前にエラー。
@@ -137,22 +126,14 @@ private enum DirtyProjectState {
         #expect(fixture.remoteBranchExists(worktree.branch))
     }
 
-    @Test(arguments: [DirtyMergeWorktreeState.modified, .staged, .untracked])
-    private func rejectsDirtyWorktree(_ state: DirtyMergeWorktreeState) throws {
+    @Test(arguments: [DirtyWorktreeState.modified, .staged, .untracked])
+    func rejectsDirtyWorktree(_ state: DirtyWorktreeState) throws {
         let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
         let pushedHead = try fixture.revParse("HEAD", at: worktree.url)
-        switch state {
-        case .modified:
-            try Data("modified".utf8).write(to: worktree.url.appendingPathComponent("README.md"))
-        case .staged:
-            try Data("staged".utf8).write(to: worktree.url.appendingPathComponent("staged.txt"))
-            try GitCommand.run(["add", "staged.txt"], at: worktree.url.path)
-        case .untracked:
-            try Data("untracked".utf8).write(to: worktree.url.appendingPathComponent("untracked.txt"))
-        }
+        try fixture.makeDirty(state, at: worktree.url)
 
         var calledMerge = false
         // PR-F-030・PR-F-025 基準：worktree に未コミット変更や未追跡ファイルがあればマージせずエラー、worktree とブランチを保持する。
@@ -196,20 +177,14 @@ private enum DirtyProjectState {
         #expect(FileManager.default.fileExists(atPath: worktree.url.path))
     }
 
-    @Test(arguments: [DirtyProjectState.modified, .staged])
-    private func rejectsDirtyProjectRepository(_ state: DirtyProjectState) throws {
+    @Test(arguments: [DirtyWorktreeState.modified, .staged])
+    func rejectsDirtyProjectRepository(_ state: DirtyWorktreeState) throws {
         let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
         let pushedHead = try fixture.revParse("HEAD", at: worktree.url)
-        switch state {
-        case .modified:
-            try Data("modified".utf8).write(to: fixture.projectURL.appendingPathComponent("README.md"))
-        case .staged:
-            try Data("staged".utf8).write(to: fixture.projectURL.appendingPathComponent("staged.txt"))
-            try GitCommand.run(["add", "staged.txt"], at: fixture.projectURL.path)
-        }
+        try fixture.makeDirty(state, at: fixture.projectURL)
 
         var calledMerge = false
         // PR-F-031・PR-F-025 基準：親リポジトリに未コミット変更があればマージせずエラー、worktree を保持する。
@@ -234,11 +209,7 @@ private enum DirtyProjectState {
 
         let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
         let pushedHead = try fixture.revParse("HEAD", at: worktree.url)
-        if difference == .diverged {
-            try fixture.addCommit("remote.txt", content: "remote", message: "chore:remote", in: fixture.seedURL)
-            try GitCommand.run(["push", "-q", "origin", "main"], at: fixture.seedURL.path)
-        }
-        try fixture.addCommit("local-main.txt", content: "local", message: "chore:local", in: fixture.projectURL)
+        try fixture.divergeMain(difference)
         let localMainBefore = try fixture.revParse("main", at: fixture.projectURL)
 
         var calledMerge = false

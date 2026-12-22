@@ -25,6 +25,12 @@ func makeTestProjectContainer(
     return container
 }
 
+enum DirtyWorktreeState {
+    case modified
+    case staged
+    case untracked
+}
+
 @MainActor
 struct ProjectRepositoryFixture {
     let container: ModelContainer
@@ -86,6 +92,41 @@ struct ProjectRepositoryFixture {
             try GitCommand.run(["push", "-q", "-u", "origin", branch], at: url.path)
         }
         return (url, branch)
+    }
+
+    func addPushedWorktree(
+        issueNumber: Int,
+        file: String = "feature.txt",
+        content: String = "feature",
+        message: String = "feat:feature"
+    ) throws -> (url: URL, branch: String, head: String) {
+        let worktree = try addWorktree(issueNumber: issueNumber, pushInitialBranch: true)
+        try addCommit(file, content: content, message: message, in: worktree.url)
+        try GitCommand.run(["push", "-q", "origin", worktree.branch], at: worktree.url.path)
+        let head = try revParse("HEAD", at: worktree.url)
+        return (worktree.url, worktree.branch, head)
+    }
+
+    func makeDirty(_ state: DirtyWorktreeState, at directory: URL) throws {
+        switch state {
+        case .modified:
+            try Data("modified".utf8).write(to: directory.appendingPathComponent("README.md"))
+        case .staged:
+            try Data("staged".utf8).write(to: directory.appendingPathComponent("staged.txt"))
+            try GitCommand.run(["add", "staged.txt"], at: directory.path)
+        case .untracked:
+            try Data("untracked".utf8).write(to: directory.appendingPathComponent("untracked.txt"))
+        }
+    }
+
+    func divergeMain(_ difference: MainSyncDifference) throws {
+        if difference == .behind || difference == .diverged {
+            try addCommit("remote.txt", content: "remote", message: "chore:remote", in: seedURL)
+            try GitCommand.run(["push", "-q", "origin", "main"], at: seedURL.path)
+        }
+        if difference == .ahead || difference == .diverged {
+            try addCommit("local.txt", content: "local", message: "chore:local", in: projectURL)
+        }
     }
 
     func addCommit(_ file: String, content: String, message: String, in directory: URL) throws {

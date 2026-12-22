@@ -30,10 +30,8 @@ private struct PRMergeStubConfig {
         defer { fixture.cleanup() }
 
         let initialMain = try fixture.revParse("main", at: fixture.projectURL)
-        let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
-        try fixture.addCommit("feature.txt", content: "feature", message: "feat:feature", in: worktree.url)
-        try GitCommand.run(["push", "-q", "origin", worktree.branch], at: worktree.url.path)
-        let worktreeHead = try fixture.revParse("HEAD", at: worktree.url)
+        let worktree = try fixture.addPushedWorktree(issueNumber: 182)
+        let worktreeHead = worktree.head
 
         var ghCalls: [[String]] = []
         try PRMerge.run(
@@ -106,10 +104,8 @@ private struct PRMergeStubConfig {
         defer { fixture.cleanup() }
 
         let initialMain = try fixture.revParse("main", at: fixture.projectURL)
-        let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
-        try fixture.addCommit("feature.txt", content: "feature", message: "feat:feature", in: worktree.url)
-        try GitCommand.run(["push", "-q", "origin", worktree.branch], at: worktree.url.path)
-        let worktreeHead = try fixture.revParse("HEAD", at: worktree.url)
+        let worktree = try fixture.addPushedWorktree(issueNumber: 182)
+        let worktreeHead = worktree.head
 
         let config = PRMergeStubConfig(mergeStatus: 1, mergeError: "GraphQL: Head branch was modified.")
         // PR-F-025 基準：gh pr merge が失敗したらエラーになり、親 main・worktree・ローカル/リモートブランチを保持する。
@@ -135,10 +131,8 @@ private struct PRMergeStubConfig {
         defer { fixture.cleanup() }
 
         let initialMain = try fixture.revParse("main", at: fixture.projectURL)
-        let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
-        try fixture.addCommit("feature.txt", content: "feature", message: "feat:feature", in: worktree.url)
-        try GitCommand.run(["push", "-q", "origin", worktree.branch], at: worktree.url.path)
-        let worktreeHead = try fixture.revParse("HEAD", at: worktree.url)
+        let worktree = try fixture.addPushedWorktree(issueNumber: 182)
+        let worktreeHead = worktree.head
 
         let config = PRMergeStubConfig(postMergePRState: postState)
         // PR-F-022 基準：マージ後の state が MERGED 以外なら状態を示してエラーになり、親 main 同期へ進まず worktree を保持する。
@@ -168,10 +162,8 @@ private struct PRMergeStubConfig {
         defer { fixture.cleanup() }
 
         let initialMain = try fixture.revParse("main", at: fixture.projectURL)
-        let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
-        try fixture.addCommit("feature.txt", content: "feature", message: "feat:feature", in: worktree.url)
-        try GitCommand.run(["push", "-q", "origin", worktree.branch], at: worktree.url.path)
-        let worktreeHead = try fixture.revParse("HEAD", at: worktree.url)
+        let worktree = try fixture.addPushedWorktree(issueNumber: 182)
+        let worktreeHead = worktree.head
 
         let config = PRMergeStubConfig(postMergeIssueJSON: postIssueJSON)
         // PR-F-023 基準：Issue が対象リポジトリのマージ済み PR で CLOSED になったと確認できなければエラーになり、親 main を更新せず worktree を保持する。
@@ -193,10 +185,8 @@ private struct PRMergeStubConfig {
         defer { fixture.cleanup() }
 
         let initialMain = try fixture.revParse("main", at: fixture.projectURL)
-        let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
-        try fixture.addCommit("feature.txt", content: "feature", message: "feat:feature", in: worktree.url)
-        try GitCommand.run(["push", "-q", "origin", worktree.branch], at: worktree.url.path)
-        let worktreeHead = try fixture.revParse("HEAD", at: worktree.url)
+        let worktree = try fixture.addPushedWorktree(issueNumber: 182)
+        let worktreeHead = worktree.head
         let untrackedFile = fixture.projectURL.appendingPathComponent("feature.txt")
         let localContent = Data("local draft".utf8)
         try localContent.write(to: untrackedFile)
@@ -226,10 +216,8 @@ private struct PRMergeStubConfig {
         defer { fixture.cleanup() }
 
         let initialMain = try fixture.revParse("main", at: fixture.projectURL)
-        let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
-        try fixture.addCommit("feature.txt", content: "feature", message: "feat:feature", in: worktree.url)
-        try GitCommand.run(["push", "-q", "origin", worktree.branch], at: worktree.url.path)
-        let worktreeHead = try fixture.revParse("HEAD", at: worktree.url)
+        let worktree = try fixture.addPushedWorktree(issueNumber: 182)
+        let worktreeHead = worktree.head
         try GitCommand.run(
             ["config", "--replace-all", "remote.origin.fetch", "+refs/heads/issue/*:refs/remotes/origin/issue/*"],
             at: fixture.projectURL.path

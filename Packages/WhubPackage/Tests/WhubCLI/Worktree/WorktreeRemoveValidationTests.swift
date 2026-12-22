@@ -9,12 +9,6 @@ private enum UnregisteredWorktreeCase {
     case differentPath
 }
 
-private enum DirtyRemoveWorktreeState {
-    case modified
-    case staged
-    case untracked
-}
-
 // worktree 削除前のローカル Git・worktree 状態の事前検証（WT-F-013、WT-F-015〜WT-F-017）。
 @Suite @MainActor struct WorktreeRemoveValidationTests {
     private typealias Support = WorktreeRemoveTestSupport
@@ -80,13 +74,7 @@ private enum DirtyRemoveWorktreeState {
         let (fixture, worktree, _) = try Support.makeMergedFixture()
         defer { fixture.cleanup() }
 
-        if difference == .behind || difference == .diverged {
-            try fixture.addCommit("remote.txt", content: "remote", message: "chore:remote", in: fixture.seedURL)
-            try GitCommand.run(["push", "-q", "origin", "main"], at: fixture.seedURL.path)
-        }
-        if difference == .ahead || difference == .diverged {
-            try fixture.addCommit("local.txt", content: "local", message: "chore:local", in: fixture.projectURL)
-        }
+        try fixture.divergeMain(difference)
         let mainHeadBefore = try fixture.revParse("main", at: fixture.projectURL)
 
         // WT-F-015 基準：fetch 後に main と origin/main が不一致なら理由を示してエラーになり、main・worktree・両ブランチを保持する。
@@ -112,20 +100,12 @@ private enum DirtyRemoveWorktreeState {
     }
 
     // WT-F-016：対象の worktree に未コミットの変更や未追跡ファイルがあれば、削除前にエラー。
-    @Test(arguments: [DirtyRemoveWorktreeState.modified, .staged, .untracked])
-    private func rejectsDirtyWorktree(_ state: DirtyRemoveWorktreeState) throws {
+    @Test(arguments: [DirtyWorktreeState.modified, .staged, .untracked])
+    func rejectsDirtyWorktree(_ state: DirtyWorktreeState) throws {
         let (fixture, worktree, _) = try Support.makeMergedFixture()
         defer { fixture.cleanup() }
 
-        switch state {
-        case .modified:
-            try Data("modified".utf8).write(to: worktree.url.appendingPathComponent("README.md"))
-        case .staged:
-            try Data("staged".utf8).write(to: worktree.url.appendingPathComponent("staged.txt"))
-            try GitCommand.run(["add", "staged.txt"], at: worktree.url.path)
-        case .untracked:
-            try Data("untracked".utf8).write(to: worktree.url.appendingPathComponent("untracked.txt"))
-        }
+        try fixture.makeDirty(state, at: worktree.url)
 
         // WT-F-016 基準：未コミット変更または未追跡ファイルがあればパスを示してエラーになり、worktree と両ブランチを保持する。
         let error = #expect(throws: WorktreeRemoveError.self) {
