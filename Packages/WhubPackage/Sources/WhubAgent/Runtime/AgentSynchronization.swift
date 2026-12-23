@@ -6,7 +6,7 @@ final class AgentSynchronization {
     private struct View {
         let snapshot: AgentSnapshot
         let data: Data
-        var accessedAt: Date
+        var accessedAt: ContinuousClock.Instant
     }
     private struct Revision {
         let from: UInt64
@@ -15,13 +15,20 @@ final class AgentSynchronization {
     }
 
     static let pageBytes = 512 * 1024
+    static let defaultIdleLifetime: Duration = .seconds(300)
     private static let retainedBytes = 8 * 1024 * 1024
-    private static let idleLifetime: TimeInterval = 300
+    private let idleLifetime: Duration
     private var views: [UUID: View] = [:]
     private var revisions: [Revision] = []
     private var previous: AgentSessionState?
     private var previousRevision: UInt64 = 0
     private var expiry: Task<Void, Never>?
+    var hasSubscribers: Bool { !views.isEmpty }
+    var onSubscribersChanged: (@MainActor () -> Void)?
+
+    init(idleLifetime: Duration = defaultIdleLifetime) {
+        self.idleLifetime = idleLifetime
+    }
 
     deinit { expiry?.cancel() }
 
@@ -29,12 +36,14 @@ final class AgentSynchronization {
         let document = try document(state)
         let data = try encoder().encode(document)
         let snapshot = AgentSnapshot(id: UUID(), revision: state.revision, byteCount: data.count)
-        if views.isEmpty {
+        let wasEmpty = views.isEmpty
+        if wasEmpty {
             previous = state
             previousRevision = state.revision
         }
-        views[snapshot.id] = View(snapshot: snapshot, data: data, accessedAt: Date())
+        views[snapshot.id] = View(snapshot: snapshot, data: data, accessedAt: .now)
         scheduleExpiry()
+        notifyIfSubscribersChanged(wasEmpty: wasEmpty)
         return snapshot
     }
 
@@ -57,16 +66,20 @@ final class AgentSynchronization {
     }
 
     func release(_ id: UUID) throws {
+        let wasEmpty = views.isEmpty
         guard views.removeValue(forKey: id) != nil else { throw expired() }
         prune()
         scheduleExpiry()
+        notifyIfSubscribersChanged(wasEmpty: wasEmpty)
     }
 
     func releaseAll() {
+        let wasEmpty = views.isEmpty
         views.removeAll()
         prune()
         expiry?.cancel()
         expiry = nil
+        notifyIfSubscribersChanged(wasEmpty: wasEmpty)
     }
 
     func publish(_ state: AgentSessionState) {
@@ -91,13 +104,16 @@ final class AgentSynchronization {
 
     private func touch(_ id: UUID) throws -> View {
         guard var view = views[id] else { throw expired() }
-        guard Date().timeIntervalSince(view.accessedAt) < Self.idleLifetime else {
+        let now = ContinuousClock.now
+        guard view.accessedAt.duration(to: now) < idleLifetime else {
+            let wasEmpty = views.isEmpty
             views.removeValue(forKey: id)
             prune()
             scheduleExpiry()
+            notifyIfSubscribersChanged(wasEmpty: wasEmpty)
             throw expired()
         }
-        view.accessedAt = Date()
+        view.accessedAt = now
         views[id] = view
         return view
     }
@@ -105,16 +121,23 @@ final class AgentSynchronization {
     private func scheduleExpiry() {
         expiry?.cancel()
         guard let oldest = views.values.map(\.accessedAt).min() else { expiry = nil; return }
-        let delay = max(0, Self.idleLifetime - Date().timeIntervalSince(oldest))
+        let elapsed = oldest.duration(to: .now)
+        let delay = elapsed < idleLifetime ? idleLifetime - elapsed : .zero
         expiry = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(delay)) }
+            do { try await Task.sleep(for: delay) }
             catch { return }
-            guard let self else { return }
-            let now = Date()
-            views = views.filter { now.timeIntervalSince($0.value.accessedAt) < Self.idleLifetime }
+            guard !Task.isCancelled, let self else { return }
+            let wasEmpty = views.isEmpty
+            let now = ContinuousClock.now
+            views = views.filter { $0.value.accessedAt.duration(to: now) < idleLifetime }
             prune()
             scheduleExpiry()
+            notifyIfSubscribersChanged(wasEmpty: wasEmpty)
         }
+    }
+
+    private func notifyIfSubscribersChanged(wasEmpty: Bool) {
+        if wasEmpty != views.isEmpty { onSubscribersChanged?() }
     }
 
     private func prune() {
