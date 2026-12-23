@@ -71,6 +71,19 @@ final class AgentBookStore: ObservableObject {
         await tab.store.connect(directory: directory, reconnect: reconnect)
     }
 
+    func reconnectTabs(for hostID: PersistentIdentifier) async {
+        let targetIDs = tabs
+            .filter { $0.store.target.keepsExecutionOnDisconnect && $0.store.target.host?.persistentModelID == hostID }
+            .map(\.id)
+        await withTaskGroup(of: Void.self) { group in
+            for id in targetIDs {
+                group.addTask { @MainActor in
+                    await self.connect(id, reconnect: true)
+                }
+            }
+        }
+    }
+
     func add() {
         let tab = AgentBookTabStore(kind: selectedTab.store.agentKind, target: localTarget)
         tabs.append(tab)

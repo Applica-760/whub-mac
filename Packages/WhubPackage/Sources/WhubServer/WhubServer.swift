@@ -34,7 +34,7 @@ struct WhubServer {
             throw ConfigurationError.invalidPort
         }
 
-        let runtime = AgentRuntime()
+        let runtime = AgentRuntime(idleSessionLifetime: AgentRuntime.remoteIdleSessionLifetime)
         defer { runtime.shutdown() }
         #if os(Linux)
         let watches = LinuxGitWatchStore()

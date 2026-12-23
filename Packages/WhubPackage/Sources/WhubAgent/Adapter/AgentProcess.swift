@@ -1,5 +1,11 @@
 import Foundation
 
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
 @MainActor
 final class AgentProcess {
     enum Framing {
@@ -56,11 +62,15 @@ final class AgentProcess {
         }
     }
 
+    static let defaultTerminationGracePeriod: Duration = .seconds(5)
+
     var onLine: ((Data) throws -> Void)?
     var onExit: ((String) -> Void)?
     private let command: Command
     private let framing: Framing
+    private let terminationGracePeriod: Duration
     private var process: Process?
+    private var processGroupID: pid_t?
     private var input: FileHandle?
     private var readers: [Task<Void, Never>] = []
     private var generation = UUID()
@@ -68,9 +78,14 @@ final class AgentProcess {
     var isRunning: Bool { process?.isRunning == true }
     var directory: URL? { process?.currentDirectoryURL }
 
-    init(_ command: Command, framing: Framing = .line) {
+    init(
+        _ command: Command,
+        framing: Framing = .line,
+        terminationGracePeriod: Duration = defaultTerminationGracePeriod
+    ) {
         self.command = command
         self.framing = framing
+        self.terminationGracePeriod = terminationGracePeriod
     }
 
     func start(directory: URL, arguments: [String] = []) async throws {
@@ -98,6 +113,7 @@ final class AgentProcess {
         child.standardError = stderr
         try child.run()
         process = child
+        processGroupID = Self.isolatedProcessGroupID(for: child.processIdentifier)
         input = stdin.fileHandleForWriting
         readers = [
             Task { [weak self] in
@@ -208,8 +224,42 @@ final class AgentProcess {
         readers.removeAll()
         try? input?.close()
         input = nil
-        if process?.isRunning == true { process?.terminate() }
+        let targetProcess = process
+        let targetPGID = processGroupID
         process = nil
+        processGroupID = nil
         diagnostics = ""
+        if let targetPGID {
+            Self.terminateProcessGroup(targetPGID, process: targetProcess, gracePeriod: terminationGracePeriod)
+        } else if targetProcess?.isRunning == true {
+            targetProcess?.terminate()
+        }
+    }
+
+    private static func terminateProcessGroup(_ pgid: pid_t, process: Process?, gracePeriod: Duration) {
+        _ = kill(-pgid, SIGTERM)
+        guard isProcessGroupAlive(pgid) else { return }
+        Task { @MainActor in
+            let deadline = ContinuousClock.now + gracePeriod
+            while isProcessGroupAlive(pgid) {
+                let remaining = ContinuousClock.now.duration(to: deadline)
+                if remaining <= .zero {
+                    _ = kill(-pgid, SIGKILL)
+                    break
+                }
+                try? await Task.sleep(for: min(remaining, .milliseconds(50)))
+            }
+            _ = process
+        }
+    }
+
+    private static func isolatedProcessGroupID(for pid: pid_t) -> pid_t? {
+        let pgid = getpgid(pid)
+        return (pgid == pid && pgid != getpgrp()) ? pgid : nil
+    }
+
+    private static func isProcessGroupAlive(_ pgid: pid_t) -> Bool {
+        if kill(-pgid, 0) == 0 { return true }
+        return errno != ESRCH
     }
 }
