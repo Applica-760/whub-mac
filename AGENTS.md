@@ -2,6 +2,7 @@
 - キーボードショートカットを重視しした開発体験
 - ネイティブアプリのパフォーマンス、Appleエコシステムを活かす
 - **Agentを強いエンジンとしつつも丸投げをしない開発**、**Agentとストレスなく対話するUI/UX**を目指す
+- [Appleのデザインドキュメント](https://developer.apple.com/jp/design/)を適宜参照、参考にする
 
 ## 運用指針
 - ビルド・起動・Archive: [運用文書](docs/operations/build.md) 
