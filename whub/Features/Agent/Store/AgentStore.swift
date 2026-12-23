@@ -71,21 +71,32 @@ final class AgentStore: ObservableObject, Identifiable {
         operationError = nil
         defer { isConnecting = false }
         do {
-            let id: UUID
-            if let activeSessionID { id = activeSessionID }
-            else {
+            var id: UUID
+            let initial: AgentSessionState
+            let connection: AgentSessionConnection?
+            if let existingID = activeSessionID {
+                id = existingID
+                do {
+                    (initial, connection) = try await target.snapshot(sessionID: existingID)
+                } catch WhubClientError.api(status: 404, code: "notFound", message: let message)
+                    where target.keepsExecutionOnDisconnect {
+                    let notFound = WhubClientError.api(status: 404, code: "notFound", message: message)
+                    (id, initial, connection) = try await recoverSession(directory: directory, notFoundError: notFound)
+                }
+            } else {
                 id = try await target.create(kind: agentKind, directory: directory, resuming: entry)
                 activeSessionID = id
+                guard !isClosed else {
+                    target.disconnect(sessionID: id, connection: nil)
+                    return
+                }
+                (initial, connection) = try await target.snapshot(sessionID: id)
             }
-            guard !isClosed else {
-                target.disconnect(sessionID: id, connection: nil)
-                return
-            }
-            let (initial, connection) = try await target.snapshot(sessionID: id)
             guard !isClosed else {
                 target.disconnect(sessionID: id, connection: connection)
                 return
             }
+            activeSessionID = id
             remoteConnection = connection
             isTransportDisconnected = false
             try apply(initial)
@@ -266,6 +277,39 @@ final class AgentStore: ObservableObject, Identifiable {
         try await target.skills(sessionID: sessionID())
     }
 
+    private func recoverSession(directory: String,
+                                notFoundError: any Error) async throws -> (UUID, AgentSessionState, AgentSessionConnection?) {
+        let recoveryDirectory = state?.directory ?? historyEntry?.directory ?? directory
+        let recoveryEntry = state?.conversationID.map {
+            AgentHistoryEntry(id: $0, name: nil, preview: nil, directory: recoveryDirectory, updatedAt: Date())
+        }
+        guard recoveryEntry != nil || exchanges.isEmpty else { throw notFoundError }
+        let id = try await target.create(kind: agentKind, directory: recoveryDirectory, resuming: recoveryEntry)
+        var connection: AgentSessionConnection?
+        do {
+            guard !isClosed else { throw CancellationError() }
+            let (initial, opened) = try await target.snapshot(sessionID: id)
+            connection = opened
+            guard !isClosed else { throw CancellationError() }
+            guard let recoveryEntry, initial.conversationID != recoveryEntry.id else { return (id, initial, opened) }
+            let command = AgentCommand(action: .resume(recoveryEntry))
+            _ = try await target.execute(sessionID: id, command: command)
+            var current = initial
+            while true {
+                current = try await target.changes(sessionID: id, after: current.revision, connection: opened)
+                guard !isClosed else { throw CancellationError() }
+                if let outcome = receiptOutcome(in: current, for: command.id) {
+                    try outcome.get()
+                    return (id, current, opened)
+                }
+                if current.isClosed { throw current.error ?? AgentError(.closed, "接続を終了しました。") }
+            }
+        } catch {
+            target.disconnect(sessionID: id, connection: connection)
+            throw error
+        }
+    }
+
     private func sessionID() throws -> UUID {
         guard !isClosed, isConnected, let state else { throw AgentError(.closed, "接続されていません。") }
         return state.id
@@ -301,7 +345,11 @@ final class AgentStore: ObservableObject, Identifiable {
         guard !isDisconnected, !isTransportDisconnected, state?.isClosed != true else {
             return .failure(AgentError(.closed, operationError ?? "接続を終了しました。"))
         }
-        guard let receipt = state?.commands.first(where: { $0.id == commandID }) else { return nil }
+        return state.flatMap { receiptOutcome(in: $0, for: commandID) }
+    }
+
+    private func receiptOutcome(in state: AgentSessionState, for commandID: UUID) -> Result<Void, any Error>? {
+        guard let receipt = state.commands.first(where: { $0.id == commandID }) else { return nil }
         switch receipt.status {
         case .completed: return .success(())
         case .failed: return .failure(receipt.error ?? AgentError(.adapterFailed, "操作を完了できませんでした。"))
@@ -337,7 +385,7 @@ final class AgentStore: ObservableObject, Identifiable {
 
     private func apply(_ next: AgentSessionState) throws {
         guard !isDisconnected else { return }
-        if let state, next.revision <= state.revision { return }
+        if let state, state.id == next.id, next.revision <= state.revision { return }
         let mapped = try mapping.exchanges(next.exchanges)
         state = next
         // Notify observers before releasing the send's identity.
