@@ -56,10 +56,13 @@ final class AgentProcess {
         }
     }
 
+    static let defaultTerminationGracePeriod: Duration = .seconds(5)
+
     var onLine: ((Data) throws -> Void)?
     var onExit: ((String) -> Void)?
     private let command: Command
     private let framing: Framing
+    private let terminationGracePeriod: Duration
     private var process: Process?
     private var input: FileHandle?
     private var readers: [Task<Void, Never>] = []
@@ -68,9 +71,14 @@ final class AgentProcess {
     var isRunning: Bool { process?.isRunning == true }
     var directory: URL? { process?.currentDirectoryURL }
 
-    init(_ command: Command, framing: Framing = .line) {
+    init(
+        _ command: Command,
+        framing: Framing = .line,
+        terminationGracePeriod: Duration = defaultTerminationGracePeriod
+    ) {
         self.command = command
         self.framing = framing
+        self.terminationGracePeriod = terminationGracePeriod
     }
 
     func start(directory: URL, arguments: [String] = []) async throws {
