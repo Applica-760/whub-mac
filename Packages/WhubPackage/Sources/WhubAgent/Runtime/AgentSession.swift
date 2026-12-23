@@ -3,17 +3,27 @@ import Foundation
 @MainActor
 final class AgentSession {
     private(set) var state: AgentSessionState
-    let synchronization = AgentSynchronization()
+    let synchronization: AgentSynchronization
     private let adapter: any AgentAdapter
     private var observer: Task<Void, Never>?
     private var commands: [UUID: AgentCommand] = [:]
     private var tasks: [UUID: Task<Void, Never>] = [:]
     private var waiters: [UUID: CheckedContinuation<AgentSessionState, any Error>] = [:]
     private var configuring: Bool { state.isResuming || state.isChangingModel }
+    var isIdle: Bool { !state.isClosed && !state.isRunning && !configuring && !synchronization.hasSubscribers }
+    var onIdleStateChanged: (@MainActor () -> Void)?
 
-    init(directory: String, adapter: any AgentAdapter) {
+    init(
+        directory: String,
+        adapter: any AgentAdapter,
+        snapshotIdleLifetime: Duration = AgentSynchronization.defaultIdleLifetime
+    ) {
         self.adapter = adapter
+        synchronization = AgentSynchronization(idleLifetime: snapshotIdleLifetime)
         state = AgentSessionState(id: UUID(), kind: adapter.kind, directory: directory, createdAt: Date())
+        synchronization.onSubscribersChanged = { [weak self] in
+            self?.onIdleStateChanged?()
+        }
         let events = adapter.events
         observer = Task { [weak self] in
             for await event in events {
@@ -291,5 +301,6 @@ final class AgentSession {
         let pending = waiters.values
         waiters.removeAll()
         for continuation in pending { continuation.resume(returning: state) }
+        onIdleStateChanged?()
     }
 }
