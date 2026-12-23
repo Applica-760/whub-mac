@@ -3,11 +3,18 @@ import Foundation
 /// Own one runtime for the lifetime of the application or server, not per request.
 @MainActor
 public final class AgentRuntime {
+    public static let remoteIdleSessionLifetime: Duration = .seconds(30)
+
     private let makeAdapter: @MainActor (AgentKind) throws -> any AgentAdapter
+    private let idleSessionLifetime: Duration?
+    private let snapshotIdleLifetime: Duration
     private var sessions: [UUID: AgentSession] = [:]
+    private var idleTimers: [UUID: Task<Void, Never>] = [:]
     private var isShutdown = false
 
-    public init(codexExecutable: String? = nil) {
+    public init(codexExecutable: String? = nil, idleSessionLifetime: Duration? = nil) {
+        self.idleSessionLifetime = idleSessionLifetime
+        self.snapshotIdleLifetime = AgentSynchronization.defaultIdleLifetime
         makeAdapter = { kind in
             switch kind {
             case .codex: return CodexAdapter(client: CodexClient(executable: codexExecutable))
@@ -18,8 +25,18 @@ public final class AgentRuntime {
         }
     }
 
-    init(makeAdapter: @escaping @MainActor (AgentKind) throws -> any AgentAdapter) {
+    init(
+        idleSessionLifetime: Duration? = nil,
+        snapshotIdleLifetime: Duration = AgentSynchronization.defaultIdleLifetime,
+        makeAdapter: @escaping @MainActor (AgentKind) throws -> any AgentAdapter
+    ) {
+        self.idleSessionLifetime = idleSessionLifetime
+        self.snapshotIdleLifetime = snapshotIdleLifetime
         self.makeAdapter = makeAdapter
+    }
+
+    deinit {
+        for timer in idleTimers.values { timer.cancel() }
     }
 
     public func create(kind: AgentKind, directory: String) async throws -> AgentSessionState {
@@ -43,8 +60,17 @@ public final class AgentRuntime {
             adapter.close()
             throw CancellationError()
         }
-        let session = AgentSession(directory: directory, adapter: adapter)
-        sessions[session.state.id] = session
+        let session = AgentSession(
+            directory: directory,
+            adapter: adapter,
+            snapshotIdleLifetime: snapshotIdleLifetime
+        )
+        let id = session.state.id
+        session.onIdleStateChanged = { [weak self] in
+            self?.updateIdleCleanup(for: id)
+        }
+        sessions[id] = session
+        updateIdleCleanup(for: id)
         return session.state
     }
 
@@ -161,14 +187,38 @@ public final class AgentRuntime {
     /// Explicitly releases the session and stops its adapter. Transport disconnection must not call this.
     public func close(sessionID: UUID) throws {
         let target = try session(sessionID)
+        cancelIdleCleanup(for: sessionID)
         target.close()
         sessions.removeValue(forKey: sessionID)
     }
 
     public func shutdown() {
         isShutdown = true
+        for timer in idleTimers.values { timer.cancel() }
+        idleTimers.removeAll()
         for session in sessions.values { session.close() }
         sessions.removeAll()
+    }
+
+    private func updateIdleCleanup(for sessionID: UUID) {
+        guard let idleSessionLifetime else { return }
+        guard let session = sessions[sessionID], session.isIdle else {
+            cancelIdleCleanup(for: sessionID)
+            return
+        }
+        guard idleTimers[sessionID] == nil else { return }
+        idleTimers[sessionID] = Task { [weak self] in
+            do { try await Task.sleep(for: idleSessionLifetime) }
+            catch { return }
+            guard !Task.isCancelled, let self, let session = sessions[sessionID], session.isIdle else { return }
+            idleTimers.removeValue(forKey: sessionID)
+            session.close()
+            sessions.removeValue(forKey: sessionID)
+        }
+    }
+
+    private func cancelIdleCleanup(for sessionID: UUID) {
+        idleTimers.removeValue(forKey: sessionID)?.cancel()
     }
 
     private func session(_ id: UUID) throws -> AgentSession {
