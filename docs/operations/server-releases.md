@@ -13,6 +13,7 @@ Linux上のSwift・Git・systemd userサービスが必要。更新は対象Serv
 - dev／prodのsystemd userサービスを事前登録する。`ExecStart`は各環境の`current/whub-server`の絶対パス。シェル・ラッパーを挟まず、Server自身をMainPIDにする。
 - 待受は`127.0.0.1`か`::1`。他の`WHUB_SERVER_HOST`は起動拒否。`WHUB_SERVER_PORT`は環境別に分け、health URLは同じloopbackの`/ping`にする。Macは既存SSHのポート転送で接続する。
 - systemdの起動・停止タイムアウトは有限値にする。更新は`systemd-run --user`で常駐Serverから独立した一時サービスとして起動する。
+- 常駐サービスの`[Service]`には`OOMPolicy=continue`を設定する。配下のAgent子プロセスがOOM Killされても`whub-server`本体と他セッションが道連れ停止しないようにするため。
 - systemd 254以降を使う。起動引数の環境変数展開を無効にする`--expand-environment=no`を使用する（[systemdの公式文書](https://github.com/systemd/systemd/blob/v254/man/systemd-run.xml)）。
 
 Files APIの閲覧ルートはMacが保持する。`/files/list`・`/files/read`の`root`は絶対パス、`path`は配下の相対パス（省略時は空）。`WHUB_SERVER_ROOT`は使わない。
