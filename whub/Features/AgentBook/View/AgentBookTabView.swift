@@ -89,12 +89,6 @@ struct AgentBookTabView: View {
             }
         }
         .onChange(of: store.id) { _, _ in confirmsReset = false }
-        .onChange(of: connections.states) { previous, states in
-            guard store.target.keepsExecutionOnDisconnect,
-                  let hostID = store.target.host?.persistentModelID,
-                  previous[hostID] != .connected, states[hostID] == .connected else { return }
-            Task { await bookStore.connect(tab.id, reconnect: true) }
-        }
         .alert("新しい会話を始めますか？", isPresented: $confirmsReset) {
             Button("キャンセル", role: .cancel) {}
             Button("新しい会話", action: newConversation)

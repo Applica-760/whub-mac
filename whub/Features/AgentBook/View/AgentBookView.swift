@@ -1,9 +1,11 @@
 import AppKit
 import Combine
 import SwiftUI
+import WhubCore
 
 struct AgentBookView: View {
     @ObservedObject var store: AgentBookStore
+    @EnvironmentObject private var connections: RemoteConnectionStore
     @State private var tabFocus = TabPaneFocus()
     @State private var pendingCloseID: AgentBookTabStore.ID?
     @Environment(\.retainedPageActivity) private var featureActivity
@@ -26,6 +28,11 @@ struct AgentBookView: View {
             isShortcutTarget: { window in pendingCloseID == nil && tabFocus.contains(window) },
             handlesNumberKeys: false
         ))
+        .onChange(of: connections.states) { previous, states in
+            for (hostID, state) in states where state == .connected && previous[hostID] != .connected {
+                Task { await store.reconnectTabs(for: hostID) }
+            }
+        }
         .alert("このタブを閉じますか？", isPresented: Binding(
             get: { pendingCloseID != nil },
             set: { if !$0 { pendingCloseID = nil } }
