@@ -17,7 +17,8 @@ final class AgentBookStore: ObservableObject {
     private let availableKinds: [AgentKind]
     private let runtime: AgentRuntime
     private let notify: (String) -> Void
-    private var observations: [AgentBookTabStore.ID: AnyCancellable] = [:]
+    var requestQueue = AgentBookRequestQueue()
+    private var observations: [AgentBookTabStore.ID: [AnyCancellable]] = [:]
     private var pendingResume: AgentBookTabStore?
     private var pendingResumeSourceID: AgentBookTabStore.ID?
 
@@ -273,6 +274,7 @@ final class AgentBookStore: ObservableObject {
         if pendingResumeSourceID == tab.id { cancelPendingResume() }
         observations.removeValue(forKey: tab.id)
         tab.disconnect()
+        syncPendingRequests()
     }
 
     private func cancelPendingResume() {
@@ -284,9 +286,16 @@ final class AgentBookStore: ObservableObject {
 
     private func observe(_ tab: AgentBookTabStore) {
         let id = tab.id
-        observations[id] = tab.objectWillChange.sink { [weak self] in
+        let tabChange = tab.objectWillChange.sink { [weak self] in
             self?.objectWillChange.send()
         }
+        let exchangesChange = tab.store.$exchanges.sink { [weak self] exchanges in
+            guard let self else { return }
+            self.objectWillChange.send()
+            self.syncPendingRequests(updating: id, exchanges: exchanges)
+        }
+        observations[id] = [tabChange, exchangesChange]
+        syncPendingRequests()
         tab.onNotification = { [weak self] sound in
             guard let self, self.tabs.contains(where: { $0.id == id }) else { return }
             self.notify(sound)

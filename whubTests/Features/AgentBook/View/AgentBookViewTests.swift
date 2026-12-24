@@ -542,48 +542,6 @@ struct AgentBookViewTests {
         #expect(AgentBookInputToken.at(NSRange(location: end + 1, length: 0), in: source) == nil)
     }
 
-    @Test func approvalKeysRespectIMERepeatsWindowAndBookActivity() async throws {
-        let window = AgentBookTestKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
-        let other = AgentBookTestKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
-        let sessionActivity = RetainedPageActivity()
-        let featureActivity = RetainedPageActivity()
-        sessionActivity.setActive(true)
-        featureActivity.setActive(true)
-        let request = try CodexMapping.request(method: "item/commandExecution/requestApproval", params: ["command": "ls"], rpcID: 1)
-        var decisions: [Bool] = []
-        let host = NSHostingView(rootView: AgentBookRequestEntryView(request: request, pageSize: CGSize(width: 700, height: 500),
-            contentBottom: 60, scale: 1, sessionActivity: sessionActivity, featureActivity: featureActivity) { _, response in
-                if case .approval(let allow) = response { decisions.append(allow) }
-            })
-        let content = try #require(window.contentView)
-        host.frame = content.bounds
-        content.addSubview(host)
-        host.layoutSubtreeIfNeeded()
-        await Task.yield()
-        NSApplication.shared.sendEvent(try testKey(window, code: 36))
-        #expect(decisions == [true])
-        NSApplication.shared.sendEvent(try testKey(window, code: 36, isRepeat: true))
-        NSApplication.shared.sendEvent(try testKey(window, code: 36, modifiers: .command))
-        NSApplication.shared.sendEvent(try testKey(other, code: 36))
-        #expect(decisions == [true])
-        let composing = AgentBookComposingText(frame: .zero)
-        content.addSubview(composing)
-        window.makeFirstResponder(composing)
-        NSApplication.shared.sendEvent(try testKey(window, code: 36))
-        #expect(decisions == [true])
-        window.makeFirstResponder(nil)
-        sessionActivity.isActive.value = false
-        NSApplication.shared.sendEvent(try testKey(window, code: 53))
-        #expect(decisions == [true])
-        sessionActivity.isActive.value = true
-        featureActivity.isActive.value = false
-        NSApplication.shared.sendEvent(try testKey(window, code: 53))
-        #expect(decisions == [true])
-        featureActivity.isActive.value = true
-        NSApplication.shared.sendEvent(try testKey(window, code: 53))
-        #expect(decisions == [true, false])
-    }
-
     @Test func readingKeysMovePagesAndReturnToDraftWithoutConsumingEditorKeys() async throws {
         let backend = TestAgentSession()
         let store = AgentStore(kind: .codex, target: testAgentTarget(backend))
@@ -668,8 +626,4 @@ private func testKey(_ window: NSWindow, code: UInt16, characters: String = "\r"
 
 private final class AgentBookTestKeyWindow: NSWindow {
     override var isKeyWindow: Bool { true }
-}
-
-private final class AgentBookComposingText: NSTextView {
-    override func hasMarkedText() -> Bool { true }
 }

@@ -72,3 +72,21 @@ struct AgentBookTabMenu: View {
                       title: { "AgentBook \($0)" }, select: store.select)
     }
 }
+
+struct AgentBookRequestMenu: View {
+    @ObservedObject var store: AgentBookStore
+    let isActive: Bool
+
+    var body: some View {
+        Button("承認・回答を送信") {
+            Task { _ = await store.submitActiveRequest() }
+        }
+        .keyboardShortcut(.return, modifiers: [.command, .shift])
+        .disabled(!isActive || !store.canSubmitActiveRequest)
+        Button("承認を拒否") {
+            Task { _ = await store.rejectActiveApproval() }
+        }
+        .keyboardShortcut(.delete, modifiers: [.command, .shift])
+        .disabled(!isActive || !store.canRejectActiveApproval)
+    }
+}
