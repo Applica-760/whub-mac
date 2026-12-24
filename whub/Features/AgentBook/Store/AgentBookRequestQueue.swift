@@ -7,7 +7,6 @@ struct AgentBookPendingRequest: Equatable, Identifiable {
     let tabIndex: Int
     let agentKind: AgentKind
     let purpose: AgentBookTabPurpose?
-    let directory: String?
     let request: AgentRequest
 
     var id: String { "\(tabID.uuidString):\(request.id)" }
@@ -15,46 +14,51 @@ struct AgentBookPendingRequest: Equatable, Identifiable {
 
 struct AgentBookRequestQueue {
     private var arrivalOrder: [String] = []
+    private var latestByKey: [String: AgentBookPendingRequest] = [:]
     private var questionAnswersByRequest: [String: [String: String]] = [:]
 
     mutating func sync(tabs: [AgentBookTabStore], overrides: [AgentBookTabStore.ID: [AgentExchange]] = [:]) {
-        let requestsByTab: [(AgentBookTabStore.ID, [AgentRequest])] = tabs.map { tab in
-            (tab.id, Self.pendingRequests(in: tab, exchanges: overrides[tab.id]))
-        }
-        let currentKeys = Set(requestsByTab.flatMap { tabID, requests in
-            requests.map { Self.key(tabID: tabID, requestID: $0.id) }
-        })
-        let currentRequestIDs = Set(requestsByTab.flatMap { _, requests in
-            requests.map(\.id)
-        })
-        arrivalOrder.removeAll { !currentKeys.contains($0) }
-        for (tabID, requests) in requestsByTab {
-            for request in requests {
-                let key = Self.key(tabID: tabID, requestID: request.id)
-                if !arrivalOrder.contains(key) {
-                    arrivalOrder.append(key)
-                }
-            }
-        }
-        questionAnswersByRequest = questionAnswersByRequest.filter { currentRequestIDs.contains($0.key) }
-    }
-
-    func orderedRequests(tabs: [AgentBookTabStore], selectedTabID: AgentBookTabStore.ID) -> [AgentBookPendingRequest] {
-        var itemsByKey: [String: AgentBookPendingRequest] = [:]
+        var nextByKey: [String: AgentBookPendingRequest] = [:]
+        var orderedCurrentKeys: [String] = []
+        var currentRequestIDs = Set<String>()
         for (index, tab) in tabs.enumerated() {
-            for request in Self.pendingRequests(in: tab) {
+            for request in Self.pendingRequests(in: tab, exchanges: overrides[tab.id]) {
                 let item = AgentBookPendingRequest(
                     tabID: tab.id,
                     tabIndex: index + 1,
                     agentKind: tab.store.agentKind,
                     purpose: tab.purpose,
-                    directory: tab.store.directory,
                     request: request
                 )
-                itemsByKey[item.id] = item
+                nextByKey[item.id] = item
+                orderedCurrentKeys.append(item.id)
+                currentRequestIDs.insert(request.id)
             }
         }
-        let ordered = arrivalOrder.compactMap { itemsByKey[$0] }
+        let currentKeys = Set(orderedCurrentKeys)
+        arrivalOrder.removeAll { !currentKeys.contains($0) }
+        for key in orderedCurrentKeys where !arrivalOrder.contains(key) {
+            arrivalOrder.append(key)
+        }
+        latestByKey = nextByKey
+        questionAnswersByRequest = questionAnswersByRequest.filter { currentRequestIDs.contains($0.key) }
+    }
+
+    func orderedRequests(tabs: [AgentBookTabStore], selectedTabID: AgentBookTabStore.ID) -> [AgentBookPendingRequest] {
+        let indexByTabID = Dictionary(uniqueKeysWithValues: tabs.enumerated().map { ($0.element.id, $0.offset + 1) })
+        let tabByID = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, $0) })
+        let ordered = arrivalOrder.compactMap { key -> AgentBookPendingRequest? in
+            guard let cached = latestByKey[key],
+                  let tab = tabByID[cached.tabID],
+                  let tabIndex = indexByTabID[cached.tabID] else { return nil }
+            return AgentBookPendingRequest(
+                tabID: cached.tabID,
+                tabIndex: tabIndex,
+                agentKind: tab.store.agentKind,
+                purpose: tab.purpose,
+                request: cached.request
+            )
+        }
         let selected = ordered.filter { $0.tabID == selectedTabID }
         let others = ordered.filter { $0.tabID != selectedTabID }
         return selected + others
@@ -78,10 +82,6 @@ struct AgentBookRequestQueue {
         guard !tab.store.isClosed else { return [] }
         let source = exchanges ?? tab.store.exchanges
         return source.last(where: { $0.status == .running })?.pendingRequests ?? []
-    }
-
-    private static func key(tabID: AgentBookTabStore.ID, requestID: String) -> String {
-        "\(tabID.uuidString):\(requestID)"
     }
 }
 
@@ -132,6 +132,10 @@ extension AgentBookStore {
         await tab.store.respond(to: pending.request.id, with: response)
     }
 
+    func isResponding(to pending: AgentBookPendingRequest) -> Bool {
+        tabs.first(where: { $0.id == pending.tabID })?.store.respondingRequestIDs.contains(pending.request.id) ?? false
+    }
+
     func syncPendingRequests(updating tabID: AgentBookTabStore.ID? = nil, exchanges: [AgentExchange]? = nil) {
         if let tabID, let exchanges {
             requestQueue.sync(tabs: tabs, overrides: [tabID: exchanges])
@@ -158,16 +162,16 @@ extension AgentBookStore {
 
     private func submissionResponse(for pending: AgentBookPendingRequest) -> AgentResponse? {
         if pending.request.isApproval {
-            return AgentBookResponseView.approvalResponse(for: pending.request, allow: true)
+            return pending.request.approvalResponse(allow: true)
         }
         let answers = requestQueue.answers(for: pending.request.id)
-        guard AgentBookResponseView.canSubmitQuestions(for: pending.request, answers: answers) else { return nil }
+        guard pending.request.canSubmitQuestions(answers: answers) else { return nil }
         return .answers(answers)
     }
 
     private func rejectionResponse(for pending: AgentBookPendingRequest) -> AgentResponse? {
         guard pending.request.isApproval else { return nil }
-        return AgentBookResponseView.approvalResponse(for: pending.request, allow: false)
+        return pending.request.approvalResponse(allow: false)
     }
 
     private func canRespond(_ request: AgentRequest, in tab: AgentBookTabStore) -> Bool {

@@ -3,10 +3,27 @@ import SwiftUI
 import WhubAgent
 
 struct AgentBookTabButton: View {
+    static func calloutTailLeadingOffset(
+        for targetTabID: AgentStore.ID,
+        in tabs: [AgentBookTabStore],
+        selectedTabID: AgentStore.ID
+    ) -> CGFloat {
+        let overflowSlotWidth: CGFloat = 22
+        let tabSlotStride: CGFloat = 38
+        let tabCenterOffset: CGFloat = 8
+        let selectedIndex = tabs.firstIndex { $0.id == selectedTabID } ?? 0
+        let visible = roundTabVisibleRange(count: tabs.count, selectedIndex: selectedIndex)
+        guard let targetIndex = tabs.firstIndex(where: { $0.id == targetTabID }) else { return 24 }
+        if targetIndex < visible.lowerBound { return 12 }
+        if targetIndex >= visible.upperBound { return CGFloat(visible.count) * tabSlotStride + 24 }
+        return overflowSlotWidth + CGFloat(targetIndex - visible.lowerBound) * tabSlotStride + tabCenterOffset
+    }
+
     let tabs: [AgentBookTabStore]
     let selection: AgentStore.ID
     let completedSessionIDs: Set<AgentStore.ID>
     let notificationDates: [AgentStore.ID: Date]
+    var highlightedTabID: AgentStore.ID? = nil
     var featureActivity: RetainedPageActivity? = nil
     let select: (AgentStore.ID) -> Void
 
@@ -14,6 +31,7 @@ struct AgentBookTabButton: View {
         RoundTabButtons(tabs: tabs, selection: selection) { tab, number, isSelected in
             AgentBookRoundTab(tab: tab, number: number,
                               isSelected: isSelected,
+                              isHighlighted: highlightedTabID == tab.id,
                               hasCompleted: completedSessionIDs.contains(tab.id),
                               notificationDate: notificationDates[tab.id],
                               featureActivity: featureActivity) {
@@ -61,6 +79,7 @@ private struct AgentBookRoundTab: View {
     @ObservedObject var tab: AgentBookTabStore
     let number: Int
     let isSelected: Bool
+    let isHighlighted: Bool
     let hasCompleted: Bool
     let notificationDate: Date?
     let featureActivity: RetainedPageActivity?
@@ -82,6 +101,14 @@ private struct AgentBookRoundTab: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .overlay {
+            if isHighlighted {
+                Circle()
+                    .stroke(Color.orange, lineWidth: 1.5)
+                    .frame(width: isSelected ? 34 : 26, height: isSelected ? 34 : 26)
+                    .allowsHitTesting(false)
+            }
+        }
         .contextMenu {
             ForEach(AgentBookTabPurpose.allCases.prefix(2)) { option in
                 Button {

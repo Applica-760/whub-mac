@@ -12,6 +12,20 @@ typealias AgentResponse = WhubAgent.AgentResponse
 typealias AgentRequestOutcome = WhubAgent.AgentRequestOutcome
 typealias AgentExecutionStatus = WhubAgent.AgentExecutionStatus
 
+extension AgentRequest {
+    func approvalResponse(allow: Bool) -> AgentResponse? {
+        guard case .approval(let approval) = kind else { return nil }
+        if approval.options.isEmpty { return .approval(allow: allow) }
+        guard let option = approval.options.first(where: { $0.isAllow == allow }) else { return nil }
+        return .approvalOption(id: option.id)
+    }
+
+    func canSubmitQuestions(answers: [String: String]) -> Bool {
+        guard case .questions(let questions) = kind, !questions.isEmpty else { return false }
+        return !questions.contains { (answers[$0.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+}
+
 // MARK: - Exchange
 
 struct AgentExchange: Identifiable {
