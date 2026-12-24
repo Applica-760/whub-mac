@@ -13,7 +13,7 @@ struct AntigravityAgentBookTests {
     // AG-F-017：AgentBookでAntigravityを選ぶと、ローカルの作業ディレクトリでタブを開いて会話を始められる。
     @Test(.timeLimit(.minutes(1)))
     func selectsAntigravityAndStartsLocalConversationInAgentBook() async throws {
-        let database = try makeContainer()
+        let database = try AgentBookTestHelpers.workspaceContainer(localBasePath: Self.workspace)
         let sessionID = "agentbook-local-session"
         var newSessionCWD: String?
         let runtime = AgentRuntime(makeAdapter: { kind in
@@ -64,7 +64,7 @@ struct AntigravityAgentBookTests {
     // AG-F-018：コマンド実行の承認待ちになると、AgentBookの承認欄に実行予定のコマンドが表示される。
     @Test(.timeLimit(.minutes(1)))
     func displaysPendingAntigravityCommandInAgentBookApprovalView() async throws {
-        let database = try makeContainer()
+        let database = try AgentBookTestHelpers.workspaceContainer(localBasePath: Self.workspace)
         let sessionID = "agentbook-approval-session"
         let command = "git status --short"
         let releasePrompt = AsyncStream<Void>.makeStream()
@@ -141,43 +141,12 @@ struct AntigravityAgentBookTests {
         var capturedTexts = Set<String>()
         let showsCommand = await testEventually {
             host.layoutSubtreeIfNeeded()
-            capturedTexts = Self.renderedTexts(in: host)
+            capturedTexts = AgentBookTestHelpers.renderedTexts(in: host)
             return store.exchanges.last?.pendingRequests.first?.isApproval == true
                 && capturedTexts.contains(command)
         }
         #expect(showsCommand, "承認欄の表示テキストにコマンドが見つからなかった: \(capturedTexts.sorted())")
         releasePrompt.continuation.yield(())
-    }
-
-    private func makeContainer() throws -> ModelContainer {
-        let container = try ModelContainer(
-            for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
-        container.mainContext.insert(LocalHost(name: "Local", basePath: Self.workspace))
-        try container.mainContext.save()
-        return container
-    }
-
-    private static func renderedTexts(in view: NSView) -> Set<String> {
-        var texts = Set<String>()
-        var visited = Set<ObjectIdentifier>()
-        func collect(_ element: AnyObject) {
-            guard visited.insert(ObjectIdentifier(element)).inserted else { return }
-            if let accessibility = element as? any NSAccessibilityProtocol {
-                if let value = accessibility.accessibilityValue() as? String, !value.isEmpty { texts.insert(value) }
-                if let label = accessibility.accessibilityLabel(), !label.isEmpty { texts.insert(label) }
-                if let title = accessibility.accessibilityTitle(), !title.isEmpty { texts.insert(title) }
-                for child in accessibility.accessibilityChildren() ?? [] {
-                    collect(child as AnyObject)
-                }
-            }
-            if let nsView = element as? NSView {
-                for subview in nsView.subviews { collect(subview) }
-            }
-        }
-        collect(view)
-        return texts
     }
 
     private static func jsonLine(_ object: [String: Any]) throws -> Data {

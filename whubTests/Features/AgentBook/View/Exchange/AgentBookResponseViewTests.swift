@@ -111,10 +111,7 @@ struct AgentBookResponseViewTests {
     // APPR-F-004：質問要求では、すべての質問の回答が埋まっている場合のみ ⇧⌘↩ で回答を送信でき、未入力がある場合は ⇧⌘↩ では送信せず View ボタン操作のみで扱う。
     @Test(.timeLimit(.minutes(1)))
     func questionShortcutSubmitsOnlyWhenAllAnswersAreFilled() async throws {
-        let context = try ModelContainer(
-            for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        let context = try AgentBookTestHelpers.workspaceContainer()
         var sent: [(String, WhubAgent.AgentResponse)] = []
         let backend = TestAgentSession()
         backend.respondAction = { sent.append(($0, $1)) }
