@@ -1,4 +1,5 @@
 import AppKit
+import Foundation
 import SwiftData
 import SwiftUI
 import Testing
@@ -6,10 +7,9 @@ import WhubCore
 @testable import WhubAgent
 @testable import whub
 
-// APPR-F-007：別アプリ操作中または Whub の右ペイン非表示中に未処理の承認・質問要求があるとき、表示時にフォーカスを奪わない浮動 NSPanel（入力欄クリック時のみキー入力受付）を画面隅に自動表示し、共通の AgentBookResponseView で応答できる。
-// APPR-F-008：Whub アクティブかつ右ペイン非表示中の浮動パネル表示時はアプリ内ショートカット（⇧⌘↩・⇧⌘⌫）でも応答でき、別アプリ操作中はシステムワイドのキー横取りを行わず UI 操作のみで応答する。
-// 未作成：APPR-F-007〜APPR-F-008
-// 実機確認：吹き出しと入力欄の非重複配置の見た目（APPR-N-001）、Safari 等別アプリ操作中および右ペイン非表示中の浮動パネル表示・フォーカス非奪取・入力欄クリック時の文字入力（APPR-F-007〜APPR-F-008）。
+// 未作成：APPR-F-007 のカードからのクリック応答経路。
+// 実機確認：画面隅への表示・フォーカス非奪取・入力欄クリック時の文字入力（APPR-F-007）、
+// ⇧⌘↩・⇧⌘⌫ での応答と別アプリのキー操作が妨げられないこと（APPR-F-008）。
 @Suite(.serialized) @MainActor
 struct AgentBookRequestOverlayTests {
     // APPR-F-005：Whub アクティブかつ右ペイン表示中に未処理の承認・質問要求があるとき、該当する AgentBookTabButton タブ番号に紐づく吹き出しへ AgentBookResponseView を自動表示し、表示時にフォーカスを奪わず送信元タブを識別して応答できる。
@@ -137,6 +137,80 @@ struct AgentBookRequestOverlayTests {
         #expect(!bubbleRect.isEmpty && !inputRect.isEmpty)
         #expect(!bubbleRect.intersects(inputRect))
         #expect(bubbleRect.minY > inputRect.maxY)
+    }
+
+    // APPR-F-007：別アプリ操作中または右ペイン非表示中は未処理要求を浮動パネルの表示対象にする。
+    // APPR-F-008：浮動パネルで案内するアプリ内ショートカットは Whub アクティブ時に限る。
+    @Test(arguments: [true, false], [true, false])
+    func floatingPanelPresentationFollowsAppAndPaneVisibility(
+        isAppActive: Bool, isRightPaneVisible: Bool
+    ) throws {
+        let pending = AgentBookPendingRequest(
+            tabID: UUID(), tabIndex: 2, agentKind: .codex, purpose: nil,
+            request: .init(id: "req-floating-panel", kind: .approval(.init(
+                reason: "Confirm diff", command: "git diff", directory: nil,
+                changePreview: nil, permissionsDescription: nil, details: nil
+            )))
+        )
+        let presentation = AgentBookRequestOverlayPresentation.floatingPanel(
+            active: pending, isAppActive: isAppActive, isRightPaneVisible: isRightPaneVisible
+        )
+
+        if isAppActive && isRightPaneVisible {
+            // APPR-F-007 基準：Whub 内で右ペインが表示されている間は浮動パネルを出さない。
+            #expect(presentation == nil)
+        } else {
+            let panel = try #require(presentation)
+            // APPR-F-007 基準：浮動パネルは未処理要求を送信元タブごと引き継ぐ。
+            #expect(panel.pending == pending)
+            // APPR-F-008 基準：別アプリ操作中はショートカットを表示しない。
+            #expect(panel.showsShortcutHints == isAppActive)
+        }
+    }
+
+    @Test(arguments: [true, false], [true, false])
+    func floatingPanelStaysHiddenWithoutPendingRequest(isAppActive: Bool, isRightPaneVisible: Bool) {
+        // APPR-F-007 基準：未処理要求がなければ、操作中のアプリや右ペインの状態にかかわらず表示しない。
+        #expect(AgentBookRequestOverlayPresentation.floatingPanel(
+            active: nil, isAppActive: isAppActive, isRightPaneVisible: isRightPaneVisible
+        ) == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func floatingPanelShowsPendingApprovalWithoutBecomingKey() async throws {
+        let harness = try await makeBookHarness(tabCount: 2)
+        defer { harness.cleanup() }
+        let existingWindows = Set(NSApp.windows.map(ObjectIdentifier.init))
+        let controller = AgentBookRequestPanelController()
+        defer { controller.hide() }
+        let command = "git diff --name-only"
+        harness.backends[1].emit(.output(.request(.init(
+            id: "req-panel-content", kind: .approval(.init(
+                reason: "Confirm diff", command: command, directory: nil,
+                changePreview: nil, permissionsDescription: nil, details: nil
+            ))
+        ))))
+        try #require(await testEventually { harness.book.activePendingRequest != nil })
+        controller.update(AgentBookRequestOverlayPresentation.floatingPanel(
+            active: harness.book.activePendingRequest, isAppActive: false, isRightPaneVisible: true
+        ), store: harness.book)
+
+        let panel = try #require(NSApp.windows.compactMap { $0 as? NSPanel }.first {
+            $0.isVisible && !existingWindows.contains(ObjectIdentifier($0))
+        })
+        let content = try #require(panel.contentView)
+        // APPR-F-007 基準：保留中の承認内容を非アクティブ浮動パネルで提示する。
+        #expect(panel.styleMask.contains(.nonactivatingPanel))
+        #expect(panel.isFloatingPanel)
+        #expect(panel.becomesKeyOnlyIfNeeded)
+        #expect(!panel.isKeyWindow)
+        try #require(await testEventually {
+            content.layoutSubtreeIfNeeded()
+            return AgentBookTestHelpers.renderedTexts(in: content).contains(command)
+        })
+
+        controller.update(nil, store: harness.book)
+        #expect(!panel.isVisible)
     }
 
     private struct BookHarness {
