@@ -44,8 +44,8 @@ struct AgentBookResponseViewTests {
         // 既存互換基準：選択肢がない承認要求は従来の拒否・承認（.approval(allow:)）を維持する。
         #expect(binaryActions.map(\.title) == ["拒否", "承認"])
         #expect(binaryActions.map(\.response) == [.approval(allow: false), .approval(allow: true)])
-        #expect(AgentBookResponseView.approvalResponse(for: scoped, allow: true) == .approvalOption(id: "allow-once"))
-        #expect(AgentBookResponseView.approvalResponse(for: scoped, allow: false) == .approvalOption(id: "reject-once"))
+        #expect(scoped.approvalResponse(allow: true) == .approvalOption(id: "allow-once"))
+        #expect(scoped.approvalResponse(allow: false) == .approvalOption(id: "reject-once"))
     }
 
     // CP-F-028：辞退・キャンセル可能な質問要求では、キャンセルと辞退のアクションが用意され、非対応の要求には出ない。

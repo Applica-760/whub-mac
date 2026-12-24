@@ -1,6 +1,6 @@
 import AppKit
 import SwiftData
-import WhubCore
+@testable import WhubCore
 
 @MainActor
 enum AgentBookTestHelpers {
@@ -16,7 +16,7 @@ enum AgentBookTestHelpers {
         return container
     }
 
-    static func renderedTexts(in view: NSView) -> Set<String> {
+    static func renderedTexts(in root: AnyObject) -> Set<String> {
         var texts = Set<String>()
         var visited = Set<ObjectIdentifier>()
         func collect(_ element: AnyObject) {
@@ -31,7 +31,7 @@ enum AgentBookTestHelpers {
                 for subview in nsView.subviews { collect(subview) }
             }
         }
-        collect(view)
+        collect(root)
         return texts
     }
 }
