@@ -35,6 +35,7 @@ struct AppView: View {
         .focusedSceneValue(\.toggleExplorerFocus, { explorerFocus.toggle(prefersEditor: pages.page == .editor) })
         .frame(minWidth: 1000, minHeight: 550)
         .modifier(WindowVisibility())
+        .modifier(AgentBookRequestPanelPresentation(store: agentBook, isRightPaneVisible: showsAgentBook))
     }
 
     private var selection: Binding<FeaturePage> {

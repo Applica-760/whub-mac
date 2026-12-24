@@ -34,23 +34,33 @@ struct AgentBookResponseView: View {
         return [cancel, Action(id: "decline", title: "辞退", response: .declineQuestions, isPrimary: false, isDestructive: true)]
     }
 
-    static func approvalResponse(for request: AgentRequest, allow: Bool) -> AgentResponse? {
-        guard case .approval(let approval) = request.kind else { return nil }
-        if approval.options.isEmpty { return .approval(allow: allow) }
-        guard let option = approval.options.first(where: { $0.isAllow == allow }) else { return nil }
-        return .approvalOption(id: option.id)
-    }
+    static let cardWidth: CGFloat = 420
 
     let request: AgentRequest
     var detailsExpanded = false
     var toggleDetails: () -> Void = {}
-    var approvalDecision: ((Bool) -> Void)? = nil
     var isActive = true
     var isResponding = false
-    var usesNativeKeyEquivalents = true
+    var showsShortcutHints = true
+    var headerIcon: AnyView? = nil
+    var headerTrailing: AnyView? = nil
+    var externalAnswers: Binding<[String: String]>? = nil
     let respond: (AgentResponse) -> Void
-    @State private var answers: [String: String] = [:]
-    @FocusState private var approvalFocused: Bool
+    @State private var localAnswers: [String: String] = [:]
+
+    private var answers: [String: String] {
+        externalAnswers?.wrappedValue ?? localAnswers
+    }
+
+    private func setAnswer(_ value: String, for questionID: String) {
+        if let externalAnswers {
+            var updated = externalAnswers.wrappedValue
+            updated[questionID] = value
+            externalAnswers.wrappedValue = updated
+        } else {
+            localAnswers[questionID] = value
+        }
+    }
 
     private var questions: [AgentQuestion] {
         if case .questions(let questions) = request.kind { return questions }
@@ -62,18 +72,27 @@ struct AgentBookResponseView: View {
         return nil
     }
 
-    private func trigger(_ action: Action) {
-        if let approvalDecision, case .approval(let allow) = action.response {
-            approvalDecision(allow)
-            return
-        }
-        respond(action.response)
+    private var headerTitle: String {
+        if !request.isApproval { return "回答が必要です" }
+        return request.outcome == nil ? "承認リクエスト" : "実行リクエスト"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(!request.isApproval ? "回答が必要です" : (request.outcome == nil ? "承認が必要です" : "実行リクエスト"), systemImage: "hand.raised.fill")
-                .font(.headline)
+            HStack(spacing: 8) {
+                if let headerIcon {
+                    headerIcon
+                } else {
+                    Image(systemName: "hand.raised")
+                        .font(.headline)
+                }
+                Text(headerTitle)
+                    .font(.headline)
+                if let headerTrailing {
+                    Spacer(minLength: 8)
+                    headerTrailing
+                }
+            }
             if !request.isApproval {
                 ViewThatFits(in: .vertical) {
                     questionFields().fixedSize(horizontal: false, vertical: true)
@@ -93,35 +112,43 @@ struct AgentBookResponseView: View {
             }
         }
         .disabled(isResponding)
-        .frame(maxWidth: Self.width(for: request), alignment: .leading)
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .task(id: request.id) {
-            approvalFocused = isActive && request.isApproval && request.outcome == nil
-        }
-        .onChange(of: isActive) { _, active in
-            approvalFocused = active && request.isApproval && request.outcome == nil
-        }
+        .frame(maxWidth: Self.cardWidth, alignment: .leading)
     }
-
-    static func width(for request: AgentRequest) -> CGFloat { request.isApproval ? 820 : 560 }
 
     private func approvalButtons() -> some View {
         let actions = Self.approvalActions(for: request)
         let cancelID = actions.first(where: \.isDestructive)?.id
-        return HStack {
+        return HStack(spacing: 10) {
             ForEach(actions) { action in
                 if action.isPrimary {
-                    Button(action.title) { trigger(action) }
-                        .buttonStyle(.borderedProminent)
-                        .focused($approvalFocused)
-                        .keyboardShortcut(usesNativeKeyEquivalents ? .defaultAction : nil)
+                    Button { respond(action.response) } label: {
+                        shortcutButtonLabel(action.title, shortcut: showsShortcutHints ? "⇧⌘↩" : nil, isProminent: true)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
                 } else {
-                    Button(action.title, role: action.isDestructive ? .destructive : nil) { trigger(action) }
-                        .keyboardShortcut(usesNativeKeyEquivalents && action.id == cancelID ? .cancelAction : nil)
+                    let shortcut = showsShortcutHints && action.id == cancelID ? "⇧⌘⌫" : nil
+                    Button(role: action.isDestructive ? .destructive : nil) { respond(action.response) } label: {
+                        shortcutButtonLabel(action.title, shortcut: shortcut, isProminent: false)
+                    }
+                    .controlSize(.large)
                 }
             }
         }
+    }
+
+    private func shortcutButtonLabel(_ title: String, shortcut: String?, isProminent: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.body.weight(.medium))
+            if let shortcut {
+                Text(shortcut)
+                    .font(.system(size: 13, weight: .light, design: .monospaced))
+                    .opacity(isProminent ? 0.68 : 0.45)
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
     }
 
     private func questionFields() -> some View {
@@ -144,12 +171,12 @@ struct AgentBookResponseView: View {
                         let option = question.options[optionIndex]
                         let selected = (answers[id] ?? "").components(separatedBy: ", ").contains(option.label)
                         Button(option.label) {
-                            answers[id] = question.isMultiSelect ? toggle(option.label, in: answers[id] ?? "") : option.label
+                            setAnswer(question.isMultiSelect ? toggle(option.label, in: answers[id] ?? "") : option.label, for: id)
                         }
                         .buttonStyle(AgentBookOptionButtonStyle(isSelected: selected))
                         .help(option.description)
                     }
-                    let binding = Binding(get: { answers[id] ?? "" }, set: { answers[id] = $0 })
+                    let binding = Binding(get: { answers[id] ?? "" }, set: { setAnswer($0, for: id) })
                     Group {
                         if question.isSecret {
                             SecureField("回答", text: binding)
@@ -162,18 +189,26 @@ struct AgentBookResponseView: View {
                     .overlay(alignment: .bottom) { Rectangle().fill(.separator).frame(height: 1) }
                 }
             }
-            HStack {
-                ForEach(Self.questionDismissActions(for: request)) { action in
-                    Button(action.title, role: action.isDestructive ? .destructive : nil) { respond(action.response) }
-                }
-                Button("回答を送信") {
-                    respond(.answers(answers))
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(questions.contains { (answers[$0.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
-            }
+            questionActions()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func questionActions() -> some View {
+        HStack(spacing: 10) {
+            ForEach(Self.questionDismissActions(for: request)) { action in
+                Button(action.title, role: action.isDestructive ? .destructive : nil) { respond(action.response) }
+                    .controlSize(.large)
+            }
+            Button {
+                respond(.answers(answers))
+            } label: {
+                shortcutButtonLabel("回答を送信", shortcut: showsShortcutHints ? "⇧⌘↩" : nil, isProminent: true)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(!request.canSubmitQuestions(answers: answers))
+        }
     }
 
     private func toggle(_ label: String, in answer: String) -> String {
@@ -183,12 +218,20 @@ struct AgentBookResponseView: View {
     }
 
     private func approvalDetails() -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let reason = approval?.reason { Text(reason) }
-            if let command = approval?.command {
-                Text(command).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+        VStack(alignment: .leading, spacing: 10) {
+            if let reason = approval?.reason, !reason.isEmpty { Text(reason) }
+            if let command = approval?.command, !command.isEmpty {
+                Text(command)
+                    .font(.system(.callout, design: .monospaced))
+                    .textSelection(.enabled)
+                    .padding(.leading, 12)
             }
-            if let cwd = approval?.directory { Text(cwd).font(.caption).foregroundStyle(.secondary) }
+            if let cwd = approval?.directory {
+                Text(cwd)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 12)
+            }
             if let preview = approval?.changePreview {
                 ScrollView {
                     Text(preview).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
@@ -197,7 +240,7 @@ struct AgentBookResponseView: View {
             if let permissions = approval?.permissionsDescription {
                 Text(permissions).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
             }
-            DisclosureGroup("要求の詳細", isExpanded: Binding(get: { detailsExpanded }, set: { _ in toggleDetails() })) {
+            DisclosureGroup("詳細", isExpanded: Binding(get: { detailsExpanded }, set: { _ in toggleDetails() })) {
                 Text(approval?.details ?? "").font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
             }
         }
@@ -241,6 +284,7 @@ struct AgentBookRequestEntryView: View {
     var sessionActivity: RetainedPageActivity? = nil
     var featureActivity: RetainedPageActivity? = nil
     var isResponding = false
+    var answers: Binding<[String: String]>? = nil
     let respond: (AgentRequest, AgentResponse) -> Void
     @State private var showsDetails = false
 
@@ -261,19 +305,12 @@ struct AgentBookRequestEntryView: View {
             if let request {
                 AgentBookResponseView(request: request, detailsExpanded: showsDetails,
                     toggleDetails: { showsDetails.toggle() },
-                    approvalDecision: {
-                        if let response = AgentBookResponseView.approvalResponse(for: request, allow: $0) {
-                            respond(request, with: response)
-                        }
-                    },
-                    isActive: canRespond, isResponding: isResponding, usesNativeKeyEquivalents: false) { respond(request, with: $0) }
-                    .frame(width: max(1, min(AgentBookResponseView.width(for: request) + 32, (pageSize.width - 32) * scale)))
+                    isActive: canRespond, isResponding: isResponding,
+                    externalAnswers: answers) { respond(request, with: $0) }
+                    .padding(14)
+                    .modifier(AgentBookRequestSurface())
+                    .frame(width: max(1, min(AgentBookResponseView.cardWidth, (pageSize.width - 32) * scale)))
                     .frame(maxHeight: max(1, availableHeight))
-                    .background(AgentBookApprovalKeys(isActive: { canRespond && request.isApproval }) {
-                        if let response = AgentBookResponseView.approvalResponse(for: request, allow: $0) {
-                            respond(request, with: response)
-                        }
-                    })
                     .padding(.top, above ? 0 : anchorY + 12)
                     .padding(.bottom, above ? pageSize.height - anchorY + 12 : 0)
             }
@@ -283,56 +320,5 @@ struct AgentBookRequestEntryView: View {
         .allowsHitTesting(isActive)
         .accessibilityHidden(!isActive)
         .onChange(of: request?.id) { _, _ in showsDetails = false }
-    }
-}
-
-private struct AgentBookApprovalKeys: NSViewRepresentable {
-    static func approvalDecision(keyCode: UInt16, isRepeat: Bool, hasMarkedText: Bool) -> Bool? {
-        guard !isRepeat, !hasMarkedText else { return nil }
-        switch keyCode {
-        case 36, 76: return true
-        case 53: return false
-        default: return nil
-        }
-    }
-
-    var isActive: () -> Bool = { true }
-    let approve: (Bool) -> Void
-
-    func handle(_ event: NSEvent, in window: NSWindow) -> Bool {
-        guard isActive(), event.window === window, window.attachedSheet == nil,
-              event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-                .subtracting([.numericPad, .function]).isEmpty,
-              [36, 76, 53].contains(event.keyCode),
-              (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
-        if let allow = Self.approvalDecision(keyCode: event.keyCode, isRepeat: event.isARepeat, hasMarkedText: false) {
-            approve(allow)
-        }
-        return true
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeNSView(context: Context) -> NSView {
-        let view = EventView()
-        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
-            [weak view, weak coordinator = context.coordinator] event in
-            guard let view, let window = view.window, window.isKeyWindow,
-                  !view.isHiddenOrHasHiddenAncestor else { return event }
-            return coordinator?.handle?(event, window) == true ? nil : event
-        }
-        return view
-    }
-
-    func updateNSView(_ view: NSView, context: Context) { context.coordinator.handle = handle }
-    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
-        if let monitor = coordinator.monitor { NSEvent.removeMonitor(monitor) }
-    }
-    final class Coordinator {
-        var monitor: Any?
-        var handle: ((NSEvent, NSWindow) -> Bool)?
-    }
-    final class EventView: NSView {
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }

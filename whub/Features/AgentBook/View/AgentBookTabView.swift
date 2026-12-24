@@ -25,7 +25,8 @@ struct AgentBookTabView: View {
             AgentBookExchangeView(
                 store: store, agentName: agentName, spread: $spread,
                 pageCountChanged: { pageCount = $0 }, focus: bookFocus,
-                featureActivity: featureActivity
+                featureActivity: featureActivity,
+                questionAnswers: questionAnswersBinding(for:)
             )
             .padding(.bottom, 96)
             .overlay(alignment: .topTrailing) {
@@ -35,49 +36,7 @@ struct AgentBookTabView: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                VStack(spacing: 0) {
-                    AgentBookInputView(
-                        store: store, skillStore: tab.skillStore, historyStore: tab.historyStore,
-                        focus: bookFocus, agentName: agentName,
-                        newConversation: {
-                            if store.exchanges.isEmpty { newConversation() }
-                            else { confirmsReset = true }
-                        },
-                        resume: { await bookStore.resume($0, replacing: tab.id) },
-                        isResuming: bookStore.isResuming, resumeError: bookStore.resumeError
-                    )
-                    HStack(spacing: 8) {
-                        AgentBookTabButton(
-                            tabs: bookStore.tabs, selection: tab.id,
-                            completedSessionIDs: bookStore.completedTabIDs,
-                            notificationDates: bookStore.notificationDates,
-                            featureActivity: featureActivity,
-                            select: select
-                        )
-                            .frame(minWidth: 76, idealWidth: 232, maxWidth: 232, minHeight: 36, maxHeight: 36)
-                        Spacer(minLength: 0)
-                        AgentBookNavigationView(
-                            spread: $spread, pageCount: pageCount, isGenerating: store.isBusy,
-                            focus: bookFocus, featureActivity: featureActivity
-                        )
-                        .fixedSize()
-                        Spacer(minLength: 0)
-                        let nextHost = bookStore.nextHost(in: tab.id, isConnected: isHostConnected)
-                        AgentBookOptionControlView(
-                            store: store, canChangeKind: bookStore.canChangeKind(in: tab.id),
-                            changeKind: { bookStore.selectNextKind(in: tab.id) },
-                            hostsError: bookStore.hostsError,
-                            canChangeHost: bookStore.canChangeHost(in: tab.id) && nextHost != nil,
-                            changeHost: {
-                                guard let nextHost, isHostConnected(nextHost) else { return }
-                                bookStore.changeHost(nextHost, in: tab.id, servers: servers)
-                            }
-                        )
-                        .fixedSize()
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                }
+                bottomOverlay
             }
             .background(Color(nsColor: .textBackgroundColor))
             .frame(maxWidth: .infinity)
@@ -95,6 +54,97 @@ struct AgentBookTabView: View {
         } message: {
             Text("このタブの会話をクリアします。")
         }
+    }
+
+    private var bottomOverlay: some View {
+        let bubblePending = AgentBookRequestOverlayPresentation.bubbleRequest(
+            active: bookStore.activePendingRequest,
+            selectedTabID: bookStore.selectedTabID,
+            isLatestPageVisible: spread >= max(0, pageCount - 1)
+        )
+        return VStack(spacing: 8) {
+            if let bubblePending {
+                requestBubble(for: bubblePending)
+            }
+            VStack(spacing: 0) {
+                inputSection
+                controlBar(highlightedTabID: bubblePending?.tabID)
+            }
+        }
+    }
+
+    private func requestBubble(for pending: AgentBookPendingRequest) -> some View {
+        AgentBookRequestCardView(
+            pending: pending,
+            totalCount: bookStore.pendingRequests.count,
+            isResponding: bookStore.isResponding(to: pending),
+            answers: questionAnswersBinding(for: pending.request.id),
+            showsCalloutTail: true,
+            calloutTailLeadingOffset: AgentBookTabButton.calloutTailLeadingOffset(
+                for: pending.tabID, in: bookStore.tabs, selectedTabID: tab.id
+            ),
+            onSelectTab: pending.tabID == tab.id ? nil : { select(pending.tabID) },
+            onRespond: { response in
+                Task { await bookStore.respond(to: pending, with: response) }
+            }
+        )
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+    }
+
+    private var inputSection: some View {
+        AgentBookInputView(
+            store: store, skillStore: tab.skillStore, historyStore: tab.historyStore,
+            focus: bookFocus, agentName: agentName,
+            newConversation: {
+                if store.exchanges.isEmpty { newConversation() }
+                else { confirmsReset = true }
+            },
+            resume: { await bookStore.resume($0, replacing: tab.id) },
+            isResuming: bookStore.isResuming, resumeError: bookStore.resumeError
+        )
+    }
+
+    private func controlBar(highlightedTabID: AgentStore.ID?) -> some View {
+        HStack(spacing: 8) {
+            AgentBookTabButton(
+                tabs: bookStore.tabs, selection: tab.id,
+                completedSessionIDs: bookStore.completedTabIDs,
+                notificationDates: bookStore.notificationDates,
+                highlightedTabID: highlightedTabID,
+                featureActivity: featureActivity,
+                select: select
+            )
+            .frame(minWidth: 76, idealWidth: 232, maxWidth: 232, minHeight: 36, maxHeight: 36)
+            Spacer(minLength: 0)
+            AgentBookNavigationView(
+                spread: $spread, pageCount: pageCount, isGenerating: store.isBusy,
+                focus: bookFocus, featureActivity: featureActivity
+            )
+            .fixedSize()
+            Spacer(minLength: 0)
+            let nextHost = bookStore.nextHost(in: tab.id, isConnected: isHostConnected)
+            AgentBookOptionControlView(
+                store: store, canChangeKind: bookStore.canChangeKind(in: tab.id),
+                changeKind: { bookStore.selectNextKind(in: tab.id) },
+                hostsError: bookStore.hostsError,
+                canChangeHost: bookStore.canChangeHost(in: tab.id) && nextHost != nil,
+                changeHost: {
+                    guard let nextHost, isHostConnected(nextHost) else { return }
+                    bookStore.changeHost(nextHost, in: tab.id, servers: servers)
+                }
+            )
+            .fixedSize()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+
+    private func questionAnswersBinding(for requestID: String) -> Binding<[String: String]> {
+        Binding(
+            get: { bookStore.questionAnswers(for: requestID) },
+            set: { bookStore.setQuestionAnswers($0, for: requestID) }
+        )
     }
 
     private var agentName: String { store.agentKind.displayName }

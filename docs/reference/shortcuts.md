@@ -46,11 +46,12 @@ Terminalは領域右下の丸いタブボタン、または⌘数字で切り替
 | ↑ / ↓ | 補完候補・会話・モデルの選択移動 | 候補表示中の入力欄 |
 | Enter / Tab | 候補を確定（モデルはEnterのみ） | 候補表示中の入力欄 |
 | Esc | 候補を閉じ、本文へフォーカス | 入力欄 |
-| Enter / Esc | 実行・ファイル変更を承認 / 拒否 | 要求を表示中のAgentBook |
+| ⇧⌘↩ | 対象の承認要求を承認、または全回答入力済みの質問を送信 | Whub 全体（選択中タブ優先→到着順） |
+| ⇧⌘⌫ | 対象の承認要求を拒否 | Whub 全体（選択中タブ優先→到着順） |
 
-通常のEnterは改行。`/`はコマンド、`$`はスキル候補を表示する。承認キーは修飾キーなし。日本語変換中は無効。
+通常のEnterは改行。`/`はコマンド、`$`はスキル候補を表示する。承認・質問の要求到来時に他ペインのフォーカスは奪わない。
 
-実装：[AgentBookInputView.swift](../../whub/Features/AgentBook/View/Controls/AgentBookInputView.swift)、[AgentBookResponseView.swift](../../whub/Features/AgentBook/View/Exchange/AgentBookResponseView.swift)
+実装：[AgentBookInputView.swift](../../whub/Features/AgentBook/View/Controls/AgentBookInputView.swift)、[AgentBookResponseView.swift](../../whub/Features/AgentBook/View/Exchange/AgentBookResponseView.swift)、[AgentBookRequestQueue.swift](../../whub/Features/AgentBook/Store/AgentBookRequestQueue.swift)、[AppCommands.swift](../../whub/App/AppCommands.swift)
 
 ## AgentBookの本文
 
