@@ -25,7 +25,13 @@ struct AgentBookTabView: View {
             AgentBookExchangeView(
                 store: store, agentName: agentName, spread: $spread,
                 pageCountChanged: { pageCount = $0 }, focus: bookFocus,
-                featureActivity: featureActivity
+                featureActivity: featureActivity,
+                questionAnswers: { requestID in
+                    Binding(
+                        get: { bookStore.questionAnswers(for: requestID) },
+                        set: { bookStore.setQuestionAnswers($0, for: requestID) }
+                    )
+                }
             )
             .padding(.bottom, 96)
             .overlay(alignment: .topTrailing) {

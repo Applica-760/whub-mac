@@ -12,6 +12,7 @@ struct AgentBookExchangeView: View {
     let pageCountChanged: (Int) -> Void
     let focus: AgentBookFocus
     var featureActivity: RetainedPageActivity? = nil
+    var questionAnswers: ((String) -> Binding<[String: String]>)? = nil
     @EnvironmentObject private var pages: FeaturePageStore
     @EnvironmentObject private var files: FilesStore
     @EnvironmentObject private var connections: RemoteConnectionStore
@@ -24,13 +25,15 @@ struct AgentBookExchangeView: View {
 
     init(store: AgentStore, agentName: String, spread: Binding<Int>,
          pageCountChanged: @escaping (Int) -> Void, focus: AgentBookFocus,
-         featureActivity: RetainedPageActivity? = nil) {
+         featureActivity: RetainedPageActivity? = nil,
+         questionAnswers: ((String) -> Binding<[String: String]>)? = nil) {
         self.store = store
         self.agentName = agentName
         self._spread = spread
         self.pageCountChanged = pageCountChanged
         self.focus = focus
         self.featureActivity = featureActivity
+        self.questionAnswers = questionAnswers
         self._book = StateObject(wrappedValue: AgentBookPageLayout())
     }
 
@@ -105,6 +108,7 @@ struct AgentBookExchangeView: View {
                                 isActive: canInteract && store.isConnected && latestPageIsInteractive,
                                 sessionActivity: activity, featureActivity: featureActivity,
                                 isResponding: request.map { store.respondingRequestIDs.contains($0.id) } ?? false,
+                                answers: request.flatMap { questionAnswers?($0.id) },
                                 respond: { request, response in
                                     guard canInteract else { return }
                                     Task { await store.respond(to: request.id, with: response) }
@@ -126,10 +130,6 @@ struct AgentBookExchangeView: View {
         }
         .onChange(of: store.id) { _, _ in updateBook(store.exchanges) }
         .onChange(of: agentName) { _, _ in updateBook(store.exchanges) }
-        .onChange(of: request?.id) { previous, next in
-            guard previous != nil, next == nil, canInteract else { return }
-            focus.activateInput()
-        }
         .onChange(of: isActive) { _, active in if active { updateBook(store.exchanges) } }
         .onReceive(activity?.isActive.eraseToAnyPublisher() ?? Just(true).eraseToAnyPublisher()) {
             sessionActive = $0

@@ -172,6 +172,108 @@ struct AgentBookStoreTests {
         await connecting.value
     }
 
+    // APPR-F-002：複数タブに未処理の承認・質問要求があるとき、選択中タブの要求を最優先し、解消後は他タブの要求を到着順（FIFO）で対象にする。
+    @Test(.timeLimit(.minutes(1)))
+    func pendingRequestQueuePrioritizesSelectedTabThenFIFO() async throws {
+        let context = try container()
+        var backends: [TestAgentSession] = []
+        let book = AgentBookStore(context: context.mainContext, runtime: AgentRuntime(makeAdapter: { _ in
+            let session = TestAgentSession(); backends.append(session); return session
+        }), notify: { _ in })
+        defer { book.disconnect() }
+        book.add(); book.add()
+        let ids = book.tabs.map(\.id)
+        for tab in book.tabs {
+            await tab.store.connect(directory: "/project")
+            await tab.store.send([.text("work")])
+        }
+        book.select(ids[0])
+
+        let req2 = approvalRequest(id: "req-2", command: "cmd-2")
+        let req1 = approvalRequest(id: "req-1", command: "cmd-1")
+        let req0 = approvalRequest(id: "req-0", command: "cmd-0")
+
+        backends[2].emit(.output(.request(req2)))
+        try #require(await testEventually { book.activePendingRequest?.request.id == "req-2" })
+        backends[1].emit(.output(.request(req1)))
+        try #require(await testEventually { book.pendingRequests.count == 2 })
+        // APPR-F-002 基準：選択中タブに要求がない間は到着順（FIFO）で先頭を選ぶ。
+        #expect(book.activePendingRequest?.tabID == ids[2] && book.activePendingRequest?.request.id == "req-2")
+
+        backends[0].emit(.output(.request(req0)))
+        try #require(await testEventually { book.pendingRequests.count == 3 })
+        // APPR-F-002 基準：選択中タブに要求が来たら最優先になる。
+        #expect(book.activePendingRequest?.tabID == ids[0] && book.activePendingRequest?.request.id == "req-0")
+
+        var resolved0 = req0; resolved0.outcome = .accepted
+        backends[0].emit(.output(.request(resolved0)))
+        try #require(await testEventually { book.activePendingRequest?.request.id == "req-2" })
+        // APPR-F-002 基準：選択中タブの要求解消後は他タブの FIFO 先頭へ戻る。
+        #expect(book.activePendingRequest?.tabID == ids[2])
+
+        var resolved2 = req2; resolved2.outcome = .accepted
+        backends[2].emit(.output(.request(resolved2)))
+        try #require(await testEventually { book.activePendingRequest?.request.id == "req-1" })
+        #expect(book.activePendingRequest?.tabID == ids[1])
+    }
+
+    // APPR-F-003：非選択タブや他ペイン操作中でも、⇧⌘↩・⇧⌘⌫ により対象（選択中優先→FIFO先頭）の承認要求を承認・拒否できる（3択以上の選択肢がある場合は最初の許可・拒否オプションを送信する）。
+    @Test(.timeLimit(.minutes(1)))
+    func shortcutActionsRespondToActiveApprovalAcrossTabsAndScopedOptions() async throws {
+        let context = try container()
+        var backends: [TestAgentSession] = []
+        var sentByTab: [[(String, WhubAgent.AgentResponse)]] = []
+        let book = AgentBookStore(context: context.mainContext, runtime: AgentRuntime(makeAdapter: { _ in
+            let index = backends.count
+            sentByTab.append([])
+            let session = TestAgentSession()
+            session.respondAction = { sentByTab[index].append(($0, $1)) }
+            backends.append(session)
+            return session
+        }), notify: { _ in })
+        defer { book.disconnect() }
+        book.add(); book.add()
+        let ids = book.tabs.map(\.id)
+        for tab in book.tabs {
+            await tab.store.connect(directory: "/project")
+            await tab.store.send([.text("work")])
+        }
+        book.select(ids[0])
+
+        let scoped = approvalRequest(id: "req-scoped", command: "git status", options: [
+            .init(id: "allow-once", label: "Allow once", isAllow: true),
+            .init(id: "allow-always", label: "Allow always", isAllow: true),
+            .init(id: "reject-once", label: "Reject once", isAllow: false),
+        ])
+        let binary = approvalRequest(id: "req-binary", command: "rm -rf tmp")
+        backends[1].emit(.output(.request(scoped)))
+        try #require(await testEventually { book.activePendingRequest?.request.id == "req-scoped" })
+        backends[2].emit(.output(.request(binary)))
+        try #require(await testEventually { book.pendingRequests.count == 2 })
+
+        // APPR-F-003 基準：非選択タブの3択承認へ ⇧⌘↩ を送ると最初の許可オプションが送信される。
+        #expect(await book.submitActiveRequest() == true)
+        #expect(sentByTab[1].count == 1 && sentByTab[1].first?.0 == "req-scoped")
+        #expect(sentByTab[1].first?.1 == .approvalOption(id: "allow-once"))
+
+        var resolvedScoped = scoped; resolvedScoped.outcome = .accepted
+        backends[1].emit(.output(.request(resolvedScoped)))
+        try #require(await testEventually { book.activePendingRequest?.request.id == "req-binary" })
+
+        // APPR-F-003 基準：次の非選択タブの2択承認へ ⇧⌘⌫ を送ると拒否が送信される。
+        #expect(await book.rejectActiveApproval() == true)
+        #expect(sentByTab[2].count == 1 && sentByTab[2].first?.0 == "req-binary")
+        #expect(sentByTab[2].first?.1 == .approval(allow: false))
+    }
+
+    private func approvalRequest(id: String, command: String, options: [WhubAgent.AgentApprovalRequest.Option] = []) -> WhubAgent.AgentRequest {
+        WhubAgent.AgentRequest(
+            id: id,
+            kind: .approval(.init(reason: "Run", command: command, directory: nil,
+                                  changePreview: nil, permissionsDescription: nil, details: nil, options: options))
+        )
+    }
+
     private func container() throws -> ModelContainer {
         try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
                            configurations: ModelConfiguration(isStoredInMemoryOnly: true))

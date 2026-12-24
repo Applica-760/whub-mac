@@ -59,6 +59,8 @@ struct AppCommands: Commands {
             AgentBookTabMenu(store: agentBook, isActive: featureActions != nil,
                              isShortcutTarget: { featureActions?.targetsAgentBook() == true })
             Divider()
+            AgentBookRequestMenu(store: agentBook, isActive: featureActions != nil)
+            Divider()
             Button("Toggle AgentBook") { featureActions?.toggleAgentBook() }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(featureActions == nil)
