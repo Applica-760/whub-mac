@@ -52,8 +52,7 @@ struct AgentBookViewTests {
     // - 期待結果：切替先の入力欄へフォーカスが移り、文字を入力できる
     // - 対応テスト：`AgentBookViewTests.numberShortcutsSwitchInputAndRetainAgentSessions()`（切替先の入力欄へのフォーカスと文字入力を検証。接続はテスト用Adapter）
     @Test func numberShortcutsSwitchInputAndRetainAgentSessions() async throws {
-        let database = try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
-                                          configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let database = try AgentBookTestHelpers.workspaceContainer()
         var backends: [TestAgentSession] = []
         let book = AgentBookStore(context: database.mainContext, runtime: AgentRuntime(makeAdapter: { _ in
             let adapter = TestAgentSession()
@@ -119,8 +118,7 @@ struct AgentBookViewTests {
 
     @Test(arguments: [1, 2])
     func commandWConfirmsCloseAndFocusesRemainingAgentTab(tabCount: Int) async throws {
-        let database = try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
-                                          configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let database = try AgentBookTestHelpers.workspaceContainer()
         let book = AgentBookStore(context: database.mainContext,
             runtime: AgentRuntime(makeAdapter: { _ in TestAgentSession() }), notify: { _ in })
         defer { book.disconnect() }
@@ -430,8 +428,7 @@ struct AgentBookViewTests {
     }
 
     @Test func inputGrowthKeepsBookSize() async throws {
-        let database = try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
-                                          configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let database = try AgentBookTestHelpers.workspaceContainer()
         let book = AgentBookStore(context: database.mainContext,
             runtime: AgentRuntime(makeAdapter: { _ in TestAgentSession() }), notify: { _ in })
         defer { book.disconnect() }

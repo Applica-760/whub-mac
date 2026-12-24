@@ -10,7 +10,7 @@ import Testing
 @Suite @MainActor
 struct AgentBookStoreTests {
     @Test func notificationsFollowTabsAcrossReorderingAndRemoval() async throws {
-        let context = try container()
+        let context = try AgentBookTestHelpers.workspaceContainer()
         var backends: [TestAgentSession] = []
         var sounds: [String] = []
         let book = AgentBookStore(context: context.mainContext, runtime: AgentRuntime(makeAdapter: { _ in
@@ -39,7 +39,7 @@ struct AgentBookStoreTests {
     }
 
     @Test func newConversationReplacesOnlyItsOwnStateAndLastTabRemains() async throws {
-        let context = try container()
+        let context = try AgentBookTestHelpers.workspaceContainer()
         var backends: [TestAgentSession] = []
         let book = AgentBookStore(context: context.mainContext, runtime: AgentRuntime(makeAdapter: { _ in
             let session = TestAgentSession(); backends.append(session); return session
@@ -61,7 +61,7 @@ struct AgentBookStoreTests {
     }
 
     @Test func successfulResumeReplacesSourceInPlaceAndReusesExistingConversation() async throws {
-        let context = try container()
+        let context = try AgentBookTestHelpers.workspaceContainer()
         let book = AgentBookStore(context: context.mainContext, runtime: AgentRuntime(makeAdapter: { _ in TestAgentSession() }), notify: { _ in })
         defer { book.disconnect() }
         let source = book.selectedTab
@@ -78,7 +78,7 @@ struct AgentBookStoreTests {
     }
 
     @Test func failedOrCancelledResumeDoesNotReplaceSource() async throws {
-        let context = try container()
+        let context = try AgentBookTestHelpers.workspaceContainer()
         var reply: CheckedContinuation<AgentHistorySnapshot, Error>?
         let entry = testHistoryEntry()
         let failedBook = AgentBookStore(context: context.mainContext, runtime: AgentRuntime(makeAdapter: { _ in
@@ -109,7 +109,7 @@ struct AgentBookStoreTests {
     }
 
     @Test func busyTabCannotResumeOrResetAndKindChangePreservesDraft() async throws {
-        let context = try container()
+        let context = try AgentBookTestHelpers.workspaceContainer()
         let backend = TestAgentSession()
         let book = AgentBookStore(context: context.mainContext, runtime: AgentRuntime(makeAdapter: { _ in backend }), notify: { _ in })
         defer { book.disconnect() }
@@ -137,7 +137,7 @@ struct AgentBookStoreTests {
     // AGENTBOOK-F-001：空のタブは初期化中でも、選んだHostまたはAgentをすぐ反映する。
     @Test(.timeLimit(.minutes(1)), arguments: [true, false])
     func changesSelectionWhileEmptyTabIsConnecting(changeHost: Bool) async throws {
-        let context = try container()
+        let context = try AgentBookTestHelpers.workspaceContainer()
         let remote = RemoteHost(name: "Remote", basePath: "/", hostname: "unused", user: "test", identityFile: "")
         context.mainContext.insert(remote)
         try context.mainContext.save()
@@ -175,7 +175,7 @@ struct AgentBookStoreTests {
     // APPR-F-002：複数タブに未処理の承認・質問要求があるとき、選択中タブの要求を最優先し、解消後は他タブの要求を到着順（FIFO）で対象にする。
     @Test(.timeLimit(.minutes(1)))
     func pendingRequestQueuePrioritizesSelectedTabThenFIFO() async throws {
-        let context = try container()
+        let context = try AgentBookTestHelpers.workspaceContainer()
         var backends: [TestAgentSession] = []
         let book = AgentBookStore(context: context.mainContext, runtime: AgentRuntime(makeAdapter: { _ in
             let session = TestAgentSession(); backends.append(session); return session
@@ -220,7 +220,7 @@ struct AgentBookStoreTests {
     // APPR-F-003：非選択タブや他ペイン操作中でも、⇧⌘↩・⇧⌘⌫ により対象（選択中優先→FIFO先頭）の承認要求を承認・拒否できる（3択以上の選択肢がある場合は最初の許可・拒否オプションを送信する）。
     @Test(.timeLimit(.minutes(1)))
     func shortcutActionsRespondToActiveApprovalAcrossTabsAndScopedOptions() async throws {
-        let context = try container()
+        let context = try AgentBookTestHelpers.workspaceContainer()
         var backends: [TestAgentSession] = []
         var sentByTab: [[(String, WhubAgent.AgentResponse)]] = []
         let book = AgentBookStore(context: context.mainContext, runtime: AgentRuntime(makeAdapter: { _ in
@@ -272,10 +272,5 @@ struct AgentBookStoreTests {
             kind: .approval(.init(reason: "Run", command: command, directory: nil,
                                   changePreview: nil, permissionsDescription: nil, details: nil, options: options))
         )
-    }
-
-    private func container() throws -> ModelContainer {
-        try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
-                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
     }
 }

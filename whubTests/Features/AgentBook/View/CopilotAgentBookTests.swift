@@ -12,7 +12,7 @@ struct CopilotAgentBookTests {
     @Test(.timeLimit(.minutes(1)))
     func selectsCopilotAndStartsLocalConversationInAgentBook() async throws {
         let directory = FileManager.default.temporaryDirectory.standardizedFileURL.path
-        let database = try makeContainer(directory: directory)
+        let database = try AgentBookTestHelpers.workspaceContainer(localBasePath: directory)
         var backend: TestAgentSession?
         let runtime = AgentRuntime(makeAdapter: { kind in
             let session = TestAgentSession(kind: kind)
@@ -53,7 +53,7 @@ struct CopilotAgentBookTests {
     func appendsFollowUpExchangeToNextPage() async throws {
         let kind = try #require(AgentKind(rawValue: "copilot"), "Copilotが会話の種類に未登録")
         let directory = FileManager.default.temporaryDirectory.standardizedFileURL.path
-        let database = try makeContainer(directory: directory)
+        let database = try AgentBookTestHelpers.workspaceContainer(localBasePath: directory)
         let backend = TestAgentSession(kind: kind)
         let runtime = AgentRuntime(makeAdapter: { _ in backend })
         let book = AgentBookStore(context: database.mainContext, kind: kind, runtime: runtime, notify: { _ in })
@@ -96,7 +96,7 @@ struct CopilotAgentBookTests {
 
     @Test
     func selectsCopilotOnRemoteHostInEitherOrder() throws {
-        let database = try makeContainer(directory: FileManager.default.temporaryDirectory.standardizedFileURL.path)
+        let database = try AgentBookTestHelpers.workspaceContainer(localBasePath: FileManager.default.temporaryDirectory.standardizedFileURL.path)
         let remote = RemoteHost(name: "Remote", basePath: "/", hostname: "unused", user: "test", identityFile: "")
         database.mainContext.insert(remote)
         try database.mainContext.save()
@@ -118,7 +118,7 @@ struct CopilotAgentBookTests {
     // - 前提：非同期処理の完了後に2件目の最終回答が届く場合は、確定した回答を届いた順に並べて表示する。
     @Test(.timeLimit(.minutes(1)))
     func notifiesOnceWhenBackgroundWorkCompletes() async throws {
-        let database = try makeContainer(directory: FileManager.default.temporaryDirectory.standardizedFileURL.path)
+        let database = try AgentBookTestHelpers.workspaceContainer(localBasePath: FileManager.default.temporaryDirectory.standardizedFileURL.path)
         let sessionID = "copilot-background-session"
         let firstAnswer = "まず前面の調査をまとめました。"
         let secondAnswer = "バックグラウンド処理の結果も反映しました。"
@@ -171,14 +171,6 @@ struct CopilotAgentBookTests {
         #expect(tab.store.exchanges.first?.answers.map(\.agentBookText) == [firstAnswer, secondAnswer])
         #expect(sounds == ["Glass"])
         #expect(book.completedTabIDs == [tab.id])
-    }
-
-    private func makeContainer(directory: String) throws -> ModelContainer {
-        let container = try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
-                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-        container.mainContext.insert(LocalHost(name: "Local", basePath: directory))
-        try container.mainContext.save()
-        return container
     }
 
     private func finishTurn(_ session: TestAgentSession, answer: String, id: String) {
