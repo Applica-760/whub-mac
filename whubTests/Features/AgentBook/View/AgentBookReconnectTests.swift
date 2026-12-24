@@ -39,15 +39,25 @@ struct AgentBookReconnectTests {
         await fixture.connections.connect(fixture.host)
 
         // AGENTBOOK-F-007 基準：選択中タブと非選択タブの両方が404回収後に自動復旧し、元の会話へエラーなしで再アタッチされる。
+        let expectedTabs = [(selectedTab, "conv-selected"), (hiddenTab, "conv-hidden")]
         let recovered = await testEventually {
             hostView.layoutSubtreeIfNeeded()
-            return selectedTab.store.isConnected && hiddenTab.store.isConnected
-                && fixture.server.runtime.list().count == 2
+            return fixture.server.runtime.list().count == 2 && expectedTabs.allSatisfy { tab, conversationID in
+                tab.store.isConnected && tab.store.errorMessage == nil
+                    && tab.store.conversationID == conversationID
+                    && tab.store.exchanges.first?.answers.first?.agentBookText == "Restored \(conversationID)"
+            }
+        }
+        if !recovered {
+            #expect(fixture.server.runtime.list().count == 2)
+            for (tab, conversationID) in expectedTabs {
+                #expect(tab.store.isConnected, "Expected an active connection for \(conversationID)")
+                #expect(tab.store.errorMessage == nil, "Unexpected error for \(conversationID)")
+                #expect(tab.store.conversationID == conversationID)
+                #expect(tab.store.exchanges.first?.answers.first?.agentBookText == "Restored \(conversationID)")
+            }
         }
         #expect(recovered)
-        #expect(selectedTab.store.errorMessage == nil && selectedTab.store.conversationID == "conv-selected")
-        #expect(hiddenTab.store.errorMessage == nil && hiddenTab.store.conversationID == "conv-hidden")
-        #expect(hiddenTab.store.exchanges.first?.answers.first?.agentBookText == "Restored conv-hidden")
     }
 
     // AGENTBOOK-F-008：特定のリモートホストが接続済みへ復帰しても、ローカルタブや別ホストのリモートタブへは不要な再接続を行わない。
