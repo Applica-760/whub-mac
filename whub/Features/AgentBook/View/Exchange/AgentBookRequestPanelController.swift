@@ -81,7 +81,7 @@ final class AgentBookRequestPanelController {
               let screen = panel.screen ?? NSScreen.main else { return false }
         let visible = screen.visibleFrame
         panel.setFrame(NSRect(
-            x: visible.maxX - size.width - 16, y: visible.maxY - size.height - 16,
+            x: visible.maxX - size.width - 16, y: visible.minY + 16,
             width: size.width, height: size.height
         ), display: panel.isVisible)
         return true
