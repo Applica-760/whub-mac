@@ -204,6 +204,10 @@ struct AgentBookRequestOverlayTests {
         #expect(panel.isFloatingPanel)
         #expect(panel.becomesKeyOnlyIfNeeded)
         #expect(!panel.isKeyWindow)
+        let screen = try #require(panel.screen)
+        // APPR-F-007 基準：画面の作業領域の右下から余白を空けて表示する。
+        #expect(abs(panel.frame.maxX - (screen.visibleFrame.maxX - 16)) < 1)
+        #expect(abs(panel.frame.minY - (screen.visibleFrame.minY + 16)) < 1)
         try #require(await testEventually {
             content.layoutSubtreeIfNeeded()
             return AgentBookTestHelpers.renderedTexts(in: content).contains(command)
