@@ -2,6 +2,20 @@ import SwiftUI
 import WhubAgent
 
 enum AgentBookRequestOverlayPresentation {
+    struct FloatingPanel: Equatable {
+        let pending: AgentBookPendingRequest
+        let showsShortcutHints: Bool
+    }
+
+    static func floatingPanel(
+        active: AgentBookPendingRequest?,
+        isAppActive: Bool,
+        isRightPaneVisible: Bool
+    ) -> FloatingPanel? {
+        guard let active, !isAppActive || !isRightPaneVisible else { return nil }
+        return FloatingPanel(pending: active, showsShortcutHints: isAppActive)
+    }
+
     static func bubbleRequest(
         active: AgentBookPendingRequest?,
         selectedTabID: AgentBookTabStore.ID,
