@@ -4,20 +4,20 @@ import Testing
 import WhubCore
 
 // PR 作成前（push 前）の入力・Project・Issue・ローカル Git 状態の検証。
-@Suite @MainActor struct PRCreateValidationTests {
+@Suite struct PRCreateValidationTests {
     private let projectName = "fixture-project"
     private let repository = "fixture-owner/fixture-repository"
     private let issueNumber = "173"
     private let issueTitle = "CLI：whub pr create を実装する"
 
     // PR-F-002：Whub に未登録の Project 名なら、push 前にエラー。
-    @Test func rejectsUnregisteredProject() throws {
-        let container = try makeTestWorkspaceContainer()
+    @Test func rejectsUnregisteredProject() async throws {
+        let container = try await makeTestWorkspaceContainer()
         var queriedGH = false
 
         // PR-F-002 基準：未登録の Project 名と理由が分かるエラーになる。
-        let error = #expect(throws: ProjectStoreError.self) {
-            _ = try PRCreate.run(
+        let error = await #expect(throws: ProjectStoreError.self) {
+            _ = try await PRCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { container },
@@ -34,8 +34,8 @@ import WhubCore
 
     // PR-F-003：Project の GitURL から指定の Issue を確認できなければ、push 前にエラー。
     // 未検証：認証や通信の失敗で Issue を確認できない場合。
-    @Test func rejectsMissingIssueInProjectRepository() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func rejectsMissingIssueInProjectRepository() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 173, pushInitialBranch: true)
@@ -44,8 +44,8 @@ import WhubCore
         var arguments: [String] = []
 
         // PR-F-003 基準：エラー内容に `Issue was not found: <番号>` が出る。
-        let error = #expect(throws: GHCommandError.self) {
-            _ = try PRCreate.run(
+        let error = await #expect(throws: GHCommandError.self) {
+            _ = try await PRCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -64,13 +64,13 @@ import WhubCore
     }
 
     @Test(arguments: ["abc", "0", "-1"])
-    func rejectsInvalidIssueNumber(_ rawIssueNumber: String) throws {
-        let container = try makeTestProjectContainer(projectName: projectName, gitURL: "https://github.com/\(repository).git")
+    func rejectsInvalidIssueNumber(_ rawIssueNumber: String) async throws {
+        let container = try await makeTestProjectContainer(projectName: projectName, gitURL: "https://github.com/\(repository).git")
         var queriedGH = false
 
         // PR-F-027 基準：不正な Issue 番号は gh を呼ばずエラーになる。
-        let error = #expect(throws: GHCommandError.self) {
-            _ = try PRCreate.run(
+        let error = await #expect(throws: GHCommandError.self) {
+            _ = try await PRCreate.run(
                 projectName: projectName,
                 issueNumber: rawIssueNumber,
                 makeContainer: { container },
@@ -83,13 +83,13 @@ import WhubCore
     }
 
     @Test(arguments: [nil as String?, "", "   "])
-    func rejectsMissingGitURL(_ gitURL: String?) throws {
-        let container = try makeTestProjectContainer(projectName: projectName, gitURL: gitURL)
+    func rejectsMissingGitURL(_ gitURL: String?) async throws {
+        let container = try await makeTestProjectContainer(projectName: projectName, gitURL: gitURL)
         var queriedGH = false
 
         // PR-F-027 基準：GitURL 未設定の Project は gh を呼ばずエラーになる。
-        let error = #expect(throws: ProjectStoreError.self) {
-            _ = try PRCreate.run(
+        let error = await #expect(throws: ProjectStoreError.self) {
+            _ = try await PRCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { container },
@@ -101,20 +101,23 @@ import WhubCore
         #expect(!queriedGH)
     }
 
-    @Test func prefersLocalHostWhenRemoteSharesProjectName() throws {
-        let container = try makeTestWorkspaceContainer()
-        let localHost = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: "/fixture-workspace")
-        let remoteHost = try HostStore(context: container.mainContext).addRemote(
-            name: "remote", basePath: "/remote/workspace", hostname: "example.internal", user: "dev", identityFile: ""
-        )
-        let store = ProjectStore(context: container.mainContext)
-        _ = try store.add(name: projectName, gitURL: "https://github.com/remote-owner/remote-repo.git", host: remoteHost)
-        _ = try store.add(name: projectName, gitURL: "https://github.com/\(repository).git", host: localHost)
+    @Test func prefersLocalHostWhenRemoteSharesProjectName() async throws {
+        let container = try await MainActor.run {
+            let container = try makeTestWorkspaceContainer()
+            let localHost = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: "/fixture-workspace")
+            let remoteHost = try HostStore(context: container.mainContext).addRemote(
+                name: "remote", basePath: "/remote/workspace", hostname: "example.internal", user: "dev", identityFile: ""
+            )
+            let store = ProjectStore(context: container.mainContext)
+            _ = try store.add(name: projectName, gitURL: "https://github.com/remote-owner/remote-repo.git", host: remoteHost)
+            _ = try store.add(name: projectName, gitURL: "https://github.com/\(repository).git", host: localHost)
+            return container
+        }
         var arguments: [String] = []
 
         // PR-F-027 基準：LocalHost と RemoteHost に同名 Project がある場合は LocalHost 側を対象にする。
-        let error = #expect(throws: GHCommandError.self) {
-            _ = try PRCreate.run(
+        let error = await #expect(throws: GHCommandError.self) {
+            _ = try await PRCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { container },
@@ -127,8 +130,8 @@ import WhubCore
 
     // PR-F-004：対象の worktree に未コミットの変更や未追跡ファイルがあれば、push 前にエラー。
     @Test(arguments: [DirtyWorktreeState.modified, .staged, .untracked])
-    func rejectsDirtyWorktree(_ state: DirtyWorktreeState) throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    func rejectsDirtyWorktree(_ state: DirtyWorktreeState) async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 173, pushInitialBranch: true)
@@ -138,8 +141,8 @@ import WhubCore
         try fixture.makeDirty(state, at: worktree.url)
 
         var calledPRCreate = false
-        let error = #expect(throws: PRCreateError.self) {
-            _ = try PRCreate.run(
+        let error = await #expect(throws: PRCreateError.self) {
+            _ = try await PRCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -157,8 +160,8 @@ import WhubCore
     // PR-F-005：ローカル `main` のコミットが `origin/main` に未反映なら、Issue ブランチの push 前にエラー。
     // - 前提：親リポジトリで `git fetch origin` を実行した後、`origin/main` に含まれないコミットがローカル `main` にある。
     @Test(arguments: [MainSyncDifference.ahead, .diverged])
-    func rejectsUnpushedLocalMain(_ difference: MainSyncDifference) throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    func rejectsUnpushedLocalMain(_ difference: MainSyncDifference) async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 173, pushInitialBranch: true)
@@ -169,8 +172,8 @@ import WhubCore
         let localMainBefore = try fixture.revParse("main", at: fixture.projectURL)
 
         var calledPRCreate = false
-        let error = #expect(throws: PRCreateError.self) {
-            _ = try PRCreate.run(
+        let error = await #expect(throws: PRCreateError.self) {
+            _ = try await PRCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -189,14 +192,14 @@ import WhubCore
         #expect(!calledPRCreate)
     }
 
-    @Test func rejectsMissingWorktree() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func rejectsMissingWorktree() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktreeURL = fixture.worktreeURL(issueNumber: 173)
         var calledPRCreate = false
-        let error = #expect(throws: PRCreateError.self) {
-            _ = try PRCreate.run(
+        let error = await #expect(throws: PRCreateError.self) {
+            _ = try await PRCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -210,8 +213,8 @@ import WhubCore
         #expect(!calledPRCreate)
     }
 
-    @Test func rejectsUnexpectedWorktreeBranch() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func rejectsUnexpectedWorktreeBranch() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 173, pushInitialBranch: true)
@@ -220,8 +223,8 @@ import WhubCore
         try fixture.addCommit("other.txt", content: "other", message: "feat:other", in: worktree.url)
 
         var calledPRCreate = false
-        let error = #expect(throws: PRCreateError.self) {
-            _ = try PRCreate.run(
+        let error = await #expect(throws: PRCreateError.self) {
+            _ = try await PRCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },

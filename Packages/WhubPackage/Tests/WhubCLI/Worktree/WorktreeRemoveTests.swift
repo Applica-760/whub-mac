@@ -16,17 +16,17 @@ private struct UnmatchedClosedPRCase {
 // WT-F-025：worktree の削除確認後、ローカルの `issue/ISSUE` を `git branch -d`（強制なし）で削除し、リモートにあれば `git push origin --delete` で削除して双方の不在を確認する（リモートに無ければ削除済みとして正常完了。事前確認失敗時は worktree と両ブランチを保持）。
 // 廃止（欠番）：WT-F-020（正常完了時にローカル・リモート両ブランチも削除する仕様変更のため）
 // 未検証：標準出力なしと `exit 0`・引数過不足時の `exit 2`（WhubCLIIntegrationTests で検証）、`git worktree remove` が終了コード 0 で成功しつつディレクトリまたは `git worktree list` の登録が残る異常系。
-@Suite @MainActor struct WorktreeRemoveTests {
+@Suite struct WorktreeRemoveTests {
     private typealias Support = WorktreeRemoveTestSupport
 
     // WT-F-011：Whub に未登録の Project 名、未設定の `gitURL`、または不正な Issue 番号なら、削除前にエラー。
-    @Test func rejectsUnregisteredProjectAndInvalidConfiguration() throws {
-        let emptyContainer = try makeTestWorkspaceContainer()
+    @Test func rejectsUnregisteredProjectAndInvalidConfiguration() async throws {
+        let emptyContainer = try await makeTestWorkspaceContainer()
         var queriedGH = false
 
         // WT-F-011 基準：未登録の Project 名は gh を呼ばずエラーになる。
-        let missingProject = #expect(throws: ProjectStoreError.self) {
-            try WorktreeRemove.run(
+        let missingProject = await #expect(throws: ProjectStoreError.self) {
+            try await WorktreeRemove.run(
                 projectName: Support.projectName,
                 issueNumber: Support.issueNumberText,
                 makeContainer: { emptyContainer },
@@ -37,9 +37,9 @@ private struct UnmatchedClosedPRCase {
         #expect(!queriedGH)
 
         // WT-F-011 基準：gitURL 未設定の Project は gh を呼ばずエラーになる。
-        let missingGitURLContainer = try makeTestProjectContainer(projectName: Support.projectName, gitURL: nil)
-        let missingGitURL = #expect(throws: ProjectStoreError.self) {
-            try WorktreeRemove.run(
+        let missingGitURLContainer = try await makeTestProjectContainer(projectName: Support.projectName, gitURL: nil)
+        let missingGitURL = await #expect(throws: ProjectStoreError.self) {
+            try await WorktreeRemove.run(
                 projectName: Support.projectName,
                 issueNumber: Support.issueNumberText,
                 makeContainer: { missingGitURLContainer },
@@ -50,12 +50,12 @@ private struct UnmatchedClosedPRCase {
         #expect(!queriedGH)
 
         // WT-F-011 基準：不正な Issue 番号は gh を呼ばずエラーになる。
-        let validContainer = try makeTestProjectContainer(
+        let validContainer = try await makeTestProjectContainer(
             projectName: Support.projectName,
             gitURL: "https://github.com/\(Support.repository).git"
         )
-        let invalidIssue = #expect(throws: GHCommandError.self) {
-            try WorktreeRemove.run(
+        let invalidIssue = await #expect(throws: GHCommandError.self) {
+            try await WorktreeRemove.run(
                 projectName: Support.projectName,
                 issueNumber: "0",
                 makeContainer: { validContainer },
@@ -67,15 +67,15 @@ private struct UnmatchedClosedPRCase {
     }
 
     // WT-F-012：Project の GitURL から指定の Issue を確認できなければ、削除前にエラー（不在と認証・通信失敗を区別）。
-    @Test func rejectsMissingIssueAndLookupFailureBeforeRemoval() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: Support.projectName, repository: Support.repository)
+    @Test func rejectsMissingIssueAndLookupFailureBeforeRemoval() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: Support.projectName, repository: Support.repository)
         defer { fixture.cleanup() }
         let worktree = try fixture.addWorktree(issueNumber: Support.issueNumber, pushInitialBranch: true)
 
         // WT-F-012 基準：対象リポジトリで Issue 不在なら issueNotFound になり、worktree と両ブランチを保持する。
         var issueCall: [String] = []
-        let notFound = #expect(throws: GHCommandError.self) {
-            try WorktreeRemove.run(
+        let notFound = await #expect(throws: GHCommandError.self) {
+            try await WorktreeRemove.run(
                 projectName: Support.projectName,
                 issueNumber: Support.issueNumberText,
                 makeContainer: { fixture.container },
@@ -88,8 +88,8 @@ private struct UnmatchedClosedPRCase {
         try Support.expectPreserved(fixture: fixture, worktree: worktree)
 
         // WT-F-012 基準：認証・通信失敗は gh の理由を返し、worktree と両ブランチを保持する。
-        let authError = #expect(throws: GHCommandError.self) {
-            try WorktreeRemove.run(
+        let authError = await #expect(throws: GHCommandError.self) {
+            try await WorktreeRemove.run(
                 projectName: Support.projectName,
                 issueNumber: Support.issueNumberText,
                 makeContainer: { fixture.container },
@@ -121,8 +121,8 @@ private struct UnmatchedClosedPRCase {
             prViewJSON: Support.prViewJSON(base: "develop")
         ),
     ])
-    private func rejectsWhenIssueIsNotClosedByMatchingMergedPR(_ testCase: UnmatchedClosedPRCase) throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: Support.projectName, repository: Support.repository)
+    private func rejectsWhenIssueIsNotClosedByMatchingMergedPR(_ testCase: UnmatchedClosedPRCase) async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: Support.projectName, repository: Support.repository)
         defer { fixture.cleanup() }
         let worktree = try fixture.addWorktree(issueNumber: Support.issueNumber, pushInitialBranch: true)
 
@@ -130,8 +130,8 @@ private struct UnmatchedClosedPRCase {
         let prResults = testCase.prViewJSON.map { [Support.prNumber: GHCommandResult(status: 0, standardOutput: $0)] } ?? [:]
 
         // WT-F-014 基準：対象リポジトリの issue/ISSUE -> main の MERGED PR で閉じたことを確認できなければエラーになり、worktree と両ブランチを保持する。
-        let error = #expect(throws: WorktreeRemoveError.self) {
-            try WorktreeRemove.run(
+        let error = await #expect(throws: WorktreeRemoveError.self) {
+            try await WorktreeRemove.run(
                 projectName: Support.projectName,
                 issueNumber: Support.issueNumberText,
                 makeContainer: { fixture.container },
@@ -152,15 +152,15 @@ private struct UnmatchedClosedPRCase {
         try Support.expectPreserved(fixture: fixture, worktree: worktree)
     }
 
-    @Test func rejectsWhenPRViewFails() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: Support.projectName, repository: Support.repository)
+    @Test func rejectsWhenPRViewFails() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: Support.projectName, repository: Support.repository)
         defer { fixture.cleanup() }
         let worktree = try fixture.addWorktree(issueNumber: Support.issueNumber, pushInitialBranch: true)
         var prViewCall: [String] = []
 
         // WT-F-014 基準：pr view の取得に失敗したら gh の理由を返し、worktree と両ブランチを保持する。
-        let error = #expect(throws: WorktreeRemoveError.self) {
-            try WorktreeRemove.run(
+        let error = await #expect(throws: WorktreeRemoveError.self) {
+            try await WorktreeRemove.run(
                 projectName: Support.projectName,
                 issueNumber: Support.issueNumberText,
                 makeContainer: { fixture.container },
@@ -175,13 +175,13 @@ private struct UnmatchedClosedPRCase {
         try Support.expectPreserved(fixture: fixture, worktree: worktree)
     }
 
-    @Test func removesWorktreeAndDeletesLocalAndRemoteBranches() throws {
-        let (fixture, worktree, featureCommit) = try Support.makeMergedFixture()
+    @Test func removesWorktreeAndDeletesLocalAndRemoteBranches() async throws {
+        let (fixture, worktree, featureCommit) = try await Support.makeMergedFixture()
         defer { fixture.cleanup() }
         let otherWorktree = try fixture.addWorktree(issueNumber: 192, pushInitialBranch: true)
         var prViewCalls: [[String]] = []
 
-        try WorktreeRemove.run(
+        try await WorktreeRemove.run(
             projectName: Support.projectName,
             issueNumber: Support.issueNumberText,
             makeContainer: { fixture.container },
@@ -215,13 +215,13 @@ private struct UnmatchedClosedPRCase {
         #expect(try GitCommand.isAncestor(featureCommit, of: "main", at: fixture.projectURL.path))
     }
 
-    @Test func succeedsWhenRemoteBranchWasAlreadyDeleted() throws {
-        let (fixture, worktree, _) = try Support.makeMergedFixture()
+    @Test func succeedsWhenRemoteBranchWasAlreadyDeleted() async throws {
+        let (fixture, worktree, _) = try await Support.makeMergedFixture()
         defer { fixture.cleanup() }
         try GitCommand.run(["push", "-q", "origin", "--delete", worktree.branch], at: fixture.projectURL.path)
         try #require(!fixture.remoteBranchExists(worktree.branch))
 
-        try WorktreeRemove.run(
+        try await WorktreeRemove.run(
             projectName: Support.projectName,
             issueNumber: Support.issueNumberText,
             makeContainer: { fixture.container },
@@ -234,15 +234,15 @@ private struct UnmatchedClosedPRCase {
         #expect(!fixture.remoteBranchExists(worktree.branch))
     }
 
-    @Test func rejectsLockedWorktreeWithoutForceAndPreservesBranches() throws {
-        let (fixture, worktree, _) = try Support.makeMergedFixture()
+    @Test func rejectsLockedWorktreeWithoutForceAndPreservesBranches() async throws {
+        let (fixture, worktree, _) = try await Support.makeMergedFixture()
         defer { fixture.cleanup() }
         try GitCommand.run(["worktree", "lock", worktree.url.path], at: fixture.projectURL.path)
         defer { _ = try? GitCommand.run(["worktree", "unlock", worktree.url.path], at: fixture.projectURL.path) }
 
         // WT-F-018 基準：強制オプションを使わないためロックされた worktree は git worktree remove が失敗し、worktree と両ブランチが残る。
-        let error = #expect(throws: GitCommandError.self) {
-            try WorktreeRemove.run(
+        let error = await #expect(throws: GitCommandError.self) {
+            try await WorktreeRemove.run(
                 projectName: Support.projectName,
                 issueNumber: Support.issueNumberText,
                 makeContainer: { fixture.container },

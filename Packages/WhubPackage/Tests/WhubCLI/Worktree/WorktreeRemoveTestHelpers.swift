@@ -11,13 +11,12 @@ enum WorktreeRemoveTestSupport {
     static let issueNumberText = "191"
     static let prNumber = 220
 
-    @MainActor
-    static func makeMergedFixture() throws -> (
+    static func makeMergedFixture() async throws -> (
         fixture: ProjectRepositoryFixture,
         worktree: (url: URL, branch: String),
         commit: String
     ) {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         let worktree = try fixture.addPushedWorktree(issueNumber: issueNumber)
         try fixture.mergeOriginBranchIntoMain(worktree.branch, message: "Merge pull request #\(prNumber)")
         try GitCommand.run(["pull", "-q", "--ff-only", "origin", "main"], at: fixture.projectURL.path)
@@ -62,7 +61,6 @@ enum WorktreeRemoveTestSupport {
         }
     }
 
-    @MainActor
     static func expectPreserved(
         fixture: ProjectRepositoryFixture,
         worktree: (url: URL, branch: String)
