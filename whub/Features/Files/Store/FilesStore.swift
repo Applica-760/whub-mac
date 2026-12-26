@@ -72,6 +72,11 @@ final class FilesStore: ObservableObject {
         activeEditor.openDiff(location, temporary: temporary)
     }
 
+    func toggleDiff(_ location: FileLocation? = nil, hosts: [WhubCore.Host], connections: RemoteConnectionStore, servers: RemoteServerStore) {
+        guard let target = location ?? activeEditor.selectedTab, !isInRemoteFileOperation(target) else { return }
+        activeEditor.toggleDiff(target, hosts: hosts, connections: connections, servers: servers, root: explorer.treeLocation)
+    }
+
     func openMarkdownPreview(_ location: FileLocation, hosts: [WhubCore.Host], connections: RemoteConnectionStore,
                              servers: RemoteServerStore) {
         guard !isInRemoteFileOperation(location) else { return }
@@ -141,7 +146,7 @@ final class FilesStore: ObservableObject {
         return host == otherHost && (otherPath == path || otherPath.hasPrefix(path == "/" ? "/" : path + "/"))
     }
 
-    private func beginRemoteFileOperation(_ location: FileLocation, affected: [(EditorStore, EditorTab)]) throws -> [EditorStore.FileOperationLock] {
+    private func beginRemoteFileOperation(_ location: FileLocation, affected: [(EditorStore, FileLocation)]) throws -> [EditorStore.FileOperationLock] {
         guard remoteFileOperation == nil else { throw OperationError.operationInProgress }
         remoteFileOperation = location
         return affected.map { editor, tab in editor.lockForFileOperation(tab) }
@@ -152,8 +157,8 @@ final class FilesStore: ObservableObject {
         remoteFileOperation = nil
     }
 
-    private func editableTabs(under location: FileLocation) throws -> [(EditorStore, EditorTab)] {
-        var affected: [(EditorStore, EditorTab)] = []
+    private func editableTabs(under location: FileLocation) throws -> [(EditorStore, FileLocation)] {
+        var affected: [(EditorStore, FileLocation)] = []
         for editor in editorsByWorkspace.values {
             do { affected += try editor.tabsForFileOperation(under: location).map { (editor, $0) } }
             catch let EditorStore.FileOperationError.editing(name) { throw OperationError.editing(name) }

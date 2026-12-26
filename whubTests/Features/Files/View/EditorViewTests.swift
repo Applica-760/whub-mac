@@ -71,7 +71,7 @@ struct EditorViewTests {
         files.explorer.selectedLocation = .local(directory)
         files.openTemporaryTab(.local(secondURL), hosts: [], connections: connections, servers: servers)
         try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
-        #expect(files.activeEditor.selectedTab == .file(.local(secondURL)))
+        #expect(files.activeEditor.selectedTab == .local(secondURL))
         let second = try #require(files.activeEditor.file(for: .local(secondURL)))
         try? await waitForEditorTest {
             host.layoutSubtreeIfNeeded()
@@ -107,7 +107,7 @@ struct EditorViewTests {
             try Data("# File \(index)".utf8).write(to: url)
             let location = FileLocation.local(url)
             store.local.load(location)
-            store.open(.file(location))
+            store.open(location)
             return location
         }
         try await waitForEditorTest { store.local.fileStores.values.allSatisfy { !$0.isLoading } }
@@ -129,7 +129,7 @@ struct EditorViewTests {
             try sendTabTestKey(String(index + 1), code: UInt16(keyCode), to: window)
             try await waitForEditorTest {
                 host.layoutSubtreeIfNeeded()
-                return store.selectedTab == .file(locations[index])
+                return store.selectedTab == locations[index]
                     && documents[index].editorViews.views.values.contains { $0.documentView === window.firstResponder }
             }
             let editor = try #require(window.firstResponder as? CodeTextView)
@@ -161,7 +161,7 @@ struct EditorViewTests {
         #expect(store.file(for: locations[8]) == nil)
         #expect(store.file(for: locations[0]) === documents[0])
         #expect(documents[0].textStorage.string == "# FXYile 1")
-        for location in locations.dropFirst().dropLast() { store.close(.file(location)) }
+        for location in locations.dropFirst().dropLast() { store.close(location) }
         try await #require(store.local.fileStores[locations[0]]).save()
         try await waitForEditorTest {
             host.layoutSubtreeIfNeeded()
@@ -183,7 +183,7 @@ struct EditorViewTests {
         let location = FileLocation.local(url)
         store.local.load(location)
         try await waitForEditorTest { store.local.fileStores[location]?.isLoading == false }
-        store.open(.file(location))
+        store.open(location)
         let file = try #require(store.file(for: location))
         let window = EditorFocusTestWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 450),
                               styleMask: [.titled], backing: .buffered, defer: false)
@@ -257,7 +257,7 @@ struct EditorViewTests {
             files.explorer.selectedLocation = location
             files.activeEditor.local.load(location)
             try await waitForEditorTest { files.activeEditor.local.fileStores[location]?.isLoading == false }
-            files.activeEditor.open(.file(location))
+            files.activeEditor.open(location)
             stores.append(files.activeEditor)
         }
         let window = EditorFocusTestWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 450),
@@ -309,7 +309,7 @@ struct EditorViewTests {
         }
         #expect(first.selectedRange() == selection)
         #expect(abs(scroll.contentView.bounds.origin.y - origin.y) < 1)
-        #expect(stores[0].selectedTab == .file(locations[0]))
+        #expect(stores[0].selectedTab == locations[0])
 
         files.explorer.selectedLocation = locations[1]
         host.rootView = root()
@@ -612,7 +612,7 @@ struct EditorViewTests {
         try Data("updated externally".utf8).write(to: url)
         try await waitForEditorTest { document.textStorage.string == "updated externally" }
         #expect(local.diskMessage == nil)
-        editor.close(.file(location))
+        editor.close(location)
         #expect(editor.local.fileStores.isEmpty)
         #expect(editor.file(for: location) == nil)
     }

@@ -40,6 +40,6 @@ struct GitViewTests {
         try await waitForGitTest { files.git.headTree != nil }
         try await waitForGitTest { ruler.hunks.isEmpty }
         #expect(files.activeEditor.local.fileStores[location]?.diskRevision == diskRevision)
-        files.activeEditor.close(.file(location))
+        files.activeEditor.close(location)
     }
 }

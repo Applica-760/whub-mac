@@ -110,28 +110,28 @@ struct ExplorerStoreTests {
         store.remoteTree.update(source: .init(root: root, sessionID: ObjectIdentifier(session)), refreshID: 0) { _ in [] }
         defer { store.stopWatching() }
         let file = root.appending("file.swift")
-        defer { editor.close(.file(file)) }
+        defer { editor.close(file) }
         files.openTemporaryTab(file, hosts: [host], connections: connections, servers: RemoteServerStore(connections: connections))
         #expect(editor.local.fileStores.isEmpty)
-        #expect(editor.temporaryTab == .file(file))
-        #expect(editor.selectedTab == .file(file))
+        #expect(editor.temporaryTab == file)
+        #expect(editor.selectedTab == file)
         if case .disconnected = editor.remote.states[file] {} else {
             Issue.record("正しい閲覧ルートでRemote取得を準備できていません")
         }
         files.open(file, hosts: [host], connections: connections, servers: RemoteServerStore(connections: connections))
         #expect(editor.temporaryTab == nil)
-        #expect(editor.tabs == [.file(file)])
+        #expect(editor.tabs == [file])
 
         let markdown = root.appending("README.md")
         files.openMarkdownPreview(markdown, hosts: [host], connections: connections,
                                   servers: RemoteServerStore(connections: connections))
         #expect(editor.local.fileStores.isEmpty)
-        #expect(editor.selectedTab == .file(markdown))
+        #expect(editor.selectedTab == markdown)
         #expect(editor.markdownPreviews.contains(markdown))
         if case .disconnected = editor.remote.states[markdown] {} else {
             Issue.record("Markdownも選択ルートでリモート読み込みを準備する必要があります")
         }
-        editor.close(.file(markdown))
+        editor.close(markdown)
         #expect(!editor.markdownPreviews.contains(markdown))
     }
 
@@ -218,7 +218,7 @@ struct ExplorerStoreTests {
         #expect(throws: FilesStore.OperationError.self) { try files.rename(folder, to: "renamed") }
         #expect(throws: FilesStore.OperationError.self) { try files.move(folder, to: destination) }
         #expect(throws: FilesStore.OperationError.self) { try files.trash(folder) }
-        #expect(editor.tabs == [.file(location)])
+        #expect(editor.tabs == [location])
         #expect(local.document.hasUnsavedChanges)
         #expect(FileManager.default.fileExists(atPath: file.path))
         try await local.save()
@@ -227,7 +227,7 @@ struct ExplorerStoreTests {
         #expect(!FileManager.default.fileExists(atPath: other.path))
         try files.create(in: directory, name: "taken", isDirectory: true)
         #expect(throws: (any Error).self) { try files.rename(folder, to: "taken") }
-        #expect(editor.tabs == [.file(location)])
+        #expect(editor.tabs == [location])
         try files.rename(folder, to: "renamed")
         #expect(editor.tabs.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: folder.path))

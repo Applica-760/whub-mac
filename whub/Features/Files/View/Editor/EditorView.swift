@@ -42,21 +42,30 @@ struct EditorView: View {
 
     var body: some View {
         WidgetFrame {
-            switch store.selectedTab {
-            case let .file(.local(url)):
-                LocalFileView(fileURL: url, editorID: editorID)
-            case let .file(.remote(hostID, path)):
-                RemoteFileView(hostID: hostID, path: path, editorID: editorID)
-            case let .diff(.local(url)):
-                LocalDiffView(fileURL: url)
-            case let .diff(.remote(hostID, path)):
-                RemoteDiffView(hostID: hostID, path: path)
-            case nil:
+            if let location = store.selectedTab {
+                if store.isShowingDiff(location) {
+                    switch location {
+                    case let .local(url):
+                        LocalDiffView(fileURL: url)
+                    case let .remote(hostID, path):
+                        RemoteDiffView(hostID: hostID, path: path)
+                    }
+                } else {
+                    switch location {
+                    case let .local(url):
+                        LocalFileView(fileURL: url, editorID: editorID)
+                    case let .remote(hostID, path):
+                        RemoteFileView(hostID: hostID, path: path, editorID: editorID)
+                    }
+                }
+            } else {
                 emptyContent
             }
         } header: {
-            EditorTabBarView(tabFocus: tabFocus, editorID: editorID) { location in
-                if store.selectedTab == .file(location), store.markdownPreviews.contains(location) {
+            EditorTabBarView(tabFocus: tabFocus, editorID: editorID, onToggleDiff: { location in
+                files.toggleDiff(location, hosts: hosts, connections: connections, servers: servers)
+            }) { location in
+                if store.selectedTab == location, !store.isShowingDiff(location), store.markdownPreviews.contains(location) {
                     let editor = currentEditor
                     editor?.savePosition()
                     store.setMarkdownPreviewVisible(false, for: location)
@@ -109,7 +118,7 @@ struct EditorView: View {
     }
 
     private var currentDocumentID: ObjectIdentifier? {
-        guard case let .file(location) = store.selectedTab else { return nil }
+        guard let location = store.selectedTab, !store.isShowingDiff(location) else { return nil }
         return store.file(for: location).map(ObjectIdentifier.init)
     }
 
@@ -121,18 +130,11 @@ struct EditorView: View {
     private func toggleFileDiff() {
         guard activity?.isActive.value ?? isActive, files.explorer.nameEdit == nil,
               NSApp.keyWindow?.attachedSheet == nil else { return }
-        switch store.selectedTab {
-        case let .file(location):
-            files.openDiff(location)
-        case let .diff(location):
-            files.open(location, hosts: hosts, connections: connections, servers: servers)
-        case nil:
-            break
-        }
+        files.toggleDiff(hosts: hosts, connections: connections, servers: servers)
     }
 
     private var currentEditor: CodeTextView? {
-        guard case let .file(location) = store.selectedTab else { return nil }
+        guard let location = store.selectedTab, !store.isShowingDiff(location) else { return nil }
         return store.file(for: location)?.editorViews.views[editorID]?.documentView as? CodeTextView
     }
 

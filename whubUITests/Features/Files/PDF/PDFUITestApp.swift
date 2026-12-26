@@ -83,7 +83,8 @@ private struct WorkspaceStatus: View {
     var body: some View {
         if let error {
             Text(error)
-        } else if case .file(let location) = editor.selectedTab, let file = editor.local.fileStores[location] {
+        } else if let location = editor.selectedTab, !editor.isShowingDiff(location),
+                  let file = editor.local.fileStores[location] {
             WorkspacePageStatus(file: file)
         } else {
             Text("PDF Workspace")

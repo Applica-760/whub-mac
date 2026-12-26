@@ -3,9 +3,10 @@ import Foundation
 import WhubCore
 
 final class EditorStore: ObservableObject {
-    @Published private(set) var tabs: [EditorTab] = []
-    @Published private(set) var selectedTab: EditorTab?
-    @Published private(set) var temporaryTab: EditorTab?
+    @Published private(set) var tabs: [FileLocation] = []
+    @Published private(set) var selectedTab: FileLocation?
+    @Published private(set) var temporaryTab: FileLocation?
+    @Published private(set) var diffLocations: Set<FileLocation> = []
     @Published private var requestedMarkdownPreviews: Set<FileLocation> = []
     let local = LocalEditorStore()
     let remote = RemoteEditorStore()
@@ -17,12 +18,19 @@ final class EditorStore: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
-    func open(_ location: FileLocation, hosts: [WhubCore.Host], connections: RemoteConnectionStore, servers: RemoteServerStore, root: FileLocation? = nil) {
-        prepare(location, hosts: hosts, connections: connections, servers: servers, root: root)
-        open(.file(location))
+    func isShowingDiff(_ location: FileLocation) -> Bool {
+        diffLocations.contains(normalized(location))
     }
 
-    func open(_ tab: EditorTab) {
+    func open(_ location: FileLocation, hosts: [WhubCore.Host], connections: RemoteConnectionStore, servers: RemoteServerStore, root: FileLocation? = nil) {
+        let location = normalized(location)
+        prepare(location, hosts: hosts, connections: connections, servers: servers, root: root)
+        hideDiff(location)
+        open(location)
+    }
+
+    func open(_ tab: FileLocation) {
+        let tab = normalized(tab)
         guard isPrepared(tab) else { return }
         if !tabs.contains(tab) {
             tabs.append(tab)
@@ -32,21 +40,25 @@ final class EditorStore: ObservableObject {
     }
 
     func didEdit(_ location: FileLocation) {
-        if temporaryTab == .file(location) { open(.file(location)) }
+        let location = normalized(location)
+        if temporaryTab == location { open(location) }
     }
 
     func openTemporaryTab(_ location: FileLocation, hosts: [WhubCore.Host], connections: RemoteConnectionStore, servers: RemoteServerStore, root: FileLocation? = nil) {
+        let location = normalized(location)
         prepare(location, hosts: hosts, connections: connections, servers: servers, root: root)
-        openTemporaryTab(.file(location))
+        hideDiff(location)
+        openTemporaryTab(location)
     }
 
-    func openTemporaryTab(_ tab: EditorTab) {
+    func openTemporaryTab(_ tab: FileLocation) {
+        let tab = normalized(tab)
         guard isPrepared(tab) else { return }
         if tabs.contains(tab) && temporaryTab != tab {
             selectedTab = tab
             return
         }
-        if case let .file(previous) = temporaryTab,
+        if let previous = temporaryTab, previous != tab,
            file(for: previous)?.hasUnsavedChanges == true || file(for: previous)?.editorViews.hasMarkedText == true
             || local.fileStores[previous]?.isSaving == true
             || remote.fileStores[previous]?.needsCloseConfirmation == true {
@@ -64,12 +76,15 @@ final class EditorStore: ObservableObject {
         selectedTab = tab
     }
 
-    func select(_ tab: EditorTab) {
+    func select(_ tab: FileLocation) {
+        let tab = normalized(tab)
         guard tabs.contains(tab) else { return }
         selectedTab = tab
     }
 
-    func move(_ tab: EditorTab, before target: EditorTab?) {
+    func move(_ tab: FileLocation, before target: FileLocation?) {
+        let tab = normalized(tab)
+        let target = target.map(normalized)
         guard let reordered = reorderedTabs(tabs, moving: tab, before: target, identifiedBy: \.self)
         else { return }
         tabs = reordered
@@ -77,20 +92,27 @@ final class EditorStore: ObservableObject {
     }
 
     func openDiff(_ location: FileLocation, temporary: Bool = false) {
-        if case .remote = location {
-            if temporary { self.openTemporaryTab(.diff(location)) }
-            else { open(.diff(location)) }
-            return
+        let location = normalized(location)
+        showDiff(location)
+        if temporary { openTemporaryTab(location) }
+        else { open(location) }
+    }
+
+    func toggleDiff(_ location: FileLocation? = nil, hosts: [WhubCore.Host], connections: RemoteConnectionStore,
+                    servers: RemoteServerStore, root: FileLocation? = nil) {
+        guard let target = (location ?? selectedTab).map(normalized), tabs.contains(target) else { return }
+        if diffLocations.contains(target) {
+            prepare(target, hosts: hosts, connections: connections, servers: servers, root: root)
+            hideDiff(target)
+        } else {
+            showDiff(target)
         }
-        guard let url = location.localURL else { return }
-        let fileURL = url.standardizedFileURL
-        local.loadDiff(at: fileURL)
-        if temporary { self.openTemporaryTab(.diff(.local(fileURL))) }
-        else { open(.diff(.local(fileURL))) }
+        selectedTab = target
     }
 
     func openMarkdownPreview(_ location: FileLocation, hosts: [WhubCore.Host], connections: RemoteConnectionStore,
                              servers: RemoteServerStore, root: FileLocation? = nil) {
+        let location = normalized(location)
         guard location.kind.isMarkdown else { return }
         open(location, hosts: hosts, connections: connections, servers: servers, root: root)
         setMarkdownPreviewVisible(true, for: location)
@@ -105,12 +127,28 @@ final class EditorStore: ObservableObject {
     }
 
     func setMarkdownPreviewVisible(_ visible: Bool, for location: FileLocation) {
+        let location = normalized(location)
         if visible {
-            guard location.kind.isMarkdown, tabs.contains(.file(location)) else { return }
+            guard location.kind.isMarkdown, tabs.contains(location) else { return }
             requestedMarkdownPreviews.insert(location)
         } else {
             requestedMarkdownPreviews.remove(location)
         }
+    }
+
+    private func showDiff(_ location: FileLocation) {
+        if let url = location.localURL { local.loadDiff(at: url) }
+        diffLocations.insert(location)
+    }
+
+    private func hideDiff(_ location: FileLocation) {
+        diffLocations.remove(location)
+        if let url = location.localURL { local.closeDiff(at: url) }
+    }
+
+    private func normalized(_ location: FileLocation) -> FileLocation {
+        guard let url = location.localURL else { return location }
+        return .local(url.standardizedFileURL)
     }
 
     private func prepare(_ location: FileLocation, hosts: [WhubCore.Host], connections: RemoteConnectionStore, servers: RemoteServerStore, root: FileLocation? = nil) {
@@ -124,6 +162,7 @@ final class EditorStore: ObservableObject {
     }
 
     func file(for location: FileLocation) -> EditContentStore? {
+        let location = normalized(location)
         if let file = local.fileStores[location] { return file.isLoading ? nil : file.document }
         return remote.file(for: location)
     }
@@ -146,13 +185,8 @@ final class EditorStore: ObservableObject {
         }
     }
 
-    func lockForFileOperation(_ tab: EditorTab) -> FileOperationLock {
-        let files: [RemoteFileStore]
-        if case let .file(location) = tab, let file = remote.fileStores[location] {
-            files = [file]
-        } else {
-            files = []
-        }
+    func lockForFileOperation(_ tab: FileLocation) -> FileOperationLock {
+        let files = remote.fileStores[normalized(tab)].map { [$0] } ?? []
         for file in files { file.isFileOperationLocked = true }
         return FileOperationLock(files: files)
     }
@@ -161,12 +195,8 @@ final class EditorStore: ObservableObject {
         case editing(String)
     }
 
-    func tabsForFileOperation(under location: FileLocation) throws -> [EditorTab] {
-        return try tabs.filter { tab in
-            let target: FileLocation
-            switch tab {
-            case let .file(value), let .diff(value): target = value
-            }
+    func tabsForFileOperation(under location: FileLocation) throws -> [FileLocation] {
+        return try tabs.filter { target in
             let matches: Bool
             switch (location, target) {
             case let (.local(root), .local(url)):
@@ -178,30 +208,29 @@ final class EditorStore: ObservableObject {
             default: matches = false
             }
             guard matches else { return false }
-            if case .file = tab,
-               local.fileStores[target]?.blocksFileOperation == true || remote.fileStores[target]?.needsCloseConfirmation == true {
+            if local.fileStores[target]?.blocksFileOperation == true || remote.fileStores[target]?.needsCloseConfirmation == true {
                 throw FileOperationError.editing(target.name)
             }
             return true
         }
     }
 
-    func close(_ tab: EditorTab) {
+    func close(_ tab: FileLocation, choice: EditorDialogs.CloseChoice? = nil) {
+        let tab = normalized(tab)
         guard !isClosing, tabs.contains(tab) else { return }
         isClosing = true
-        if case let .file(file) = tab, let remoteFile = remote.fileStores[file],
-           remoteFile.needsCloseConfirmation {
+        if let remoteFile = remote.fileStores[tab], remoteFile.needsCloseConfirmation {
             Task { @MainActor in
                 defer { isClosing = false }
-                guard await remoteFile.confirmClose() else { return }
+                guard await remoteFile.confirmClose(choice: choice) else { return }
                 finishClose(tab)
             }
             return
         }
-        if case let .file(file) = tab, let localFile = local.fileStores[file], localFile.blocksFileOperation {
+        if let localFile = local.fileStores[tab], localFile.blocksFileOperation {
             Task { @MainActor in
                 defer { isClosing = false }
-                guard await localFile.confirmClose() else { return }
+                guard await localFile.confirmClose(choice: choice) else { return }
                 finishClose(tab)
             }
             return
@@ -210,7 +239,7 @@ final class EditorStore: ObservableObject {
         finishClose(tab)
     }
 
-    private func finishClose(_ tab: EditorTab) {
+    private func finishClose(_ tab: FileLocation) {
         guard let index = tabs.firstIndex(of: tab) else { return }
         tabs.remove(at: index)
         release(tab)
@@ -219,28 +248,22 @@ final class EditorStore: ObservableObject {
         selectedTab = index < tabs.count ? tabs[index] : tabs.last
     }
 
-    func closeAfterFileOperation(_ tab: EditorTab) {
-        finishClose(tab)
+    func closeAfterFileOperation(_ tab: FileLocation) {
+        finishClose(normalized(tab))
     }
 
-    private func isPrepared(_ tab: EditorTab) -> Bool {
-        switch tab {
-        case let .file(location): return local.fileStores[location] != nil || remote.states[location] != nil
-        case let .diff(location):
-            if case .remote = location { return true }
-            return location.localURL.map { local.diffStores[$0] != nil } ?? false
-        }
+    private func isPrepared(_ tab: FileLocation) -> Bool {
+        if local.fileStores[tab] != nil || remote.states[tab] != nil { return true }
+        guard diffLocations.contains(tab) else { return false }
+        if case .remote = tab { return true }
+        return tab.localURL.map { local.diffStores[$0] != nil } ?? false
     }
 
-    private func release(_ tab: EditorTab) {
-        switch tab {
-        case let .file(location):
-            requestedMarkdownPreviews.remove(location)
-            local.close(location)
-            remote.close(location)
-        case let .diff(location):
-            if let url = location.localURL { local.closeDiff(at: url) }
-        }
+    private func release(_ tab: FileLocation) {
+        hideDiff(tab)
+        requestedMarkdownPreviews.remove(tab)
+        local.close(tab)
+        remote.close(tab)
     }
 
 }

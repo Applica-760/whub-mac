@@ -48,14 +48,14 @@ struct GitStoreTests {
         diff.setUsage(id: usageID, active: true)
         try await waitForGitTest { !diff.isLoading }
         #expect(diff.diff?.content == .text(before: "before\n", after: "after\n"))
-        files.activeEditor.close(.diff(.local(file)))
+        files.activeEditor.close(.local(file))
         try FileManager.default.removeItem(at: parent)
         files.openDiff(.local(file))
         let deleted = try #require(files.activeEditor.local.diffStores[file])
         deleted.setUsage(id: usageID, active: true)
         try await waitForGitTest { !deleted.isLoading }
         #expect(deleted.diff?.content == .text(before: "before\n", after: ""))
-        files.activeEditor.close(.diff(.local(file)))
+        files.activeEditor.close(.local(file))
         files.explorer.localTree.reset()
     }
 
@@ -74,22 +74,23 @@ struct GitStoreTests {
         diff.setUsage(id: usageID, active: true)
         try await waitForGitTest { !diff.isLoading }
         #expect(diff.diff?.content == .text(before: "", after: "original\n"))
-        #expect(files.activeEditor.tabs == [.file(location), .diff(.local(fixture.firstFile))])
-        #expect(files.activeEditor.temporaryTab == .diff(.local(fixture.firstFile)))
+        #expect(files.activeEditor.tabs == [location])
+        #expect(files.activeEditor.isShowingDiff(location))
+        #expect(files.activeEditor.temporaryTab == location)
         #expect(document.hasUnsavedChanges)
         files.openDiff(location)
         #expect(files.activeEditor.temporaryTab == nil)
         files.openDiff(.local(fixture.secondFile), temporary: true)
-        #expect(files.activeEditor.temporaryTab == .diff(.local(fixture.secondFile)))
+        #expect(files.activeEditor.temporaryTab == .local(fixture.secondFile))
         files.openDiff(location, temporary: true)
-        #expect(files.activeEditor.selectedTab == .diff(.local(fixture.firstFile)))
-        #expect(files.activeEditor.temporaryTab == .diff(.local(fixture.secondFile)))
-        files.activeEditor.close(.diff(.local(fixture.firstFile)))
+        #expect(files.activeEditor.selectedTab == location)
+        #expect(files.activeEditor.temporaryTab == .local(fixture.secondFile))
+        files.open(location, hosts: [], connections: RemoteConnectionStore(), servers: RemoteServerStore(connections: RemoteConnectionStore()))
         #expect(files.activeEditor.file(for: location) === document)
         #expect(files.activeEditor.local.diffStores[fixture.firstFile] == nil)
-        files.activeEditor.close(.diff(.local(fixture.secondFile)))
+        files.activeEditor.close(.local(fixture.secondFile))
         document.content = .text("original\n")
-        files.activeEditor.close(.file(location))
+        files.activeEditor.close(location)
         #expect(files.activeEditor.tabs.isEmpty)
         files.explorer.localTree.reset()
     }
@@ -115,27 +116,27 @@ struct GitStoreTests {
         local.document.content = .text("saved\n")
         try await local.save()
         files.openDiff(location)
-        diff.setUsage(id: usageID, active: true)
+        let savedDiff = try #require(files.activeEditor.local.diffStores[fixture.firstFile])
+        savedDiff.setUsage(id: usageID, active: true)
         try await waitForGitTest {
-            diff.diff?.content == .text(before: "original\n", after: "saved\n")
+            savedDiff.diff?.content == .text(before: "original\n", after: "saved\n")
                 && files.git.diffChanges[fixture.firstFile] == .modified
         }
         try await fixture.git(["add", "."], at: fixture.first)
         try await fixture.git(["commit", "-qm", "saved"], at: fixture.first)
         try await waitForGitTest {
-            diff.diff?.content == .text(before: "saved\n", after: "saved\n") && files.git.diffChanges.isEmpty
+            savedDiff.diff?.content == .text(before: "saved\n", after: "saved\n") && files.git.diffChanges.isEmpty
         }
         files.explorer.localTree.setRoot(fixture.second)
         try await waitForGitTest { files.git.diffChanges[fixture.secondFile] == .added }
         try FileManager.default.removeItem(at: fixture.firstFile)
-        try await waitForGitTest { diff.diff?.change == .deleted }
-        #expect(diff.diff?.content == .text(before: "saved\n", after: ""))
+        try await waitForGitTest { savedDiff.diff?.change == .deleted }
+        #expect(savedDiff.diff?.content == .text(before: "saved\n", after: ""))
         #expect(files.git.diffChanges[fixture.firstFile] == nil)
         files.refresh()
-        try await waitForGitTest { !diff.isLoading }
-        #expect(diff.diff?.change == .deleted)
-        files.activeEditor.close(.file(location))
-        files.activeEditor.close(.diff(.local(fixture.firstFile)))
+        try await waitForGitTest { !savedDiff.isLoading }
+        #expect(savedDiff.diff?.change == .deleted)
+        files.activeEditor.close(location)
         files.explorer.localTree.reset()
     }
 
@@ -181,7 +182,7 @@ struct GitStoreTests {
         try await waitForGitTest { !second.isLoading }
         #expect(first.diff == nil)
         #expect(second.diff?.fileURL == fixture.secondFile)
-        files.activeEditor.close(.diff(.local(fixture.secondFile)))
+        files.activeEditor.close(.local(fixture.secondFile))
         let failed = LocalDiffStore(fileURL: fixture.secondFile, directory: fixture.first)
         failed.setUsage(id: usageID, active: true)
         try await waitForGitTest { !failed.isLoading }

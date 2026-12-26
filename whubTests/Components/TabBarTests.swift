@@ -22,7 +22,7 @@ struct TabBarTests {
         let files = FilesStore()
         let editor = files.activeEditor
         editor.local.load(.local(url))
-        editor.open(.file(.local(url)))
+        editor.open(.local(url))
         try await waitForEditorTest { editor.file(for: .local(url)) != nil }
 
         // TAB-F-012 基準：ローカル、リモート、Diffのそれぞれで120pt。
@@ -31,17 +31,17 @@ struct TabBarTests {
             try bar.checkTitle(truncated: name != "a")
             return name == "a" ? nil : try bar.title()
         }
-        editor.close(.file(.local(url)))
+        editor.close(.local(url))
         let root = try remoteRoot()
         let location = root.appending(name)
         editor.remote.load(location, root: root, write: { _, _, _, text in text }) { _, _, _ in "saved" }
-        editor.open(.file(location))
+        editor.open(location)
         try await waitForEditorTest { editor.file(for: location) != nil }
         try await checkEditor(files) { bar in
             #expect(bar.tabWidth == 120, "リモート \(name)")
             try bar.checkTitle(truncated: name != "a")
         }
-        editor.close(.file(location))
+        editor.close(location)
         files.openDiff(location)
         try await checkEditor(files) { bar in
             #expect(bar.tabWidth == 120, "Diff \(name)")
@@ -96,7 +96,59 @@ struct TabBarTests {
                     #expect(title == expected.title)
                 }
             }
-            files.activeEditor.close(.diff(root.appending(name)))
+            files.activeEditor.close(root.appending(name))
+        }
+    }
+
+    // DIFF-F-010：差分表示中のタブはarrow.left.arrow.rightアイコンと「<名前> · Diff」を120pt幅で表示し、未保存編集がある場合は未保存ステータスも表示する。通常表示へ戻すと元のファイル表示へ戻る。
+    // 実機確認：DIFF-F-010（ライト・ダークモードでの視認性）
+    @Test func diffToggleShowsDiffIconAndPreservesUnsavedStatus() async throws {
+        let root = try remoteRoot()
+        let location = root.appending("i")
+        let files = FilesStore()
+        let editor = files.activeEditor
+        let connections = RemoteConnectionStore()
+        let servers = RemoteServerStore(connections: connections)
+        editor.remote.load(location, root: root, write: { _, _, _, text in text }) { _, _, _ in "saved" }
+        editor.open(location)
+        try await waitForEditorTest { editor.file(for: location) != nil }
+        let file = try #require(editor.file(for: location))
+        file.content = .text("edited")
+        try #require(file.hasUnsavedChanges)
+
+        func referenceBar(status: (Color, String)?) -> some View {
+            TabBarContainer(ids: [1], selection: 1, select: { _ in }, close: { _ in },
+                            canClose: { _ in true }, move: { _, _ in }, isShortcutTarget: { _ in false }) { _, _, _ in
+                TabBar(title: "i · Diff", icon: Image(systemName: "arrow.left.arrow.right"),
+                       isSelected: true, status: status, action: {}, closeAction: {})
+            }
+        }
+        let expectedDiff = try await checkBar(referenceBar(status: (.primary, "未保存")), width: 400) { bar in
+            try (icon: bar.icon(), title: bar.title(width: 42), statusDot: bar.closeButton())
+        }
+        let plainClose = try await checkBar(referenceBar(status: nil), width: 400) { try $0.closeButton() }
+        try #require(expectedDiff.statusDot != plainClose)
+
+        let normal = try await checkEditor(files) { bar in
+            #expect(bar.tabWidth == 120)
+            return try (icon: bar.icon(), title: bar.title(width: 42), statusDot: bar.closeButton())
+        }
+        #expect(normal.statusDot == expectedDiff.statusDot)
+
+        files.toggleDiff(hosts: [], connections: connections, servers: servers)
+        try await checkEditor(files) { bar in
+            // DIFF-F-010 基準：差分表示中はarrow.left.arrow.right・「i · Diff」・未保存ドット・120pt幅を表示する。
+            let (icon, title, dot) = try (bar.icon(), bar.title(width: 42), bar.closeButton())
+            #expect(bar.tabWidth == 120 && icon == expectedDiff.icon && title == expectedDiff.title)
+            #expect(dot == expectedDiff.statusDot)
+        }
+
+        files.toggleDiff(hosts: [], connections: connections, servers: servers)
+        try await checkEditor(files) { bar in
+            // DIFF-F-010 基準：通常表示へ戻すと元のファイルアイコン・タイトル・未保存ドットへ戻る。
+            let (icon, title, dot) = try (bar.icon(), bar.title(width: 42), bar.closeButton())
+            #expect(bar.tabWidth == 120 && icon == normal.icon && title == normal.title)
+            #expect(dot == expectedDiff.statusDot)
         }
     }
 
@@ -107,21 +159,21 @@ struct TabBarTests {
         let root = try remoteRoot()
         let location = root.appending("a.md")
         editor.remote.load(location, root: root, write: { _, _, _, text in text }) { _, _, _ in "saved" }
-        editor.openTemporaryTab(.file(location))
+        editor.openTemporaryTab(location)
         try await waitForEditorTest { editor.file(for: location) != nil }
         let file = try #require(editor.file(for: location))
         // TAB-F-014 基準：一時表示、確定、編集後の各状態で120pt。
         try await checkEditor(files) { bar in #expect(bar.tabWidth == 120, "一時表示") }
-        editor.open(.file(location))
+        editor.open(location)
         try await checkEditor(files) { bar in #expect(bar.tabWidth == 120, "確定") }
         file.content = .text("edited")
         try #require(file.hasUnsavedChanges)
         try await checkEditor(files) { bar in #expect(bar.tabWidth == 120, "未保存") }
-        files.openDiff(location)
+        files.openDiff(root.appending("b.md"))
         try await checkEditor(files) { bar in
             #expect(bar.contentWidth(count: 2) == 240, "通常タブが未選択")
         }
-        editor.select(.file(location))
+        editor.select(location)
         try await checkEditor(files) { bar in
             #expect(bar.contentWidth(count: 2) == 240, "通常タブが選択中")
         }

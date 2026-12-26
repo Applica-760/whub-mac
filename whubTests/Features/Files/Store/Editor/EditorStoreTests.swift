@@ -15,13 +15,13 @@ struct EditorStoreTests {
         let location = root.appending("file.swift")
         let editor = EditorStore()
         editor.remote.load(location, root: root, write: { _, _, _, text in text }) { _, _, _ in "saved" }
-        editor.open(.file(location))
+        editor.open(location)
         let file = try #require(editor.remote.fileStores[location])
         try await waitForEditorTest { file.document != nil }
-        let lock = editor.lockForFileOperation(.file(location))
+        let lock = editor.lockForFileOperation(location)
         #expect(file.isFileOperationLocked)
         #expect(file.document?.isFileOperationLocked == true)
-        editor.closeAfterFileOperation(.file(location))
+        editor.closeAfterFileOperation(location)
         #expect(editor.remote.fileStores[location] == nil)
         lock.unlock()
         #expect(!file.isFileOperationLocked)
@@ -52,11 +52,11 @@ struct EditorStoreTests {
             Issue.record("画像をテキストとして取得してはいけません")
             return ""
         }
-        editor.open(.file(location))
+        editor.open(location)
         let remote = try #require(editor.remote.fileStores[location])
         try await waitForEditorTest { remote.image != nil }
         let original = try #require(remote.image)
-        #expect(editor.selectedTab == .file(location))
+        #expect(editor.selectedTab == location)
         #expect(remote.document?.isEditable == false && !remote.canSave)
         failure.setString("上限超過")
         remote.refresh()
@@ -70,7 +70,7 @@ struct EditorStoreTests {
         connection = ObjectIdentifier(second)
         editor.remote.synchronizeConnections()
         try await waitForEditorTest { if case .loaded = remote.state { return remote.image !== original }; return false }
-        editor.close(.file(location))
+        editor.close(location)
         #expect(editor.remote.fileStores[location] == nil)
     }
 
@@ -90,11 +90,12 @@ struct EditorStoreTests {
         let location = fixture.root().appending("file.txt")
         let files = FilesStore()
         files.openDiff(location, temporary: true)
-        #expect(files.activeEditor.selectedTab == .diff(location))
-        #expect(files.activeEditor.temporaryTab == .diff(location))
+        #expect(files.activeEditor.selectedTab == location)
+        #expect(files.activeEditor.isShowingDiff(location))
+        #expect(files.activeEditor.temporaryTab == location)
         files.openDiff(location)
         #expect(files.activeEditor.temporaryTab == nil)
-        files.activeEditor.close(.diff(location))
+        files.activeEditor.close(location)
         #expect(files.activeEditor.tabs.isEmpty)
     }
 
@@ -118,7 +119,7 @@ struct EditorStoreTests {
         files.openMarkdownPreview(first, hosts: [], connections: connections, servers: servers)
         try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
         let document = try #require(editor.file(for: first))
-        #expect(editor.selectedTab == .file(first) && editor.temporaryTab == nil)
+        #expect(editor.selectedTab == first && editor.temporaryTab == nil)
         #expect(editor.markdownPreviews == [first])
         document.content = .text("# Unsaved")
         editor.setMarkdownPreviewVisible(false, for: first)
@@ -132,11 +133,11 @@ struct EditorStoreTests {
         #expect(editor.markdownPreviews == [first, second])
         editor.setMarkdownPreviewVisible(false, for: first)
         #expect(editor.markdownPreviews == [second])
-        editor.close(.file(second))
+        editor.close(second)
         #expect(editor.markdownPreviews.isEmpty)
         files.openMarkdownPreview(plain, hosts: [], connections: connections, servers: servers)
         try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
-        #expect(!editor.tabs.contains(.file(plain)))
+        #expect(!editor.tabs.contains(plain))
         files.openMarkdownPreview(binary, hosts: [], connections: connections, servers: servers)
         try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
         #expect(!editor.markdownPreviews.contains(binary))
@@ -271,7 +272,7 @@ struct EditorStoreTests {
             return reads == 1 ? "original" : latest
         }
         editor.remote.load(other, root: root, write: { _, _, _, text in text }) { _, _, _ in "other" }
-        editor.openTemporaryTab(.file(location))
+        editor.openTemporaryTab(location)
         try await waitForEditorTest { editor.remote.file(for: location) != nil }
         let remote = try #require(editor.remote.fileStores[location])
         let file = try #require(remote.document)
@@ -280,8 +281,8 @@ struct EditorStoreTests {
         edit(file, "original")
         #expect(remote.needsCloseConfirmation)
         #expect(await remote.confirmClose(choice: .cancel) == false)
-        editor.openTemporaryTab(.file(other))
-        #expect(editor.tabs == [.file(location), .file(other)])
+        editor.openTemporaryTab(other)
+        #expect(editor.tabs == [location, other])
         remote.refresh()
         try await waitForEditorTest { if case .loaded = remote.state { return true }; return false }
         #expect(file.textStorage.string == "original")
@@ -301,14 +302,14 @@ struct EditorStoreTests {
         let editor = EditorStore()
         editor.remote.load(location, root: root, connection: { connection }, write: { _, _, _, text in text }) { _, _, _ in disk as String }
         editor.remote.load(other, root: root, write: { _, _, _, text in text }) { _, _, _ in "other" }
-        editor.openTemporaryTab(.file(location))
+        editor.openTemporaryTab(location)
         try await waitForEditorTest { editor.remote.file(for: location) != nil }
         let remote = try #require(editor.remote.fileStores[location])
         let file = try #require(remote.document)
         edit(file, "draft")
-        editor.openTemporaryTab(.file(other))
-        #expect(editor.tabs == [.file(location), .file(other)])
-        #expect(editor.temporaryTab == .file(other))
+        editor.openTemporaryTab(other)
+        #expect(editor.tabs == [location, other])
+        #expect(editor.temporaryTab == other)
         connection = nil
         editor.remote.synchronizeConnections()
         #expect(!remote.canSave && file.textStorage.string == "draft")
@@ -375,7 +376,7 @@ struct EditorStoreTests {
             requests += 1
             return "let 日本語 = 1\n"
         }
-        editor.openTemporaryTab(.file(location))
+        editor.openTemporaryTab(location)
         editor.remote.load(location, root: root, write: { _, _, _, text in text }) { _, _, _ in
             Issue.record("重複取得")
             return "wrong"
@@ -398,19 +399,19 @@ struct EditorStoreTests {
         #expect(text.isEditable)
         #expect(text.isSelectable)
         #expect(text.validateMenuItem(NSMenuItem(title: "Save", action: #selector(CodeTextView.saveDocument(_:)), keyEquivalent: "s")))
-        editor.open(.file(location))
+        editor.open(location)
         #expect(editor.temporaryTab == nil)
         let otherRoot = fixture.root(second: true)
         let other = otherRoot.appending("src/a.swift")
         editor.remote.load(other, root: otherRoot, write: { _, _, _, text in text }) { _, _, _ in "other" }
-        editor.open(.file(other))
+        editor.open(other)
         try await waitForEditorTest { editor.remote.file(for: other) != nil }
-        #expect(editor.tabs == [.file(location), .file(other)])
+        #expect(editor.tabs == [location, other])
         #expect(editor.remote.file(for: other)?.textStorage.string == "other")
-        editor.move(.file(other), before: .file(location))
-        #expect(editor.tabs == [.file(other), .file(location)])
-        editor.close(.file(location))
-        editor.close(.file(other))
+        editor.move(other, before: location)
+        #expect(editor.tabs == [other, location])
+        editor.close(location)
+        editor.close(other)
         #expect(editor.remote.states.isEmpty)
     }
 
@@ -429,20 +430,20 @@ struct EditorStoreTests {
             if succeeds { return "old" }
             throw SSHError.disconnected
         }
-        editor.openTemporaryTab(.file(old))
+        editor.openTemporaryTab(old)
         try await waitForEditorTest { gate.waiting }
         editor.remote.load(next, root: root, write: { _, _, _, text in text }) { _, _, _ in "next" }
-        editor.openTemporaryTab(.file(next))
+        editor.openTemporaryTab(next)
         #expect(editor.remote.states[old] == nil)
         editor.remote.load(old, root: root, write: { _, _, _, text in text }) { _, _, _ in "new" }
-        editor.open(.file(old))
+        editor.open(old)
         try await waitForEditorTest { editor.remote.file(for: old) != nil }
         gate.release()
         try await waitForEditorTest { returned }
         #expect(editor.remote.file(for: old)?.textStorage.string == "new")
-        #expect(editor.selectedTab == .file(old))
-        editor.close(.file(old))
-        editor.close(.file(next))
+        #expect(editor.selectedTab == old)
+        editor.close(old)
+        editor.close(next)
     }
 
     @Test func failureAndInvalidRoot() async throws {
@@ -482,13 +483,13 @@ struct EditorStoreTests {
             default: return ""
             }
         }
-        editor.open(.file(location))
+        editor.open(location)
         try await waitForEditorTest { editor.remote.file(for: location) != nil }
         let file = try #require(editor.remote.file(for: location))
         editor.refresh()
         try await waitForEditorTest { file.textStorage.string == "second" }
         #expect(editor.remote.file(for: location) === file)
-        #expect(editor.selectedTab == .file(location))
+        #expect(editor.selectedTab == location)
         #expect(file.isEditable)
         editor.refresh()
         try await waitForEditorTest { if case .failed = editor.remote.states[location] { return true }; return false }
@@ -497,7 +498,7 @@ struct EditorStoreTests {
         editor.refresh()
         try await waitForEditorTest { file.textStorage.string.isEmpty }
         #expect(reads == 4)
-        editor.close(.file(location))
+        editor.close(location)
         editor.refresh()
         #expect(editor.remote.states.isEmpty)
         #expect(reads == 4)
@@ -634,8 +635,8 @@ struct EditorStoreTests {
         try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
         files.openTemporaryTab(second, hosts: [], connections: connections, servers: RemoteServerStore(connections: connections))
         try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
-        projectEditor.move(.file(second), before: .file(first))
-        projectEditor.select(.file(first))
+        projectEditor.move(second, before: first)
+        projectEditor.select(first)
         let document = try #require(projectEditor.local.fileStores[first])
         document.document.content = .text("unsaved project edit")
 
@@ -654,25 +655,25 @@ struct EditorStoreTests {
         #expect(files.activeEditor.tabs.isEmpty)
         files.explorer.selectedLocation = .local(roots[0])
         #expect(files.activeEditor === projectEditor)
-        #expect(projectEditor.tabs == [.file(second), .file(first)])
-        #expect(projectEditor.selectedTab == .file(first))
+        #expect(projectEditor.tabs == [second, first])
+        #expect(projectEditor.selectedTab == first)
         #expect(projectEditor.temporaryTab == nil)
         #expect(document.document.hasUnsavedChanges)
         try await document.save()
         #expect(try String(contentsOf: roots[0].appendingPathComponent("first.txt"), encoding: .utf8) == "unsaved project edit")
         #expect(try String(contentsOf: roots[1].appendingPathComponent("first.txt"), encoding: .utf8) == roots[1].path)
-        projectEditor.close(.file(second))
+        projectEditor.close(second)
 
         selection.move(by: 1)
         #expect(files.activeEditor === worktreeEditor)
-        #expect(worktreeEditor.tabs == [.file(worktreeFile)])
-        #expect(worktreeEditor.selectedTab == .file(worktreeFile))
-        #expect(worktreeEditor.temporaryTab == .file(worktreeFile))
+        #expect(worktreeEditor.tabs == [worktreeFile])
+        #expect(worktreeEditor.selectedTab == worktreeFile)
+        #expect(worktreeEditor.temporaryTab == worktreeFile)
         #expect(worktreeDocument.document.hasUnsavedChanges)
         try await worktreeDocument.save()
         #expect(try String(contentsOf: roots[1].appendingPathComponent("first.txt"), encoding: .utf8) == "unsaved worktree edit")
-        worktreeEditor.close(.file(worktreeFile))
-        projectEditor.close(.file(first))
+        worktreeEditor.close(worktreeFile)
+        projectEditor.close(first)
     }
 
     @Test func remoteWorkspacesKeepSeparateTabsAndPendingReads() async throws {
@@ -687,7 +688,7 @@ struct EditorStoreTests {
             await gate.wait()
             return "first host project"
         }
-        firstEditor.openTemporaryTab(.file(firstFile))
+        firstEditor.openTemporaryTab(firstFile)
         try await waitForEditorTest { gate.waiting }
         for root in roots.dropFirst() {
             files.explorer.selectedLocation = root
@@ -695,24 +696,24 @@ struct EditorStoreTests {
             #expect(files.activeEditor.tabs.isEmpty)
             let location = root.appending("file.swift")
             files.activeEditor.remote.load(location, root: root, write: { _, _, _, text in text }) { _, _, _ in "other workspace" }
-            files.activeEditor.open(.file(location))
+            files.activeEditor.open(location)
         }
         let lastEditor = files.activeEditor
         gate.release()
         try await waitForEditorTest { firstEditor.file(for: firstFile) != nil }
         #expect(files.activeEditor === lastEditor)
-        #expect(lastEditor.selectedTab == .file(roots[2].appending("file.swift")))
+        #expect(lastEditor.selectedTab == roots[2].appending("file.swift"))
         for root in roots {
             files.explorer.selectedLocation = root
             let location = root.appending("file.swift")
-            #expect(files.activeEditor.tabs == [.file(location)])
-            #expect(files.activeEditor.selectedTab == .file(location))
+            #expect(files.activeEditor.tabs == [location])
+            #expect(files.activeEditor.selectedTab == location)
             if root == roots[0] {
                 #expect(files.activeEditor === firstEditor)
-                #expect(firstEditor.temporaryTab == .file(firstFile))
+                #expect(firstEditor.temporaryTab == firstFile)
                 #expect(firstEditor.file(for: firstFile)?.savedSource == "first host project")
             }
-            files.activeEditor.close(.file(location))
+            files.activeEditor.close(location)
         }
     }
 
@@ -744,7 +745,7 @@ struct EditorStoreTests {
         #expect(try String(contentsOf: url, encoding: .utf8) == "edited")
         #expect(!file.hasUnsavedChanges)
         #expect(editor.temporaryTab == nil)
-        editor.close(.file(location))
+        editor.close(location)
         #expect(editor.tabs.isEmpty)
         #expect(editor.selectedTab == nil)
     }
