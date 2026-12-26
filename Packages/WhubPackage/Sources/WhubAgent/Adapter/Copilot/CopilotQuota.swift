@@ -10,6 +10,10 @@ public struct CopilotQuota: Sendable {
         defer { client.close() }
         try await client.start(directory: FileManager.default.homeDirectoryForCurrentUser)
         let result = try await client.request("account.getQuota", [:])
+        return try parse(result)
+    }
+
+    static func parse(_ result: [String: Any]) throws -> Self? {
         guard let snapshots = result["quotaSnapshots"] as? [String: Any] else {
             throw AgentError(.adapterFailed, "Copilotの利用枠の応答形式が不正です。")
         }

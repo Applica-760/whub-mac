@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 import Testing
-import WhubAgent
+@testable import WhubAgent
 @testable import whub
 
 // AU-F-005：同じ残量なら、使用率75%・残量比0.25・残量率25%のどの形式で報告されても、残量率は25%になる。
@@ -82,6 +82,23 @@ struct AgentUsageAdapterTests {
         #expect(monthly.remainingPercent == UsageCLITestData.copilotRemaining)
         // AU-F-006 基準：月間枠のリセット時刻を復元する。
         #expect(monthly.resetsAt == Date(timeIntervalSince1970: UsageCLITestData.copilotReset))
+    }
+
+    @Test func copilotIgnoresLegacyRequestBasedQuota() throws {
+        let reset = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: UsageCLITestData.copilotReset))
+        let legacy: [String: Any] = [
+            "quotaSnapshots": [
+                "premium_interactions": [
+                    "hasQuota": true,
+                    "isUnlimitedEntitlement": false,
+                    "tokenBasedBilling": false,
+                    "remainingPercentage": UsageCLITestData.copilotRemaining,
+                    "resetDate": reset
+                ]
+            ]
+        ]
+        // AU-F-004 基準：旧リクエスト課金（tokenBasedBilling=false）なら月間AIクレジット残量は未取得とする。
+        #expect(try CopilotQuota.parse(legacy) == nil)
     }
 
     // AU-N-003：取得の成否にかかわらず、取得用の子プロセスは終了する。
