@@ -48,7 +48,8 @@ GUIはWhubCore・WhubGit・WhubAgent・WhubClientを利用する。WhubClientか
 
 ## 関連文書
 
-- [テストの書き方](../../whubTests/README.md)
+- [テストの書き方](../../docs/operations/testing.md)
+- [WhubPackageのテスト規約](Tests/README.md)
 - [MacとLinuxの責務](../../docs/architecture/remote-development.md)
 - [HTTP API](../../docs/reference/api/README.md)
 - [ビルド・起動・Archive](../../docs/operations/build.md)
