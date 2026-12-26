@@ -42,7 +42,6 @@ struct BrowserView: View {
                         title: session.title,
                         icon: Image(systemName: "globe"),
                         isSelected: isSelected,
-                        width: 120,
                         action: actions.select,
                         closeAction: actions.close
                     )
