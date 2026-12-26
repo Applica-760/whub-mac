@@ -62,7 +62,9 @@ struct EditorView: View {
                 emptyContent
             }
         } header: {
-            EditorTabBarView(tabFocus: tabFocus, editorID: editorID) { location in
+            EditorTabBarView(tabFocus: tabFocus, editorID: editorID, onToggleDiff: { location in
+                files.toggleDiff(location, hosts: hosts, connections: connections, servers: servers)
+            }) { location in
                 if store.selectedTab == location, !store.isShowingDiff(location), store.markdownPreviews.contains(location) {
                     let editor = currentEditor
                     editor?.savePosition()

@@ -6,9 +6,6 @@ import WebKit
 import WhubCore
 @testable import whub
 
-// DIFF-F-010：差分表示中のタブはarrow.left.arrow.rightアイコンと「<名前> · Diff」を120pt幅で表示し、未保存編集がある場合は未保存ステータスも表示する。通常表示へ戻すと元のファイル表示へ戻る。
-// 未作成：DIFF-F-010
-// 実機確認：DIFF-F-010（ライト・ダークモードでの視認性）
 @Suite @MainActor
 struct TabBarTests {
     // TAB-F-012：EditorとBrowserで、名前の長さにかかわらずタブ全体が120ptになる。
@@ -100,6 +97,58 @@ struct TabBarTests {
                 }
             }
             files.activeEditor.close(root.appending(name))
+        }
+    }
+
+    // DIFF-F-010：差分表示中のタブはarrow.left.arrow.rightアイコンと「<名前> · Diff」を120pt幅で表示し、未保存編集がある場合は未保存ステータスも表示する。通常表示へ戻すと元のファイル表示へ戻る。
+    // 実機確認：DIFF-F-010（ライト・ダークモードでの視認性）
+    @Test func diffToggleShowsDiffIconAndPreservesUnsavedStatus() async throws {
+        let root = try remoteRoot()
+        let location = root.appending("i")
+        let files = FilesStore()
+        let editor = files.activeEditor
+        let connections = RemoteConnectionStore()
+        let servers = RemoteServerStore(connections: connections)
+        editor.remote.load(location, root: root, write: { _, _, _, text in text }) { _, _, _ in "saved" }
+        editor.open(location)
+        try await waitForEditorTest { editor.file(for: location) != nil }
+        let file = try #require(editor.file(for: location))
+        file.content = .text("edited")
+        try #require(file.hasUnsavedChanges)
+
+        func referenceBar(status: (Color, String)?) -> some View {
+            TabBarContainer(ids: [1], selection: 1, select: { _ in }, close: { _ in },
+                            canClose: { _ in true }, move: { _, _ in }, isShortcutTarget: { _ in false }) { _, _, _ in
+                TabBar(title: "i · Diff", icon: Image(systemName: "arrow.left.arrow.right"),
+                       isSelected: true, status: status, action: {}, closeAction: {})
+            }
+        }
+        let expectedDiff = try await checkBar(referenceBar(status: (.primary, "未保存")), width: 400) { bar in
+            try (icon: bar.icon(), title: bar.title(width: 42), statusDot: bar.closeButton())
+        }
+        let plainClose = try await checkBar(referenceBar(status: nil), width: 400) { try $0.closeButton() }
+        try #require(expectedDiff.statusDot != plainClose)
+
+        let normal = try await checkEditor(files) { bar in
+            #expect(bar.tabWidth == 120)
+            return try (icon: bar.icon(), title: bar.title(width: 42), statusDot: bar.closeButton())
+        }
+        #expect(normal.statusDot == expectedDiff.statusDot)
+
+        files.toggleDiff(hosts: [], connections: connections, servers: servers)
+        try await checkEditor(files) { bar in
+            // DIFF-F-010 基準：差分表示中はarrow.left.arrow.right・「i · Diff」・未保存ドット・120pt幅を表示する。
+            let (icon, title, dot) = try (bar.icon(), bar.title(width: 42), bar.closeButton())
+            #expect(bar.tabWidth == 120 && icon == expectedDiff.icon && title == expectedDiff.title)
+            #expect(dot == expectedDiff.statusDot)
+        }
+
+        files.toggleDiff(hosts: [], connections: connections, servers: servers)
+        try await checkEditor(files) { bar in
+            // DIFF-F-010 基準：通常表示へ戻すと元のファイルアイコン・タイトル・未保存ドットへ戻る。
+            let (icon, title, dot) = try (bar.icon(), bar.title(width: 42), bar.closeButton())
+            #expect(bar.tabWidth == 120 && icon == normal.icon && title == normal.title)
+            #expect(dot == expectedDiff.statusDot)
         }
     }
 

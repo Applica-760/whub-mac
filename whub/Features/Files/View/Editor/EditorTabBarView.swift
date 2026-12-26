@@ -8,6 +8,7 @@ struct EditorTabBarView: View {
     @EnvironmentObject private var files: FilesStore
     let tabFocus: TabPaneFocus
     let editorID: String
+    var onToggleDiff: (FileLocation) -> Void = { _ in }
     let onShowPreview: (FileLocation) -> Void
 
     var body: some View {
@@ -27,9 +28,10 @@ struct EditorTabBarView: View {
                                     tabMenu: true,
                                     previewVisible: store.selectedTab == location && !store.isShowingDiff(location)
                                         && store.markdownPreviews.contains(location),
+                                    diffVisible: store.isShowingDiff(location),
                                     onAction: { action, location in
                                         if case .showPreview = action { onShowPreview(location) }
-                                    }, onShowDiff: { files.openDiff($0) })
+                                    }, onShowDiff: onToggleDiff)
             }
         ) { location, isSelected, actions in
             let isDiff = store.isShowingDiff(location)
@@ -41,7 +43,7 @@ struct EditorTabBarView: View {
                 isSelected: isSelected,
                 isTemporary: location == store.temporaryTab,
                 titleColor: tabTitleColor(for: location, isDiff: isDiff),
-                status: tabStatus(for: location, isDiff: isDiff),
+                status: tabStatus(for: location),
                 openAction: { store.open(location) },
                 action: actions.select,
                 closeAction: actions.close
@@ -59,8 +61,7 @@ struct EditorTabBarView: View {
         }
     }
 
-    private func tabStatus(for location: FileLocation, isDiff: Bool) -> (color: Color, label: String)? {
-        guard !isDiff else { return nil }
+    private func tabStatus(for location: FileLocation) -> (color: Color, label: String)? {
         switch location {
         case .local:
             guard let fileStore = store.local.fileStores[location] else { return nil }

@@ -54,7 +54,8 @@ final class ExplorerContextMenu: NSMenu {
     private let relativePath: String?
 
     init(location: FileLocation, isDirectory: Bool, basePath: String?, allowsActions: Bool = true,
-         allowsFileOperations: Bool = true, createsOnly: Bool = false, tabMenu: Bool = false, previewVisible: Bool = false,
+         allowsFileOperations: Bool = true, createsOnly: Bool = false, tabMenu: Bool = false,
+         previewVisible: Bool = false, diffVisible: Bool = false,
          onEdit: @escaping (ExplorerStore.NameEdit.Operation) -> Void = { _ in },
          onAction: @escaping (Action, FileLocation) -> Void = { _, _ in },
          onDownload: (() -> Void)? = nil,
@@ -84,6 +85,7 @@ final class ExplorerContextMenu: NSMenu {
         add(.copyRelativePath, enabled: relativePath != nil)
         addItem(.separator())
         add(.showDiff, enabled: !isDirectory)
+        if tabMenu && diffVisible { item(withTitle: "View Diffs")?.title = "Hide Diffs" }
         if fileActions {
             if case .remote = location, onDownload != nil { add(.download) }
             add(.rename)
