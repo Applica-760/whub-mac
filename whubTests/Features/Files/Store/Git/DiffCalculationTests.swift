@@ -17,7 +17,7 @@ struct DiffCalculationTests {
                 return 1
             }
         }
-        try await waitForGitTest { entered.withLock { $0 } }
+        try await waitUntil { entered.withLock { $0 } }
         var secondRequested = false
         let secondRan = Mutex(false)
         let second = Task {
@@ -27,13 +27,13 @@ struct DiffCalculationTests {
                 return 2
             }
         }
-        try await waitForGitTest { secondRequested }
+        try await waitUntil { secondRequested }
         var thirdRequested = false
         let third = Task {
             thirdRequested = true
             return try await calculation.run { 3 }
         }
-        try await waitForGitTest { thirdRequested }
+        try await waitUntil { thirdRequested }
         #expect(!secondRan.withLock { $0 })
         release.signal()
         #expect(await first.result.failure is CancellationError)
@@ -54,7 +54,7 @@ struct DiffCalculationTests {
                 return 1
             }
         }
-        try await waitForGitTest { entered.withLock { $0 } }
+        try await waitUntil { entered.withLock { $0 } }
         parent.cancel()
         release.signal()
         #expect(await parent.result.failure is CancellationError)

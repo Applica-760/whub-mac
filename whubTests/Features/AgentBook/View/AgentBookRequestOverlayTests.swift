@@ -235,7 +235,7 @@ struct AgentBookRequestOverlayTests {
         let book: AgentBookStore
         let backends: [TestAgentSession]
         let recorder: ResponseRecorder
-        let window: TabTestWindow
+        let window: TestKeyWindow
         let contentView: NSView
         let host: NSView
 
@@ -272,7 +272,7 @@ struct AgentBookRequestOverlayTests {
             .environmentObject(FilesStore())
             .environmentObject(connections)
             .environmentObject(servers))
-        let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 800),
+        let window = TestKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 800),
                                    styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let contentView = try #require(window.contentView)

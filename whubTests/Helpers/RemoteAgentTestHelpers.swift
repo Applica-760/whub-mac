@@ -23,9 +23,7 @@ final class RemoteAgentFixture {
         token = UUID().uuidString
         server = RemoteAgentTestServer(makeAdapter: makeAdapter)
         RemoteAgentTestProtocol.register(server, for: token)
-        container = try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
-                                       configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-        container.mainContext.autosaveEnabled = false
+        container = try testModelContainer()
         let baseURL = "http://remote.test:8081/\(token)/"
         host = try HostStore(context: container.mainContext).addRemote(
             name: "fixture", basePath: "/workspace", hostname: "unused", user: "test", identityFile: "",

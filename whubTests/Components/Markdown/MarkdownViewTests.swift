@@ -14,7 +14,7 @@ struct MarkdownViewTests {
         let host = NSHostingView(rootView: MarkdownView(source: source))
         host.frame = NSRect(x: 0, y: 0, width: 360, height: 160)
 
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return textView(in: host)?.string.isEmpty == false
         }
@@ -44,7 +44,7 @@ struct MarkdownViewTests {
             .environment(\.colorScheme, colorScheme))
         host.frame = NSRect(x: 0, y: 0, width: 600, height: 200)
 
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return textView(in: host)?.string == "Before let value = 1 and \u{FFFC} after\n"
         }
@@ -123,9 +123,9 @@ struct MarkdownViewTests {
         host.frame = NSRect(x: 0, y: 0, width: 600, height: 300)
         let expectedText = "Heading\n" + cells.flatMap { $0 }.joined(separator: "\n") + "\n\u{FFFC}\n"
 
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
-            return textViews(in: host).count == 2
+            return findViews(in: host, of: NSTextView.self).count == 2
         }
 
         let text = try #require(textView(in: host))
@@ -157,7 +157,7 @@ struct MarkdownViewTests {
         }
         #expect(text.string == expectedText)
         // MD-F-002 基準：コードは本文と別の表示領域に、末尾の改行まで保持して表示される
-        let code = try #require(textViews(in: host).first { $0 !== text })
+        let code = try #require(findViews(in: host, of: NSTextView.self).first { $0 !== text })
         #expect(code.string == "let x = 1\n")
         #expect(!code.isHiddenOrHasHiddenAncestor)
         let codeBounds = code.convert(code.bounds, to: text)
@@ -174,7 +174,7 @@ struct MarkdownViewTests {
         let source = (1...32).map { "Paragraph \($0)" }.joined(separator: "\n\n")
         let host = NSHostingView(rootView: MarkdownView(source: source))
         host.frame = NSRect(x: 0, y: 0, width: 600, height: 180)
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return textView(in: host)?.string.contains("Paragraph 32") == true
         }
@@ -202,7 +202,7 @@ struct MarkdownViewTests {
         }
 
         host.rootView = MarkdownView(source: source + "\n\n" + appended)
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             guard let currentText = textView(in: host)?.string else { return false }
             return !currentText.isEmpty && currentText != originalText
@@ -217,7 +217,7 @@ struct MarkdownViewTests {
 
         let initialLineCount = try appendedLineCount(in: afterContent)
         host.frame.size.width = 420
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             guard let width = textView(in: host)?.enclosingScrollView?.documentVisibleRect.width else { return false }
             return width < visible.width
@@ -253,14 +253,14 @@ struct MarkdownViewTests {
             return (ruleColor, background)
         }
 
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return textView(in: host)?.string.contains("Quoted text") == true
         }
         let light = try #require(renderedQuoteColors())
 
         host.rootView = MarkdownView(source: source).environment(\.colorScheme, .dark)
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             guard let current = renderedQuoteColors() else { return false }
             return current.rule != light.rule
@@ -296,7 +296,7 @@ struct MarkdownViewTests {
         """
         let host = NSHostingView(rootView: MarkdownView(source: source).environment(\.colorScheme, colorScheme))
         host.frame = NSRect(x: 0, y: 0, width: 600, height: 360)
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return textView(in: host)?.string.contains("After rule") == true
         }
@@ -354,6 +354,6 @@ struct MarkdownViewTests {
     }
 
     private func textView(in view: NSView) -> NSTextView? {
-        textViews(in: view).first
+        findViews(in: view, of: NSTextView.self).first
     }
 }

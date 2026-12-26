@@ -20,7 +20,7 @@ struct AppLayoutTests {
         window.setFrame(wideFrame, display: false)
         let content = try #require(window.contentView)
 
-        try await waitForEditorTest {
+        try await waitUntil {
             window.layoutIfNeeded()
             guard let sidebar = horizontalSplitHost(in: content, markerID: "sidebar"),
                   let inspector = horizontalSplitHost(in: content, markerID: "inspector"),
@@ -54,7 +54,7 @@ struct AppLayoutTests {
         try #require(inspectorHost.pane.frame.width == 1200)
 
         window.setFrame(NSRect(x: 0, y: 0, width: 1356, height: 1440), display: false)
-        let collapsedAt1356 = (try? await waitForEditorTest {
+        let collapsedAt1356 = (try? await waitUntil {
             window.layoutIfNeeded()
             return !state.showsInspector && detailView.bounds.width >= 200
         }) != nil
@@ -63,7 +63,7 @@ struct AppLayoutTests {
                 "width=1356 showsInspector=\(state.showsInspector) detail=\(detailView.bounds.width)")
 
         window.setFrame(NSRect(x: 0, y: 0, width: 1000, height: 1440), display: false)
-        let keptAt1000 = (try? await waitForEditorTest {
+        let keptAt1000 = (try? await waitUntil {
             window.layoutIfNeeded()
             return !state.showsInspector
                 && abs(sidebarHost.pane.frame.width + detailView.bounds.width - 1000) <= 4
@@ -74,7 +74,7 @@ struct AppLayoutTests {
                 "width=1000 showsInspector=\(state.showsInspector) sidebar=\(sidebarHost.pane.frame.width) detail=\(detailView.bounds.width)")
 
         window.setFrame(wideFrame, display: false)
-        let restoredAtWide = (try? await waitForEditorTest {
+        let restoredAtWide = (try? await waitUntil {
             window.layoutIfNeeded()
             return max(sidebarHost.split.bounds.width, inspectorHost.split.bounds.width) == wideFrame.width
                 && detailView.bounds.width >= 200

@@ -1,42 +1,9 @@
-import AppKit
-import Combine
-import SwiftData
-import SwiftUI
-import Testing
-import WhubCore
+import Foundation
 @testable import WhubAgent
 @testable import whub
 
-@MainActor
-func testEventually(_ condition: () -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now + .seconds(5)
-    while !condition() {
-        guard ContinuousClock.now < deadline else { return false }
-        try? await Task.sleep(for: .milliseconds(5))
-    }
-    return true
-}
-
 func testHistoryEntry(_ id: String = "thread-1", directory: String = FileManager.default.currentDirectoryPath) -> AgentHistoryEntry {
     AgentHistoryEntry(id: id, name: "History", preview: "Preview", directory: directory, updatedAt: Date(timeIntervalSince1970: 123))
-}
-
-@MainActor
-func testImage() throws -> NSImage {
-    let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2,
-        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
-    let image = NSImage(size: NSSize(width: 2, height: 2))
-    image.addRepresentation(bitmap)
-    return image
-}
-
-@MainActor
-func testExchange(_ prompt: String = "Question", answer: String = "Answer") -> whub.AgentExchange {
-    var exchange = whub.AgentExchange(input: [.text(prompt)])
-    exchange.outputs = [.message(whub.AgentMessage(id: "answer", role: .answer, title: "Answer", content: .markdown(answer), status: .completed))]
-    exchange.status = .completed
-    return exchange
 }
 
 @MainActor

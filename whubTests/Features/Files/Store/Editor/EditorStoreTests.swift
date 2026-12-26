@@ -17,7 +17,7 @@ struct EditorStoreTests {
         editor.remote.load(location, root: root, write: { _, _, _, text in text }) { _, _, _ in "saved" }
         editor.open(location)
         let file = try #require(editor.remote.fileStores[location])
-        try await waitForEditorTest { file.document != nil }
+        try await waitUntil { file.document != nil }
         let lock = editor.lockForFileOperation(location)
         #expect(file.isFileOperationLocked)
         #expect(file.document?.isFileOperationLocked == true)
@@ -54,13 +54,13 @@ struct EditorStoreTests {
         }
         editor.open(location)
         let remote = try #require(editor.remote.fileStores[location])
-        try await waitForEditorTest { remote.image != nil }
+        try await waitUntil { remote.image != nil }
         let original = try #require(remote.image)
         #expect(editor.selectedTab == location)
         #expect(remote.document?.isEditable == false && !remote.canSave)
         failure.setString("上限超過")
         remote.refresh()
-        try await waitForEditorTest { if case .failed = remote.state { return true }; return false }
+        try await waitUntil { if case .failed = remote.state { return true }; return false }
         #expect(remote.image === original)
         connection = nil
         editor.remote.synchronizeConnections()
@@ -69,7 +69,7 @@ struct EditorStoreTests {
         failure.setString("")
         connection = ObjectIdentifier(second)
         editor.remote.synchronizeConnections()
-        try await waitForEditorTest { if case .loaded = remote.state { return remote.image !== original }; return false }
+        try await waitUntil { if case .loaded = remote.state { return remote.image !== original }; return false }
         editor.close(location)
         #expect(editor.remote.fileStores[location] == nil)
     }
@@ -81,7 +81,7 @@ struct EditorStoreTests {
         let editor = RemoteEditorStore()
         editor.load(location, root: root, write: { _, _, _, text in text }, readImage: { _, _ in Data([0, 1]) }) { _, _, _ in "" }
         let remote = try #require(editor.fileStores[location])
-        try await waitForEditorTest { if case .failed = remote.state { return true }; return false }
+        try await waitUntil { if case .failed = remote.state { return true }; return false }
         #expect(remote.image == nil && remote.document == nil)
     }
 
@@ -117,29 +117,29 @@ struct EditorStoreTests {
         let connections = RemoteConnectionStore()
         let servers = RemoteServerStore(connections: connections)
         files.openMarkdownPreview(first, hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
+        try await waitUntil { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
         let document = try #require(editor.file(for: first))
         #expect(editor.selectedTab == first && editor.temporaryTab == nil)
         #expect(editor.markdownPreviews == [first])
         document.content = .text("# Unsaved")
         editor.setMarkdownPreviewVisible(false, for: first)
         files.openMarkdownPreview(first, hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
+        try await waitUntil { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
         #expect(editor.file(for: first) === document && document.hasUnsavedChanges)
         if case let .text(source) = document.content { #expect(source == "# Unsaved") }
         else { Issue.record("Markdown source must remain editable text") }
         files.openMarkdownPreview(second, hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
+        try await waitUntil { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
         #expect(editor.markdownPreviews == [first, second])
         editor.setMarkdownPreviewVisible(false, for: first)
         #expect(editor.markdownPreviews == [second])
         editor.close(second)
         #expect(editor.markdownPreviews.isEmpty)
         files.openMarkdownPreview(plain, hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
+        try await waitUntil { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
         #expect(!editor.tabs.contains(plain))
         files.openMarkdownPreview(binary, hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
+        try await waitUntil { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
         #expect(!editor.markdownPreviews.contains(binary))
     }
 
@@ -182,13 +182,13 @@ struct EditorStoreTests {
             disk = text
             return text
         }) { _, _, _ in disk }
-        try await waitForEditorTest { editor.remote.file(for: location) != nil }
+        try await waitUntil { editor.remote.file(for: location) != nil }
         let remote = try #require(editor.remote.fileStores[location])
         let file = try #require(remote.document)
         #expect(file.isEditable && file.saveAction != nil && file.canSave?() == true)
         edit(file, "submitted")
         let saving = Task { await remote.save() }
-        try await waitForEditorTest { gate.waiting }
+        try await waitUntil { gate.waiting }
         #expect(remote.isSaving && !remote.canSave)
         #expect(await remote.save() == false)
         #expect(await remote.confirmClose(choice: .discard) == false)
@@ -216,7 +216,7 @@ struct EditorStoreTests {
             disk = text
             return text
         }) { _, _, _ in disk }
-        try await waitForEditorTest { store.file(for: location) != nil }
+        try await waitUntil { store.file(for: location) != nil }
         let remote = try #require(store.fileStores[location])
         let file = try #require(remote.document)
         edit(file, "draft")
@@ -225,7 +225,7 @@ struct EditorStoreTests {
         #expect(disk == "external" && file.savedSource == "original")
         #expect(file.hasUnsavedChanges && remote.message != nil)
         remote.refresh()
-        try await waitForEditorTest { if case .loaded = remote.state { return true }; return false }
+        try await waitUntil { if case .loaded = remote.state { return true }; return false }
         #expect(file.textStorage.string == "draft" && file.hasUnsavedChanges)
         #expect(remote.message != nil)
     }
@@ -243,7 +243,7 @@ struct EditorStoreTests {
             if committed { disk = text }
             throw SSHError.disconnected
         }) { _, _, _ in disk }
-        try await waitForEditorTest { store.file(for: location) != nil }
+        try await waitUntil { store.file(for: location) != nil }
         let remote = try #require(store.fileStores[location])
         let file = try #require(remote.document)
         edit(file, "submitted")
@@ -253,7 +253,7 @@ struct EditorStoreTests {
         #expect(writes == 1)
         edit(file, "newer edit")
         remote.refresh()
-        try await waitForEditorTest { if case .loaded = remote.state { return remote.canSave }; return false }
+        try await waitUntil { if case .loaded = remote.state { return remote.canSave }; return false }
         #expect(file.textStorage.string == "newer edit" && file.hasUnsavedChanges)
         #expect(file.savedSource == (committed ? "submitted" : "original"))
         #expect(writes == 1)
@@ -273,7 +273,7 @@ struct EditorStoreTests {
         }
         editor.remote.load(other, root: root, write: { _, _, _, text in text }) { _, _, _ in "other" }
         editor.openTemporaryTab(location)
-        try await waitForEditorTest { editor.remote.file(for: location) != nil }
+        try await waitUntil { editor.remote.file(for: location) != nil }
         let remote = try #require(editor.remote.fileStores[location])
         let file = try #require(remote.document)
         edit(file, "submitted")
@@ -284,7 +284,7 @@ struct EditorStoreTests {
         editor.openTemporaryTab(other)
         #expect(editor.tabs == [location, other])
         remote.refresh()
-        try await waitForEditorTest { if case .loaded = remote.state { return true }; return false }
+        try await waitUntil { if case .loaded = remote.state { return true }; return false }
         #expect(file.textStorage.string == "original")
         #expect(remote.needsCloseConfirmation == (latest != "original"))
         if latest == "external" { #expect(!remote.canSave && remote.message != nil) }
@@ -303,7 +303,7 @@ struct EditorStoreTests {
         editor.remote.load(location, root: root, connection: { connection }, write: { _, _, _, text in text }) { _, _, _ in disk as String }
         editor.remote.load(other, root: root, write: { _, _, _, text in text }) { _, _, _ in "other" }
         editor.openTemporaryTab(location)
-        try await waitForEditorTest { editor.remote.file(for: location) != nil }
+        try await waitUntil { editor.remote.file(for: location) != nil }
         let remote = try #require(editor.remote.fileStores[location])
         let file = try #require(remote.document)
         edit(file, "draft")
@@ -316,7 +316,7 @@ struct EditorStoreTests {
         disk.setString("external")
         connection = ObjectIdentifier(second)
         editor.remote.synchronizeConnections()
-        try await waitForEditorTest { if case .loaded = remote.state { return true }; return false }
+        try await waitUntil { if case .loaded = remote.state { return true }; return false }
         #expect(file.textStorage.string == "draft" && file.savedSource == "original")
         #expect(remote.message != nil)
     }
@@ -331,7 +331,7 @@ struct EditorStoreTests {
             disk = text
             return text
         }) { _, _, _ in disk }
-        try await waitForEditorTest { store.file(for: location) != nil }
+        try await waitUntil { store.file(for: location) != nil }
         let remote = try #require(store.fileStores[location])
         let file = try #require(remote.document)
         edit(file, "e\u{301}")
@@ -352,7 +352,7 @@ struct EditorStoreTests {
             disk = text
             return text
         }) { _, _, _ in disk }
-        try await waitForEditorTest { store.file(for: location) != nil }
+        try await waitUntil { store.file(for: location) != nil }
         let remote = try #require(store.fileStores[location])
         let file = try #require(remote.document)
         edit(file, "日本語\nnext\n")
@@ -360,7 +360,7 @@ struct EditorStoreTests {
         #expect(disk.utf8.elementsEqual("\u{FEFF}日本語\r\nnext\r\n".utf8))
         #expect(!file.hasUnsavedChanges)
         remote.refresh()
-        try await waitForEditorTest { remote.canSave }
+        try await waitUntil { remote.canSave }
         #expect(!file.hasUnsavedChanges)
     }
 
@@ -381,7 +381,7 @@ struct EditorStoreTests {
             Issue.record("重複取得")
             return "wrong"
         }
-        try await waitForEditorTest { editor.remote.file(for: location) != nil }
+        try await waitUntil { editor.remote.file(for: location) != nil }
         let file = try #require(editor.remote.file(for: location))
         #expect(file.textStorage.string == "let 日本語 = 1\n")
         #expect(requests == 1)
@@ -394,7 +394,7 @@ struct EditorStoreTests {
         let renderer = NSHostingView(rootView: content)
         renderer.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
         renderer.layoutSubtreeIfNeeded()
-        try await waitForEditorTest { file.editorViews.views["remote"] != nil }
+        try await waitUntil { file.editorViews.views["remote"] != nil }
         let text = try #require(file.editorViews.views["remote"]?.documentView as? CodeTextView)
         #expect(text.isEditable)
         #expect(text.isSelectable)
@@ -405,7 +405,7 @@ struct EditorStoreTests {
         let other = otherRoot.appending("src/a.swift")
         editor.remote.load(other, root: otherRoot, write: { _, _, _, text in text }) { _, _, _ in "other" }
         editor.open(other)
-        try await waitForEditorTest { editor.remote.file(for: other) != nil }
+        try await waitUntil { editor.remote.file(for: other) != nil }
         #expect(editor.tabs == [location, other])
         #expect(editor.remote.file(for: other)?.textStorage.string == "other")
         editor.move(other, before: location)
@@ -431,15 +431,15 @@ struct EditorStoreTests {
             throw SSHError.disconnected
         }
         editor.openTemporaryTab(old)
-        try await waitForEditorTest { gate.waiting }
+        try await waitUntil { gate.waiting }
         editor.remote.load(next, root: root, write: { _, _, _, text in text }) { _, _, _ in "next" }
         editor.openTemporaryTab(next)
         #expect(editor.remote.states[old] == nil)
         editor.remote.load(old, root: root, write: { _, _, _, text in text }) { _, _, _ in "new" }
         editor.open(old)
-        try await waitForEditorTest { editor.remote.file(for: old) != nil }
+        try await waitUntil { editor.remote.file(for: old) != nil }
         gate.release()
-        try await waitForEditorTest { returned }
+        try await waitUntil { returned }
         #expect(editor.remote.file(for: old)?.textStorage.string == "new")
         #expect(editor.selectedTab == old)
         editor.close(old)
@@ -452,7 +452,7 @@ struct EditorStoreTests {
         let root = fixture.root()
         let file = root.appending("missing")
         store.load(file, root: root, write: { _, _, _, text in text }) { _, _, _ in throw SSHError.disconnected }
-        try await waitForEditorTest { if case .failed = store.states[file] { return true }; return false }
+        try await waitUntil { if case .failed = store.states[file] { return true }; return false }
         for location in [root.appending("../outside"), fixture.root(second: true).appending("file")] {
             store.load(location, root: root, write: { _, _, _, text in text }) { _, _, _ in
                 Issue.record("不正なルートで取得が実行された")
@@ -462,7 +462,7 @@ struct EditorStoreTests {
         }
         store.close(file)
         store.load(file, root: root, write: { _, _, _, text in text }) { _, _, _ in "" }
-        try await waitForEditorTest { store.file(for: file) != nil }
+        try await waitUntil { store.file(for: file) != nil }
         #expect(store.file(for: file)?.textStorage.string == "")
     }
 
@@ -484,19 +484,19 @@ struct EditorStoreTests {
             }
         }
         editor.open(location)
-        try await waitForEditorTest { editor.remote.file(for: location) != nil }
+        try await waitUntil { editor.remote.file(for: location) != nil }
         let file = try #require(editor.remote.file(for: location))
         editor.refresh()
-        try await waitForEditorTest { file.textStorage.string == "second" }
+        try await waitUntil { file.textStorage.string == "second" }
         #expect(editor.remote.file(for: location) === file)
         #expect(editor.selectedTab == location)
         #expect(file.isEditable)
         editor.refresh()
-        try await waitForEditorTest { if case .failed = editor.remote.states[location] { return true }; return false }
+        try await waitUntil { if case .failed = editor.remote.states[location] { return true }; return false }
         #expect(file.textStorage.string == "second")
         #expect(editor.remote.file(for: location) === file)
         editor.refresh()
-        try await waitForEditorTest { file.textStorage.string.isEmpty }
+        try await waitUntil { file.textStorage.string.isEmpty }
         #expect(reads == 4)
         editor.close(location)
         editor.refresh()
@@ -527,10 +527,10 @@ struct EditorStoreTests {
             }
             return "new session"
         }
-        try await waitForEditorTest { store.file(for: location) != nil }
+        try await waitUntil { store.file(for: location) != nil }
         let file = try #require(store.file(for: location))
         store.refresh()
-        try await waitForEditorTest { gate.waiting }
+        try await waitUntil { gate.waiting }
         session = nil
         store.synchronizeConnections()
         guard case .disconnected = store.states[location] else { Issue.record("切断状態が必要"); return }
@@ -539,9 +539,9 @@ struct EditorStoreTests {
         #expect(reads == 2)
         session = ObjectIdentifier(secondSession)
         store.synchronizeConnections()
-        try await waitForEditorTest { file.textStorage.string == "new session" }
+        try await waitUntil { file.textStorage.string == "new session" }
         gate.release()
-        try await waitForEditorTest { returned }
+        try await waitUntil { returned }
         #expect(file.textStorage.string == "new session")
         #expect(store.file(for: location) === file)
         store.synchronizeConnections()
@@ -566,12 +566,12 @@ struct EditorStoreTests {
             }
             return "latest"
         }
-        try await waitForEditorTest { gate.waiting }
+        try await waitUntil { gate.waiting }
         store.refresh()
-        try await waitForEditorTest { store.file(for: location)?.textStorage.string == "latest" }
+        try await waitUntil { store.file(for: location)?.textStorage.string == "latest" }
         store.close(location)
         gate.release()
-        try await waitForEditorTest { returned }
+        try await waitUntil { returned }
         #expect(store.states[location] == nil)
         #expect(store.file(for: location) == nil)
         store.refresh()
@@ -586,12 +586,12 @@ struct EditorStoreTests {
         let url = directory.appendingPathComponent("file.txt")
         try Data("original".utf8).write(to: url)
         let local = LocalFileStore(fileURL: url)
-        try await waitForEditorTest { !local.isLoading }
+        try await waitUntil { !local.isLoading }
         let document = local.document
         document.content = .text("my edits")
         try Data("external".utf8).write(to: url)
         local.checkForExternalChanges()
-        try await waitForEditorTest { local.diskMessage != nil }
+        try await waitUntil { local.diskMessage != nil }
         #expect(local.diskMessage != nil)
         #expect(document.hasUnsavedChanges)
         await #expect(throws: LocalFileStore.SaveError.self) { try await local.save() }
@@ -632,9 +632,9 @@ struct EditorStoreTests {
         let first = FileLocation.local(roots[0].appendingPathComponent("first.txt"))
         let second = FileLocation.local(roots[0].appendingPathComponent("second.txt"))
         files.open(first, hosts: [], connections: connections, servers: RemoteServerStore(connections: connections))
-        try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
+        try await waitUntil { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
         files.openTemporaryTab(second, hosts: [], connections: connections, servers: RemoteServerStore(connections: connections))
-        try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
+        try await waitUntil { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
         projectEditor.move(second, before: first)
         projectEditor.select(first)
         let document = try #require(projectEditor.local.fileStores[first])
@@ -646,7 +646,7 @@ struct EditorStoreTests {
         #expect(worktreeEditor.tabs.isEmpty)
         let worktreeFile = FileLocation.local(roots[1].appendingPathComponent("first.txt"))
         files.openTemporaryTab(worktreeFile, hosts: [], connections: connections, servers: RemoteServerStore(connections: connections))
-        try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
+        try await waitUntil { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
         let worktreeDocument = try #require(worktreeEditor.local.fileStores[worktreeFile])
         #expect(worktreeDocument.document.savedSource == roots[1].path)
         worktreeDocument.document.content = .text("unsaved worktree edit")
@@ -689,7 +689,7 @@ struct EditorStoreTests {
             return "first host project"
         }
         firstEditor.openTemporaryTab(firstFile)
-        try await waitForEditorTest { gate.waiting }
+        try await waitUntil { gate.waiting }
         for root in roots.dropFirst() {
             files.explorer.selectedLocation = root
             #expect(files.activeEditor !== firstEditor)
@@ -700,7 +700,7 @@ struct EditorStoreTests {
         }
         let lastEditor = files.activeEditor
         gate.release()
-        try await waitForEditorTest { firstEditor.file(for: firstFile) != nil }
+        try await waitUntil { firstEditor.file(for: firstFile) != nil }
         #expect(files.activeEditor === lastEditor)
         #expect(lastEditor.selectedTab == roots[2].appending("file.swift"))
         for root in roots {
@@ -729,7 +729,7 @@ struct EditorStoreTests {
         let connections = RemoteConnectionStore()
         let location = FileLocation.local(url)
         files.openTemporaryTab(location, hosts: [], connections: connections, servers: RemoteServerStore(connections: connections))
-        try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
+        try await waitUntil { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
         #expect(editor.remote.states.isEmpty)
         let localFile = try #require(editor.local.fileStores[location])
         let file = localFile.document
@@ -739,7 +739,7 @@ struct EditorStoreTests {
         file.content = .text("edited")
         #expect(file.hasUnsavedChanges)
         files.open(location, hosts: [], connections: connections, servers: RemoteServerStore(connections: connections))
-        try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
+        try await waitUntil { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
         #expect(editor.local.fileStores[location] === localFile)
         try await localFile.save()
         #expect(try String(contentsOf: url, encoding: .utf8) == "edited")

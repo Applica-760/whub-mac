@@ -262,7 +262,7 @@ struct ExplorerViewTests {
 
     @Test func markdownPreviewMenuTargetsAvailableMarkdownFiles() throws {
         let url = URL(fileURLWithPath: "/repo/notes.MD")
-        let container = try explorerTestModelContainer()
+        let container = try testModelContainer()
         let host = try HostStore(context: container.mainContext).addRemote(
             name: "server", basePath: "/repo", hostname: "unused", user: "test", identityFile: "")
         let remote = FileLocation.remote(hostID: host.persistentModelID, path: url.path)
@@ -364,7 +364,7 @@ struct ExplorerViewTests {
 
     @Test func contextMenuCopiesPathsAndOpensDiffsForClickedFiles() throws {
         let url = URL(fileURLWithPath: "/repo/src/file.swift")
-        let container = try explorerTestModelContainer()
+        let container = try testModelContainer()
         let host = try HostStore(context: container.mainContext).addRemote(
             name: "server", basePath: "/repo", hostname: "unused", user: "test", identityFile: "")
         let remote = FileLocation.remote(hostID: host.persistentModelID, path: url.path)
@@ -433,7 +433,7 @@ struct ExplorerViewTests {
 
     @Test func fileOperationsTargetClickedItemWhenAllowed() throws {
         let url = URL(fileURLWithPath: "/repo/page.HTML")
-        let container = try explorerTestModelContainer()
+        let container = try testModelContainer()
         let host = try HostStore(context: container.mainContext).addRemote(
             name: "server", basePath: "/repo", hostname: "unused", user: "test", identityFile: "")
         let remote = FileLocation.remote(hostID: host.persistentModelID, path: url.path)

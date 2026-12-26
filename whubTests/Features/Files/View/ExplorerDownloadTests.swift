@@ -11,7 +11,7 @@ struct ExplorerDownloadTests {
     // DL-F-002：ローカルの項目にはDownloadを表示しない。
     @Test(arguments: [false, true])
     func offersDownloadOnlyForRemoteItems(isDirectory: Bool) throws {
-        let container = try explorerTestModelContainer()
+        let container = try testModelContainer()
         let host = try HostStore(context: container.mainContext).addRemote(
             name: "server", basePath: "/repo", hostname: "unused", user: "test", identityFile: "")
         let url = URL(fileURLWithPath: "/repo/item", isDirectory: isDirectory)
@@ -68,7 +68,7 @@ struct ExplorerDownloadTests {
     }
 
     private func makeRemoteOutline() async throws -> (FileOutlineControl, FileLocation) {
-        let container = try explorerTestModelContainer()
+        let container = try testModelContainer()
         let host = try HostStore(context: container.mainContext).addRemote(
             name: "server", basePath: "/repo", hostname: "unused", user: "test", identityFile: "")
         let root = FileLocation.remote(hostID: host.persistentModelID, path: "/repo")

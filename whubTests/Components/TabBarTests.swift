@@ -23,7 +23,7 @@ struct TabBarTests {
         let editor = files.activeEditor
         editor.local.load(.local(url))
         editor.open(.local(url))
-        try await waitForEditorTest { editor.file(for: .local(url)) != nil }
+        try await waitUntil { editor.file(for: .local(url)) != nil }
 
         // TAB-F-012 基準：ローカル、リモート、Diffのそれぞれで120pt。
         let fileTitle: Data? = try await checkEditor(files) { bar in
@@ -36,7 +36,7 @@ struct TabBarTests {
         let location = root.appending(name)
         editor.remote.load(location, root: root, write: { _, _, _, text in text }) { _, _, _ in "saved" }
         editor.open(location)
-        try await waitForEditorTest { editor.file(for: location) != nil }
+        try await waitUntil { editor.file(for: location) != nil }
         try await checkEditor(files) { bar in
             #expect(bar.tabWidth == 120, "リモート \(name)")
             try bar.checkTitle(truncated: name != "a")
@@ -60,7 +60,7 @@ struct TabBarTests {
         store.selectedSession.showsBookmarks = false
         let page = store.selectedSession.page
         for try await _ in page.load(html: "<title>\(title)</title>") {}
-        try await waitForEditorTest { page.title == title }
+        try await waitUntil { page.title == title }
         // TAB-F-012 基準：ページのタイトルが長くてもBrowserのタブは120pt。
         try await checkBar(BrowserView().environmentObject(store), width: 600) { bar in
             #expect(bar.tabWidth == 120)
@@ -111,7 +111,7 @@ struct TabBarTests {
         let servers = RemoteServerStore(connections: connections)
         editor.remote.load(location, root: root, write: { _, _, _, text in text }) { _, _, _ in "saved" }
         editor.open(location)
-        try await waitForEditorTest { editor.file(for: location) != nil }
+        try await waitUntil { editor.file(for: location) != nil }
         let file = try #require(editor.file(for: location))
         file.content = .text("edited")
         try #require(file.hasUnsavedChanges)
@@ -160,7 +160,7 @@ struct TabBarTests {
         let location = root.appending("a.md")
         editor.remote.load(location, root: root, write: { _, _, _, text in text }) { _, _, _ in "saved" }
         editor.openTemporaryTab(location)
-        try await waitForEditorTest { editor.file(for: location) != nil }
+        try await waitUntil { editor.file(for: location) != nil }
         let file = try #require(editor.file(for: location))
         // TAB-F-014 基準：一時表示、確定、編集後の各状態で120pt。
         try await checkEditor(files) { bar in #expect(bar.tabWidth == 120, "一時表示") }
@@ -196,7 +196,7 @@ struct TabBarTests {
     }
 
     private func remoteRoot() throws -> FileLocation {
-        let container = try explorerTestModelContainer()
+        let container = try testModelContainer()
         let host = try HostStore(context: container.mainContext).addRemote(
             name: "server", basePath: "/repo", hostname: "unused", user: "test", identityFile: "")
         return .remote(hostID: host.persistentModelID, path: "/repo")
@@ -253,16 +253,16 @@ struct TabBarTests {
             layouts = $0.map(\.layout)
         })
         host.sizingOptions = []
-        let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 200),
+        let window = TestKeyWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 200),
                                    styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
         defer { window.contentView = nil; window.close() }
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
-            return tabTestViews(in: host, of: NSScrollView.self).contains { $0.documentView != nil }
+            return findViews(in: host, of: NSScrollView.self).contains { $0.documentView != nil }
         }
-        let scroll = try #require(tabTestViews(in: host, of: NSScrollView.self).first { $0.documentView != nil })
+        let scroll = try #require(findViews(in: host, of: NSScrollView.self).first { $0.documentView != nil })
         let document = try #require(scroll.documentView)
         return try check(Bar(scroll: scroll, document: document, layouts: layouts))
     }

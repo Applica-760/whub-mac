@@ -42,7 +42,7 @@ struct EditorViewTests {
         let files = FilesStore()
         let connections = RemoteConnectionStore()
         let servers = RemoteServerStore(connections: connections)
-        let database = try explorerTestModelContainer()
+        let database = try testModelContainer()
         let book = AgentBookStore(context: database.mainContext,
                                  runtime: AgentRuntime(makeAdapter: { _ in TestAgentSession() }), notify: { _ in })
         defer { book.disconnect() }
@@ -51,29 +51,29 @@ struct EditorViewTests {
         try Data("first file".utf8).write(to: firstURL)
         try Data("second file".utf8).write(to: secondURL)
         files.openTemporaryTab(.local(firstURL), hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
+        try await waitUntil { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
         let first = try #require(files.activeEditor.file(for: .local(firstURL)))
         let leftFocus = TabPaneFocus()
         let contentFocus = TabPaneFocus()
         let host = NSHostingView(rootView: WorkspaceEditorTestRoot(files: files, leftFocus: leftFocus, contentFocus: contentFocus)
             .environmentObject(book).environmentObject(connections).environmentObject(servers)
             .modelContainer(database))
-        let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 600),
+        let window = TestKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 600),
                                    styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.contentView = nil; window.close(); withExtendedLifetime(database) {} }
         window.contentView = host
-        try? await waitForEditorTest {
+        try? await waitUntil {
             host.layoutSubtreeIfNeeded()
             return !first.editorViews.views.isEmpty
         }
         try #require(!first.editorViews.views.isEmpty, "Initial file editor is displayed")
         files.explorer.selectedLocation = .local(directory)
         files.openTemporaryTab(.local(secondURL), hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
+        try await waitUntil { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
         #expect(files.activeEditor.selectedTab == .local(secondURL))
         let second = try #require(files.activeEditor.file(for: .local(secondURL)))
-        try? await waitForEditorTest {
+        try? await waitUntil {
             host.layoutSubtreeIfNeeded()
             return second.editorViews.views.values.contains { $0.documentView is CodeTextView }
         }
@@ -110,24 +110,24 @@ struct EditorViewTests {
             store.open(location)
             return location
         }
-        try await waitForEditorTest { store.local.fileStores.values.allSatisfy { !$0.isLoading } }
+        try await waitUntil { store.local.fileStores.values.allSatisfy { !$0.isLoading } }
         let documents = try locations.map { try #require(store.file(for: $0)) }
         let host = NSHostingView(rootView: EditorView().environmentObject(store)
             .environmentObject(files).environmentObject(files.git))
-        let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 650),
+        let window = TestKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 650),
                                    styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.contentView = nil; window.close() }
         window.contentView = host
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return window.firstResponder is CodeTextView
         }
         var editors: [CodeTextView] = []
 
         for (index, keyCode) in [18, 19, 20, 21, 23, 22, 26, 28, 25].enumerated() {
-            try sendTabTestKey(String(index + 1), code: UInt16(keyCode), to: window)
-            try await waitForEditorTest {
+            try sendCommandKey(String(index + 1), code: UInt16(keyCode), to: window)
+            try await waitUntil {
                 host.layoutSubtreeIfNeeded()
                 return store.selectedTab == locations[index]
                     && documents[index].editorViews.views.values.contains { $0.documentView === window.firstResponder }
@@ -140,8 +140,8 @@ struct EditorViewTests {
                 editor.insertText("X", replacementRange: editor.selectedRange())
             }
         }
-        try sendTabTestKey("1", code: 18, to: window)
-        try await waitForEditorTest {
+        try sendCommandKey("1", code: 18, to: window)
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return window.firstResponder === editors[0]
         }
@@ -150,12 +150,12 @@ struct EditorViewTests {
         #expect(documents[0].hasUnsavedChanges)
         editors[0].insertText("Y", replacementRange: editors[0].selectedRange())
         #expect(editors[0].string == "# FXYile 1")
-        try sendTabTestKey("9", code: 25, to: window)
-        try await waitForEditorTest {
+        try sendCommandKey("9", code: 25, to: window)
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return window.firstResponder === editors[8]
         }
-        try sendTabTestKey("w", code: 13, to: window)
+        try sendCommandKey("w", code: 13, to: window)
         #expect(store.tabs.count == 8)
         #expect(store.tabs.contains(try #require(store.selectedTab)))
         #expect(store.file(for: locations[8]) == nil)
@@ -163,11 +163,11 @@ struct EditorViewTests {
         #expect(documents[0].textStorage.string == "# FXYile 1")
         for location in locations.dropFirst().dropLast() { store.close(location) }
         try await #require(store.local.fileStores[locations[0]]).save()
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return window.firstResponder === editors[0]
         }
-        try sendTabTestKey("w", code: 13, to: window)
+        try sendCommandKey("w", code: 13, to: window)
         #expect(store.tabs.isEmpty && store.selectedTab == nil)
     }
 
@@ -182,7 +182,7 @@ struct EditorViewTests {
         let store = files.activeEditor
         let location = FileLocation.local(url)
         store.local.load(location)
-        try await waitForEditorTest { store.local.fileStores[location]?.isLoading == false }
+        try await waitUntil { store.local.fileStores[location]?.isLoading == false }
         store.open(location)
         let file = try #require(store.file(for: location))
         let window = EditorFocusTestWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 450),
@@ -200,7 +200,7 @@ struct EditorViewTests {
                 .environment(\.retainedPageActivity, activity))
         }
         coordinator.update(container, selection: 1, availablePages: [1, 2], isActive: true, rootView: root)
-        try await waitForEditorTest {
+        try await waitUntil {
             container.layoutSubtreeIfNeeded()
             return !file.editorViews.views.isEmpty
         }
@@ -227,7 +227,7 @@ struct EditorViewTests {
         text.setSelectedRange(NSRange(location: 0, length: 0))
         selectedPage = 1
         coordinator.update(container, selection: 1, availablePages: [1, 2], isActive: true, rootView: root)
-        try await waitForEditorTest { window.firstResponder === text }
+        try await waitUntil { window.firstResponder === text }
         #expect(text.selectedRange() == selection)
         let restoredOrigin = scroll.contentView.bounds.origin
         #expect(abs(restoredOrigin.x - origin.x) < 1)
@@ -256,7 +256,7 @@ struct EditorViewTests {
             try Data((0..<100).map { "line \($0) 日本語😀\n" }.joined().utf8).write(to: #require(location.localURL))
             files.explorer.selectedLocation = location
             files.activeEditor.local.load(location)
-            try await waitForEditorTest { files.activeEditor.local.fileStores[location]?.isLoading == false }
+            try await waitUntil { files.activeEditor.local.fileStores[location]?.isLoading == false }
             files.activeEditor.open(location)
             stores.append(files.activeEditor)
         }
@@ -274,7 +274,7 @@ struct EditorViewTests {
         let host = NSHostingView(rootView: root())
         window.contentView = host
         let firstFile = try #require(stores[0].file(for: locations[0]))
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return firstFile.editorViews.views.values.first?.documentView === window.firstResponder
                 && window.firstResponder is CodeTextView
@@ -295,7 +295,7 @@ struct EditorViewTests {
         #expect(firstFile.editorViews.positions[editorID]?.scrollOrigin == origin)
         host.rootView = root()
         let secondFile = try #require(stores[1].file(for: locations[1]))
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return secondFile.editorViews.views.values.first?.documentView === window.firstResponder
                 && window.firstResponder is CodeTextView
@@ -303,7 +303,7 @@ struct EditorViewTests {
         first.setSelectedRange(NSRange(location: 0, length: 0))
         files.explorer.selectedLocation = locations[0]
         host.rootView = root()
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return window.firstResponder === first
         }
@@ -347,7 +347,7 @@ struct EditorViewTests {
             host.frame = NSRect(x: index * 600, y: 0, width: 600, height: 300)
             window.contentView?.addSubview(host)
         }
-        try await waitForEditorTest {
+        try await waitUntil {
             [firstHost, secondHost, otherHost].forEach { $0.layoutSubtreeIfNeeded() }
             return first.editorViews.views.count == 2 && second.editorViews.views.count == 1
         }
@@ -382,7 +382,7 @@ struct EditorViewTests {
         let host = NSHostingView(rootView: TextView(state: file, editorID: "find", onEdit: {},
                                                          source: source, language: nil, hunks: []))
         host.frame = NSRect(x: 0, y: 0, width: 600, height: 300)
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return file.editorViews.views["find"] != nil
         }
@@ -409,7 +409,7 @@ struct EditorViewTests {
         let host = NSHostingView(rootView: TextView(state: file, editorID: "clip", onEdit: {},
                                                          source: file.textStorage.string, language: nil, hunks: []))
         host.frame = NSRect(x: 0, y: 0, width: 600, height: 300)
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return file.editorViews.views["clip"] != nil
         }
@@ -435,7 +435,7 @@ struct EditorViewTests {
         file.updateReadOnly(source: String(repeating: line, count: 1000))
         host.rootView = TextView(state: file, editorID: "clip", onEdit: {},
                                       source: file.textStorage.string, language: nil, hunks: [])
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return ruler.ruleThickness > oldThickness
         }
@@ -509,7 +509,7 @@ struct EditorViewTests {
             if let editor = view as? CodeTextView { return [editor] }
             return view.subviews.flatMap { editors(in: $0) }
         }
-        try await waitForEditorTest {
+        try await waitUntil {
             window.layoutIfNeeded()
             host.layoutSubtreeIfNeeded()
             return editors(in: host).count == 2
@@ -553,7 +553,7 @@ struct EditorViewTests {
         let click = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
                                                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         left.mouseDown(with: click)
-        try await waitForEditorTest {
+        try await waitUntil {
             window.layoutIfNeeded()
             host.layoutSubtreeIfNeeded()
             return left.diffLines?.contains(where: { $0.foldedRange != nil }) == false
@@ -597,7 +597,7 @@ struct EditorViewTests {
         let connections = RemoteConnectionStore()
         let location = FileLocation.local(url)
         files.open(location, hosts: [], connections: connections, servers: RemoteServerStore(connections: connections))
-        try await waitForEditorTest { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
+        try await waitUntil { files.activeEditor.local.fileStores.values.allSatisfy { !$0.isLoading } }
         let local = try #require(editor.local.fileStores[location])
         let document = local.document
         #expect(editor.file(for: location) === document)
@@ -606,11 +606,11 @@ struct EditorViewTests {
         text.fileStore = document
         #expect(text.validateMenuItem(NSMenuItem(title: "Save", action: #selector(CodeTextView.saveDocument(_:)), keyEquivalent: "s")))
         text.saveDocument(nil)
-        try await waitForEditorTest { !document.hasUnsavedChanges && !local.isSaving }
+        try await waitUntil { !document.hasUnsavedChanges && !local.isSaving }
         #expect(try Data(contentsOf: url) == bom + Data("second\r\n".utf8))
         #expect(!document.hasUnsavedChanges)
         try Data("updated externally".utf8).write(to: url)
-        try await waitForEditorTest { document.textStorage.string == "updated externally" }
+        try await waitUntil { document.textStorage.string == "updated externally" }
         #expect(local.diskMessage == nil)
         editor.close(location)
         #expect(editor.local.fileStores.isEmpty)

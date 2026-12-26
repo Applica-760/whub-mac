@@ -80,7 +80,7 @@ struct PDFPreviewViewTests {
         let content = NSHostingView(rootView: EditorView()
             .environmentObject(editor).environmentObject(files).environmentObject(files.git)
             .environmentObject(connections).environmentObject(servers).modelContainer(container))
-        let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+        let window = TestKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
                                    styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = content
@@ -91,10 +91,10 @@ struct PDFPreviewViewTests {
 
         func showsProgress() -> Bool {
             content.layoutSubtreeIfNeeded()
-            return !tabTestViews(in: content, of: NSProgressIndicator.self).isEmpty
+            return !findViews(in: content, of: NSProgressIndicator.self).isEmpty
         }
 
-        try await waitForEditorTest { PDFResponseProtocol.requests.withLock { $0.count == 1 } }
+        try await waitUntil { PDFResponseProtocol.requests.withLock { $0.count == 1 } }
         let initial = try #require(PDFResponseProtocol.requests.withLock { $0.first })
         // PDF-F-024 基準：応答を保留している間に進捗が表示される。
         #expect(await testEventually { showsProgress() })
@@ -107,7 +107,7 @@ struct PDFPreviewViewTests {
             return !reason.isEmpty && !showsProgress()
         })
         remote.refresh()
-        try await waitForEditorTest { PDFResponseProtocol.requests.withLock { $0.count == 2 } }
+        try await waitUntil { PDFResponseProtocol.requests.withLock { $0.count == 2 } }
         let retry = try #require(PDFResponseProtocol.requests.withLock { $0.last })
         // PDF-F-028 基準：同じPDFのリクエストが送られ、応答を待つ間は取得中に戻る。
         #expect(retry.request.url == initial.request.url)
@@ -136,7 +136,7 @@ struct PDFPreviewViewTests {
             retry.succeed(with: bytes)
 
             // PDF-F-021・023 基準：取得したPDFでも共通ビューアが破損・ロックを区別する。
-            try await waitForEditorTest { remote.pdfFile != nil }
+            try await waitUntil { remote.pdfFile != nil }
             let pdf = try #require(remote.pdfFile)
             guard case .unavailable(let message) = PDFPreviewContent(fileURL: pdf.url) else {
                 Issue.record("取得した閲覧不能PDFが文書として読み込まれた")

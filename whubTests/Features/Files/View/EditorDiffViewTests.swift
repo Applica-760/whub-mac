@@ -20,7 +20,7 @@ struct EditorDiffViewTests {
         let connections = RemoteConnectionStore()
         let servers = RemoteServerStore(connections: connections)
         files.open(location, hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest { editor.local.fileStores[location]?.isLoading == false }
+        try await waitUntil { editor.local.fileStores[location]?.isLoading == false }
         let file = try #require(editor.file(for: location))
 
         let window = DiffTestKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 450),
@@ -32,7 +32,7 @@ struct EditorDiffViewTests {
             .environmentObject(connections).environmentObject(servers)
             .environment(\.isRetainedPageActive, true))
         window.contentView = host
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return !file.editorViews.views.isEmpty
         }
@@ -45,7 +45,7 @@ struct EditorDiffViewTests {
         let origin = scroll.contentView.bounds.origin
 
         files.toggleDiff(hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             let editors = codeTextViews(in: host)
             return editors.count == 2 && editors.allSatisfy { !$0.isEditable }
@@ -54,7 +54,7 @@ struct EditorDiffViewTests {
         #expect(editor.tabs == [location] && editor.isShowingDiff(location))
 
         files.toggleDiff(hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return window.firstResponder === text
         }
@@ -83,7 +83,7 @@ struct EditorDiffViewTests {
         let connections = RemoteConnectionStore()
         let servers = RemoteServerStore(connections: connections)
         files.open(location, hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest { editor.local.fileStores[location]?.isLoading == false }
+        try await waitUntil { editor.local.fileStores[location]?.isLoading == false }
 
         func makeMenu(tabMenu: Bool) -> ExplorerContextMenu {
             ExplorerContextMenu(
@@ -121,19 +121,19 @@ struct EditorDiffViewTests {
         files.explorer.selectedLocation = .local(fixture.first)
         files.explorer.localTree.setRoot(fixture.first)
         files.git.setDiffEnabled(true)
-        try await waitForGitTest { files.git.diffChanges[fixture.firstFile] == .added }
+        try await waitUntil { files.git.diffChanges[fixture.firstFile] == .added }
         let editor = files.activeEditor
         let connections = RemoteConnectionStore()
         let servers = RemoteServerStore(connections: connections)
         files.open(location, hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest { editor.local.fileStores[location]?.isLoading == false }
+        try await waitUntil { editor.local.fileStores[location]?.isLoading == false }
 
         let diffHost = NSHostingView(rootView: ExplorerDiffView(
             git: files.git, editor: editor, focus: ExplorerFocusNavigation(),
             onOpenTemporaryTab: { _ in }, onOpen: { _ in }, onShowMarkdownPreview: { _ in }
         ))
         diffHost.frame = NSRect(x: 0, y: 0, width: 300, height: 300)
-        try await waitForEditorTest {
+        try await waitUntil {
             diffHost.layoutSubtreeIfNeeded()
             return tableView(in: diffHost)?.numberOfRows == 1
         }
@@ -150,7 +150,7 @@ struct EditorDiffViewTests {
         #expect(outline.selectedRow == 0)
 
         files.toggleDiff(hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest {
+        try await waitUntil {
             diffHost.layoutSubtreeIfNeeded()
             return diffTable.selectedRow == 0
         }
@@ -160,7 +160,7 @@ struct EditorDiffViewTests {
         #expect(outline.selectedRow == 0)
 
         files.toggleDiff(hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest {
+        try await waitUntil {
             diffHost.layoutSubtreeIfNeeded()
             return diffTable.selectedRow == -1
         }

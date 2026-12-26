@@ -5,10 +5,7 @@ import SwiftData
 @MainActor
 enum AgentBookTestHelpers {
     static func workspaceContainer(localBasePath: String? = nil) throws -> ModelContainer {
-        let container = try ModelContainer(
-            for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        let container = try testModelContainer(autosaveEnabled: true)
         if let localBasePath {
             container.mainContext.insert(LocalHost(name: "Local", basePath: localBasePath))
             try container.mainContext.save()

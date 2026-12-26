@@ -70,12 +70,12 @@ struct AgentBookViewTests {
             AgentBookTabMenu(store: book, isActive: true, isShortcutTarget: { targetsAgentBook })
             AgentBookView().environmentObject(book).environmentObject(FilesStore()).environmentObject(connections).environmentObject(servers)
         })
-        let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 900),
+        let window = TestKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 900),
                                    styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.contentView = nil; window.close() }
         window.contentView = host
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return window.firstResponder is NSTextView && tabs[8].store.isConnected
         }
@@ -94,7 +94,7 @@ struct AgentBookViewTests {
                 timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: key,
                 charactersIgnoringModifiers: key, isARepeat: false, keyCode: UInt16(keyCode)))
             #expect(host.performKeyEquivalent(with: event))
-            try await waitForEditorTest {
+            try await waitUntil {
                 host.layoutSubtreeIfNeeded()
                 return book.selectedTab === tabs[index] && tabs[index].store.isConnected
                     && (window.firstResponder as? NSTextView)?.string == "Seed \(index)"
@@ -102,10 +102,10 @@ struct AgentBookViewTests {
             let input = try #require(window.firstResponder as? NSTextView)
             inputs.append(input)
             input.insertText("Draft \(index)", replacementRange: NSRange(location: 0, length: input.string.utf16.count))
-            try await waitForEditorTest { tabs[index].store.draft.agentBookDraftText == "Draft \(index)" }
+            try await waitUntil { tabs[index].store.draft.agentBookDraftText == "Draft \(index)" }
         }
         book.select(tabs[0].id)
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return window.firstResponder === inputs[0]
         }
@@ -130,24 +130,24 @@ struct AgentBookViewTests {
         let servers = RemoteServerStore(connections: connections)
         let host = NSHostingView(rootView: AgentBookView()
             .environmentObject(book).environmentObject(FilesStore()).environmentObject(connections).environmentObject(servers))
-        let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 750),
+        let window = TestKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 750),
                                    styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.contentView = nil; window.close() }
         window.contentView = host
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return window.firstResponder is NSTextView && closing.store.isConnected
         }
 
-        try sendTabTestKey("w", code: 13, to: window)
-        try await waitForEditorTest { window.attachedSheet != nil }
+        try sendCommandKey("w", code: 13, to: window)
+        try await waitUntil { window.attachedSheet != nil }
         let sheet = try #require(window.attachedSheet)
         let content = try #require(sheet.contentView)
-        let confirm = try #require(tabTestViews(in: content, of: NSButton.self).first { $0.title == "タブを閉じる" })
+        let confirm = try #require(findViews(in: content, of: NSButton.self).first { $0.title == "タブを閉じる" })
         confirm.performClick(nil)
 
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return book.selectedTabID != closing.id && window.attachedSheet == nil
                 && window.firstResponder is NSTextView
@@ -162,7 +162,7 @@ struct AgentBookViewTests {
             #expect(book.selectedTab === first && input.string == "keep")
         }
         input.insertText("x", replacementRange: NSRange(location: input.string.utf16.count, length: 0))
-        try await waitForEditorTest { book.selectedTab.store.draft.agentBookDraftText == (tabCount == 1 ? "x" : "keepx") }
+        try await waitUntil { book.selectedTab.store.draft.agentBookDraftText == (tabCount == 1 ? "x" : "keepx") }
     }
 
     @Test func tailUpdateDoesNotLayOutUnchangedFrontPages() throws {
@@ -441,7 +441,7 @@ struct AgentBookViewTests {
         window.isReleasedWhenClosed = false
         defer { window.contentView = nil; window.close() }
         window.contentView = host
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return window.firstResponder is NSTextView && book.selectedTab.store.isConnected
         }
@@ -457,7 +457,7 @@ struct AgentBookViewTests {
         #expect(scroll.convert(scroll.bounds, to: nil).minY >= 44)
         input.insertText(Array(repeating: "long error", count: 80).joined(separator: "\n"),
                          replacementRange: NSRange(location: 0, length: input.string.utf16.count))
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return scroll.contentSize.height > 150 && input.frame.height > scroll.contentSize.height * 2
         }
@@ -483,7 +483,7 @@ struct AgentBookViewTests {
         window.isReleasedWhenClosed = false
         defer { window.contentView = nil; window.close() }
         window.contentView = host
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return focus.inputView?.enclosingScrollView?.contentSize.height ?? 0 > 100
         }
@@ -495,7 +495,7 @@ struct AgentBookViewTests {
         #expect(abs(scroll.contentSize.height - maximumHeight) <= 1)
         let longDraft = Array(repeating: "error line", count: 80).joined(separator: "\n")
         input.insertText(longDraft, replacementRange: NSRange(location: 0, length: input.string.utf16.count))
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return input.frame.height > maximumHeight * 4
         }
@@ -507,7 +507,7 @@ struct AgentBookViewTests {
 
         store.draft = [.text(String(repeating: "long error message ", count: 200))]
         window.setContentSize(NSSize(width: 400, height: 550))
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return input.string == store.draft.agentBookDraftText && input.frame.height > maximumHeight * 2
         }
@@ -515,14 +515,14 @@ struct AgentBookViewTests {
         #expect(focus.inputView === input)
 
         store.draft = [.text("short")]
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return input.string == "short" && scroll.contentSize.height < lineHeight * 2
         }
         #expect(scroll.contentView.bounds.minY == 0)
 
         window.setContentSize(NSSize(width: 1400, height: 550))
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return scroll.frame.width > 700
         }
@@ -619,6 +619,14 @@ private func testKey(_ window: NSWindow, code: UInt16, characters: String = "\r"
     try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
         timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: characters,
         charactersIgnoringModifiers: characters, isARepeat: isRepeat, keyCode: code))
+}
+
+@MainActor
+private func testExchange(_ prompt: String = "Question", answer: String = "Answer") -> whub.AgentExchange {
+    var exchange = whub.AgentExchange(input: [.text(prompt)])
+    exchange.outputs = [.message(whub.AgentMessage(id: "answer", role: .answer, title: "Answer", content: .markdown(answer), status: .completed))]
+    exchange.status = .completed
+    return exchange
 }
 
 private final class AgentBookTestKeyWindow: NSWindow {

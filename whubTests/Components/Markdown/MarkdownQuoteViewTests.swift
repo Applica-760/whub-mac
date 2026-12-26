@@ -13,12 +13,12 @@ struct MarkdownQuoteViewTests {
         let source = "Before quote\n\n> \(firstParagraph)\n>\n> \(lastParagraph)\n\nAfter quote"
         let host = NSHostingView(rootView: MarkdownView(source: source).environment(\.colorScheme, colorScheme))
         host.frame = NSRect(x: 0, y: 0, width: 500, height: 300)
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
-            return textViews(in: host).first?.string.contains("After quote") == true
+            return findViews(in: host, of: NSTextView.self).first?.string.contains("After quote") == true
         }
 
-        let text = try #require(textViews(in: host).first)
+        let text = try #require(findViews(in: host, of: NSTextView.self).first)
         let rendered = text.string as NSString
         let first = rendered.range(of: firstParagraph)
         let last = rendered.range(of: lastParagraph)

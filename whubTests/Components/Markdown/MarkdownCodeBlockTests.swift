@@ -11,12 +11,12 @@ struct MarkdownCodeBlockTests {
         let host = NSHostingView(rootView: MarkdownCodeBlock(code: code))
         host.frame = NSRect(x: 0, y: 0, width: 320, height: 160)
 
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
-            return textViews(in: host).contains { $0.string == code }
+            return findViews(in: host, of: NSTextView.self).contains { $0.string == code }
         }
 
-        let text = try #require(textViews(in: host).first { $0.string == code })
+        let text = try #require(findViews(in: host, of: NSTextView.self).first { $0.string == code })
         let scroll = try #require(text.enclosingScrollView)
         let manager = try #require(text.layoutManager)
         let container = try #require(text.textContainer)

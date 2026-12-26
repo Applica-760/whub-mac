@@ -49,11 +49,11 @@ struct TerminalViewTests {
         activity.setActive(true)
         let host = NSHostingView(rootView: LocalTerminalView(terminal: terminal)
             .environment(\.retainedPageActivity, activity))
-        let window = TabTestWindow(contentRect: terminal.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        let window = TestKeyWindow(contentRect: terminal.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.contentView = nil; window.close() }
         window.contentView = host
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return terminal.window === window
         }
@@ -85,12 +85,12 @@ struct TerminalViewTests {
             })
         }
         let host = NSHostingView(rootView: root(true))
-        let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 650),
+        let window = TestKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 650),
                                    styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.contentView = nil; window.close() }
         window.contentView = host
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return window.firstResponder === store.selectedSession?.terminal
         }
@@ -121,19 +121,19 @@ struct TerminalViewTests {
         let sessions = store.sessions
         sessions[0].terminal.feed(text: "retained output")
         let host = NSHostingView(rootView: TerminalView(store: store))
-        let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 650),
+        let window = TestKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 650),
                                    styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.contentView = nil; window.close() }
         window.contentView = host
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return window.firstResponder === sessions[8].terminal
         }
 
         for (index, keyCode) in [18, 19, 20, 21, 23, 22, 26, 28, 25].enumerated() {
-            try sendTabTestKey(String(index + 1), code: UInt16(keyCode), to: window)
-            try await waitForEditorTest {
+            try sendCommandKey(String(index + 1), code: UInt16(keyCode), to: window)
+            try await waitUntil {
                 host.layoutSubtreeIfNeeded()
                 return store.selectedSession === sessions[index] && window.firstResponder === sessions[index].terminal
             }
@@ -141,8 +141,8 @@ struct TerminalViewTests {
             input.insertText(String(index), replacementRange: NSRange(location: NSNotFound, length: 0))
             #expect(input.received == String(index))
         }
-        try sendTabTestKey("1", code: 18, to: window)
-        try await waitForEditorTest {
+        try sendCommandKey("1", code: 18, to: window)
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return window.firstResponder === sessions[0].terminal
         }
@@ -153,8 +153,8 @@ struct TerminalViewTests {
         store.move(sessions[8].id, before: sessions[0].id)
         host.layoutSubtreeIfNeeded()
         await Task.yield()
-        try sendTabTestKey("1", code: 18, to: window)
-        try await waitForEditorTest {
+        try sendCommandKey("1", code: 18, to: window)
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return store.selectedSession === sessions[8] && window.firstResponder === sessions[8].terminal
         }
@@ -184,17 +184,17 @@ struct TerminalViewTests {
         if tabCount == 2 { store.add() }
         let closing = try #require(store.selectedSession)
         let host = NSHostingView(rootView: TerminalView(store: store))
-        let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 650),
+        let window = TestKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 650),
                                    styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.contentView = nil; window.close() }
         window.contentView = host
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return window.firstResponder === closing.terminal
         }
 
-        try sendTabTestKey("w", code: 13, to: window)
+        try sendCommandKey("w", code: 13, to: window)
 
         try #require(store.selectedSessionID != closing.id)
         #expect(store.sessions.count == 1)
@@ -209,7 +209,7 @@ struct TerminalViewTests {
             #expect(selected === first)
             #expect(input.received == "draft")
         }
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return window.firstResponder === input && closing.terminal.window == nil
         }
@@ -238,49 +238,49 @@ struct TerminalViewTests {
             .environmentObject(FilesStore())
             .environmentObject(connections)
             .environmentObject(RemoteServerStore(connections: connections)))
-        let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 750),
+        let window = TestKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 750),
                                    styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.contentView = nil; window.close() }
         window.contentView = host
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return terminal.selectedSession?.terminal.window === window && book.selectedTab.store.isConnected
         }
         #expect(window.makeFirstResponder(terminal.selectedSession?.terminal))
         CreateTab.perform(in: window)
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return terminal.sessions.count == 2 && window.firstResponder === terminal.selectedSession?.terminal
         }
         #expect(book.tabs.count == 1)
 
-        let input = try #require(tabTestViews(in: host, of: NSTextView.self).first {
+        let input = try #require(findViews(in: host, of: NSTextView.self).first {
             $0.isEditable && !$0.isHiddenOrHasHiddenAncestor
         })
         #expect(window.makeFirstResponder(input))
         CreateTab.perform(in: window)
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return book.tabs.count == 2 && book.selectedTab.store.isConnected
                 && window.firstResponder is NSTextView && window.firstResponder !== input
         }
         #expect(terminal.sessions.count == 2)
 
-        try sendTabTestKey("w", code: 13, to: window)
-        try await waitForEditorTest { window.attachedSheet != nil }
+        try sendCommandKey("w", code: 13, to: window)
+        try await waitUntil { window.attachedSheet != nil }
         CreateTab.perform(in: window)
         #expect(book.tabs.count == 2 && terminal.sessions.count == 2)
         let sheet = try #require(window.attachedSheet)
         let content = try #require(sheet.contentView)
-        let cancel = try #require(tabTestViews(in: content, of: NSButton.self)
+        let cancel = try #require(findViews(in: content, of: NSButton.self)
             .first { $0.title == "キャンセル" })
         cancel.performClick(nil)
-        try await waitForEditorTest { window.attachedSheet == nil }
+        try await waitUntil { window.attachedSheet == nil }
 
         #expect(window.makeFirstResponder(terminal.selectedSession?.terminal))
         CreateTab.perform(in: window)
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return terminal.sessions.count == 3 && window.firstResponder === terminal.selectedSession?.terminal
         }
@@ -308,27 +308,27 @@ struct TerminalViewTests {
             return store
         }
         let host = NSHostingView(rootView: TerminalOwnershipTestRoot(selection: selection, makeStore: makeStore))
-        let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 650),
+        let window = TestKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 650),
                                    styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.contentView = nil; window.close() }
         window.contentView = host
         window.makeKey()
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return sessions.count == 1 && window.firstResponder === sessions[0].terminal
         }
         #expect(directories == ["/first"])
         try hosts.editLocal(local, name: "local", basePath: "/second")
         CreateTab.perform(in: window)
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return sessions.count == 2 && window.firstResponder === sessions[1].terminal
         }
         #expect(directories == ["/first", "/second"])
 
         let other = NSTextView(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
-        let otherWindow = TabTestWindow(contentRect: other.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        let otherWindow = TestKeyWindow(contentRect: other.frame, styleMask: [.titled], backing: .buffered, defer: false)
         otherWindow.isReleasedWhenClosed = false
         defer { otherWindow.contentView = nil; otherWindow.close() }
         otherWindow.contentView = other
@@ -337,21 +337,21 @@ struct TerminalViewTests {
         #expect(sessions.count == 2)
 
         selection.showsTerminal = false
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return sessions[1].terminal.isHiddenOrHasHiddenAncestor
         }
         CreateTab.perform(in: window)
         #expect(sessions.count == 2)
         selection.showsTerminal = true
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return window.firstResponder === sessions[1].terminal && !sessions[1].terminal.isHiddenOrHasHiddenAncestor
         }
         #expect(creations == 1)
         #expect(directories == ["/first", "/second"])
         CreateTab.perform(in: window)
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
             return sessions.count == 3 && window.firstResponder === sessions[2].terminal
         }

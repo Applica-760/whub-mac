@@ -119,14 +119,14 @@ struct CodeHighlighterTests {
             .init(source: file.textStorage.string, language: "swift", dark: false, diffLines: nil)
         }
         coordinator.highlight(request(), state: file, textView: view)
-        try await waitForEditorTest { coordinator.highlighted == request() }
+        try await waitUntil { coordinator.highlighted == request() }
         view.setSelectedRange(NSRange(location: 4, length: 0))
         view.insertText("x", replacementRange: view.selectedRange())
         coordinator.highlight(request(), state: file, textView: view)
         view.insertText("y", replacementRange: view.selectedRange())
         coordinator.highlight(request(), state: file, textView: view)
         let source = file.textStorage.string, selection = view.selectedRange()
-        try await waitForEditorTest { coordinator.highlighted == request() }
+        try await waitUntil { coordinator.highlighted == request() }
         #expect(file.textStorage.string == source)
         #expect(view.selectedRange() == selection)
         #expect(file.undoManager.canUndo)
@@ -143,7 +143,7 @@ struct CodeHighlighterTests {
         #expect(coordinator.highlighted == nil)
         view.unmarkText()
         coordinator.highlight(request(), state: file, textView: view)
-        try await waitForEditorTest { coordinator.highlighted == request() }
+        try await waitUntil { coordinator.highlighted == request() }
         coordinator.cancelHighlight()
     }
 }

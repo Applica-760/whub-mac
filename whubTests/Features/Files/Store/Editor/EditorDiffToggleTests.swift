@@ -20,7 +20,7 @@ struct EditorDiffToggleTests {
 
         files.open(first, hosts: [], connections: connections, servers: servers)
         files.open(second, hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest { editor.local.fileStores.values.allSatisfy { !$0.isLoading } }
+        try await waitUntil { editor.local.fileStores.values.allSatisfy { !$0.isLoading } }
         editor.select(first)
 
         files.toggleDiff(hosts: [], connections: connections, servers: servers)
@@ -38,7 +38,7 @@ struct EditorDiffToggleTests {
         let remoteFile = remoteRoot.appending("remote.swift")
         editor.remote.load(remoteFile, root: remoteRoot, write: { _, _, _, text in text }) { _, _, _ in "saved" }
         editor.open(remoteFile)
-        try await waitForEditorTest { editor.file(for: remoteFile) != nil }
+        try await waitUntil { editor.file(for: remoteFile) != nil }
 
         files.toggleDiff(hosts: [], connections: connections, servers: servers)
         // DIFF-F-001 基準：リモートでもタブを増やさず同一タブのまま差分表示へ切り替わる。
@@ -65,7 +65,7 @@ struct EditorDiffToggleTests {
         let editor = files.activeEditor
 
         files.openMarkdownPreview(note, hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest { editor.local.fileStores[note]?.isLoading == false }
+        try await waitUntil { editor.local.fileStores[note]?.isLoading == false }
         let document = try #require(editor.file(for: note))
         document.content = .text("# Unsaved\n")
 
@@ -79,7 +79,7 @@ struct EditorDiffToggleTests {
         #expect(editor.markdownPreviews.contains(note))
 
         files.openTemporaryTab(temp, hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest { editor.local.fileStores[temp]?.isLoading == false }
+        try await waitUntil { editor.local.fileStores[temp]?.isLoading == false }
         files.toggleDiff(hosts: [], connections: connections, servers: servers)
         // DIFF-F-005 基準：一時タブは差分表示中も通常復帰後も一時タブのまま維持される。
         #expect(editor.isShowingDiff(temp) && editor.temporaryTab == temp)
@@ -88,7 +88,7 @@ struct EditorDiffToggleTests {
 
         editor.close(temp)
         editor.close(note, choice: .discard)
-        try await waitForEditorTest { editor.tabs.isEmpty }
+        try await waitUntil { editor.tabs.isEmpty }
     }
 
     // DIFF-F-006：通常表示で開いているファイルに対して差分を開く操作を行っても別タブを作らず、既存タブを選択して差分表示へ切り替える。
@@ -105,7 +105,7 @@ struct EditorDiffToggleTests {
         let editor = files.activeEditor
 
         files.open(opened, hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest { editor.local.fileStores[opened]?.isLoading == false }
+        try await waitUntil { editor.local.fileStores[opened]?.isLoading == false }
 
         files.openDiff(opened)
         // DIFF-F-006 基準：既存通常タブに対して差分オープンしても分裂せず差分表示へ切り替わる。
@@ -122,7 +122,7 @@ struct EditorDiffToggleTests {
         #expect(editor.local.fileStores[unopened] == nil)
 
         files.toggleDiff(hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest { editor.local.fileStores[unopened]?.isLoading == false }
+        try await waitUntil { editor.local.fileStores[unopened]?.isLoading == false }
         // DIFF-F-008 基準：通常表示へ切り替えたタイミングで初めて本文を読み込む。
         #expect(!editor.isShowingDiff(unopened))
         #expect(editor.file(for: unopened)?.savedSource == "unopened\n")
@@ -140,7 +140,7 @@ struct EditorDiffToggleTests {
         let editor = files.activeEditor
 
         files.open(location, hosts: [], connections: connections, servers: servers)
-        try await waitForEditorTest { editor.local.fileStores[location]?.isLoading == false }
+        try await waitUntil { editor.local.fileStores[location]?.isLoading == false }
         try #require(editor.file(for: location)).content = .text("unsaved\n")
         files.toggleDiff(hosts: [], connections: connections, servers: servers)
 
@@ -154,7 +154,7 @@ struct EditorDiffToggleTests {
         #expect(editor.file(for: location)?.hasUnsavedChanges == true)
 
         editor.close(location, choice: .discard)
-        try await waitForEditorTest { editor.tabs.isEmpty }
+        try await waitUntil { editor.tabs.isEmpty }
         // DIFF-F-009 基準：破棄を選んで閉じると本文ストア・差分ストアの両方が解放される。
         #expect(editor.local.fileStores[location] == nil)
         #expect(editor.local.diffStores[url.standardizedFileURL] == nil)
@@ -181,7 +181,7 @@ struct EditorDiffToggleTests {
     }
 
     private func makeRemoteRoot() throws -> FileLocation {
-        let container = try explorerTestModelContainer()
+        let container = try testModelContainer()
         let host = try HostStore(context: container.mainContext).addRemote(
             name: "server", basePath: "/repo", hostname: "unused", user: "test", identityFile: "")
         return .remote(hostID: host.persistentModelID, path: "/repo")

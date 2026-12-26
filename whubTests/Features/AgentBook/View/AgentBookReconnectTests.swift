@@ -125,13 +125,13 @@ struct AgentBookReconnectTests {
         #expect(otherHostTab.store.isConnected)
     }
 
-    private func mount(book: AgentBookStore, fixture: RemoteAgentFixture) -> (TabTestWindow, NSView) {
+    private func mount(book: AgentBookStore, fixture: RemoteAgentFixture) -> (TestKeyWindow, NSView) {
         let hostView = NSHostingView(rootView: AgentBookView()
             .environmentObject(book)
             .environmentObject(FilesStore())
             .environmentObject(fixture.connections)
             .environmentObject(fixture.servers))
-        let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 900),
+        let window = TestKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 900),
                                    styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = hostView

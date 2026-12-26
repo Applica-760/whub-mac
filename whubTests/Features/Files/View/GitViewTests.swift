@@ -14,18 +14,18 @@ struct GitViewTests {
         let files = FilesStore()
         files.git.setRoot(fixture.first)
         files.git.refresh()
-        try await waitForGitTest { files.git.isRepository }
+        try await waitUntil { files.git.isRepository }
         #expect(files.git.headTree == nil)
         let location = FileLocation.local(fixture.firstFile)
         files.open(location, hosts: [], connections: RemoteConnectionStore(), servers: RemoteServerStore(connections: RemoteConnectionStore()))
-        try await waitForGitTest { files.activeEditor.file(for: location) != nil }
+        try await waitUntil { files.activeEditor.file(for: location) != nil }
         let document = try #require(files.activeEditor.file(for: location))
         let host = NSHostingView(rootView: EditorView()
             .environmentObject(files).environmentObject(files.activeEditor).environmentObject(files.git))
         host.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
         host.layoutSubtreeIfNeeded()
         defer { withExtendedLifetime(host) {} }
-        try await waitForGitTest {
+        try await waitUntil {
             document.editorViews.views.values.contains {
                 ($0.verticalRulerView as? LineNumberRulerView)?.hunks.isEmpty == false
             }
@@ -37,8 +37,8 @@ struct GitViewTests {
         files.git.handleFileChanges(.changed([
             .init(path: fixture.first.appendingPathComponent(".git/HEAD").path, flags: 0)
         ]), worktreeChanged: false, root: fixture.first)
-        try await waitForGitTest { files.git.headTree != nil }
-        try await waitForGitTest { ruler.hunks.isEmpty }
+        try await waitUntil { files.git.headTree != nil }
+        try await waitUntil { ruler.hunks.isEmpty }
         #expect(files.activeEditor.local.fileStores[location]?.diskRevision == diskRevision)
         files.activeEditor.close(location)
     }

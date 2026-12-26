@@ -148,10 +148,10 @@ struct AgentBookResponseViewTests {
         #expect(sent.first?.1 == .answers(["q1": "A", "q2": "B"]))
     }
 
-    private func makeExchangeWindow(store: AgentStore) throws -> (TabTestWindow, NSView, NSTextView) {
+    private func makeExchangeWindow(store: AgentStore) throws -> (TestKeyWindow, NSView, NSTextView) {
         let focus = AgentBookFocus()
         var spread = 0
-        let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+        let window = TestKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
                                    styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let otherEditor = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 40))

@@ -26,7 +26,7 @@ struct LocalFileStoreTests {
 
         let file = LocalFileStore(fileURL: url)
         defer { file.stop() }
-        try await waitForEditorTest { !file.isLoading }
+        try await waitUntil { !file.isLoading }
 
         // PDF-F-001 基準：UTF-8に変換できるPDFも非テキストの表示経路に渡る。
         guard case .binary = file.document.content else {
@@ -45,13 +45,13 @@ struct LocalFileStoreTests {
         let queue = DispatchQueue(label: "test.file-save")
         let file = LocalFileStore(fileURL: link, io: LocalFileIO(queue: queue))
         defer { file.stop() }
-        try await waitForEditorTest { !file.isLoading }
+        try await waitUntil { !file.isLoading }
         file.document.content = .text("first edit\n")
         queue.suspend()
         var suspended = true
         defer { if suspended { queue.resume() } }
         let save = Task { await file.confirmClose(choice: .save) }
-        try await waitForEditorTest { file.isSaving }
+        try await waitUntil { file.isSaving }
         file.document.content = .text("later edit\n")
         queue.resume(); suspended = false
         #expect(await save.value == false)
@@ -72,13 +72,13 @@ struct LocalFileStoreTests {
         let queue = DispatchQueue(label: "test.file-adopt")
         let file = LocalFileStore(fileURL: url, io: LocalFileIO(queue: queue))
         defer { file.stop() }
-        try await waitForEditorTest { !file.isLoading }
+        try await waitUntil { !file.isLoading }
         try Data("external".utf8).write(to: url)
         queue.suspend()
         var suspended = true
         defer { if suspended { queue.resume() } }
         let adopt = Task { try await file.adoptLatest() }
-        try await waitForEditorTest { file.isSaving }
+        try await waitUntil { file.isSaving }
         file.document.content = .text("new edit")
         queue.resume(); suspended = false
         await #expect(throws: LocalFileStore.SaveError.self) { try await adopt.value }
@@ -108,7 +108,7 @@ struct LocalFileStoreTests {
         try Data("original".utf8).write(to: url)
         let file = LocalFileStore(fileURL: url)
         defer { file.stop() }
-        try await waitForEditorTest { !file.isLoading }
+        try await waitUntil { !file.isLoading }
         let text = MarkedTextView()
         let scroll = NSScrollView()
         scroll.documentView = text
@@ -116,13 +116,13 @@ struct LocalFileStoreTests {
         text.marked = true
         try Data("external".utf8).write(to: url)
         file.checkForExternalChanges()
-        try await waitForEditorTest { file.diskMessage != nil }
+        try await waitUntil { file.diskMessage != nil }
         #expect(file.document.savedSource == "original")
         // A second disk read would fail; committing input must use the already observed content.
         try FileManager.default.removeItem(at: url)
         text.marked = false
         file.document.onContentChange?()
-        try await waitForEditorTest { file.document.savedSource == "external" }
+        try await waitUntil { file.document.savedSource == "external" }
         #expect(file.diskMessage == nil)
     }
 }

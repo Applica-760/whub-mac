@@ -1,15 +1,8 @@
 import Foundation
 
-@MainActor
-func waitForGitTest(_ condition: () -> Bool) async throws {
-    let deadline = ContinuousClock.now + .seconds(5)
-    while !condition() {
-        guard ContinuousClock.now < deadline else { throw GitTestError.timeout }
-        try await Task.sleep(for: .milliseconds(10))
-    }
+enum GitTestError: Error {
+    case gitFailed
 }
-
-enum GitTestError: Error { case gitFailed, timeout }
 
 nonisolated struct GitTestFixture: Sendable {
     let directory: URL
@@ -26,7 +19,12 @@ nonisolated struct GitTestFixture: Sendable {
     }
 
     init() async throws {
-        let project = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let project = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
         directory = project.appendingPathComponent("DerivedData/GitStoreTests/" + UUID().uuidString)
         first = directory.appendingPathComponent("first")
         second = directory.appendingPathComponent("second")

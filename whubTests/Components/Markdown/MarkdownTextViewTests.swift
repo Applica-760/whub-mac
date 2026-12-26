@@ -13,12 +13,12 @@ struct MarkdownTextViewTests {
         let host = NSHostingView(rootView: MarkdownView(source: source))
         host.frame = NSRect(x: 0, y: 0, width: 600, height: 200)
 
-        try await waitForEditorTest {
+        try await waitUntil {
             host.layoutSubtreeIfNeeded()
-            return textViews(in: host).contains { $0.string.contains(outsideSelection) }
+            return findViews(in: host, of: NSTextView.self).contains { $0.string.contains(outsideSelection) }
         }
 
-        let text = try #require(textViews(in: host).first { $0.string.contains(outsideSelection) })
+        let text = try #require(findViews(in: host, of: NSTextView.self).first { $0.string.contains(outsideSelection) })
         let end = (text.string as NSString).range(of: outsideSelection).location
         try #require(end != NSNotFound)
         text.setSelectedRange(NSRange(location: 0, length: end))
