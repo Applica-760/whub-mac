@@ -59,7 +59,7 @@ jobs:
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
             -resultBundlePath "$RUNNER_TEMP/whubTests.xcresult" \
             -onlyUsePackageVersionsFromResolvedFile \
-            -parallel-testing-enabled YES \
+            -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
             -maximum-test-execution-time-allowance 120 \
             -only-testing:whubTests \
