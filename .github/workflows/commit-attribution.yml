@@ -1,0 +1,50 @@
+name: Commit attribution
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  commit-attribution:
+    name: Commit attribution
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reject Claude and Copilot attribution
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+
+          blocked = {
+              "noreply@anthropic.com",
+              "223556219+copilot@users.noreply.github.com",
+          }
+          revision_range = f"{os.environ['BASE_SHA']}..{os.environ['HEAD_SHA']}"
+          records = subprocess.check_output([
+              "git", "log", "-z",
+              "--format=%h%x00%ae%x00%(trailers:key=Co-authored-by,valueonly)",
+              revision_range,
+          ]).decode().split("\0")
+          rejected = []
+          for commit, author, trailers in zip(records[0::3], records[1::3], records[2::3]):
+              emails = {author.strip().casefold()}
+              for trailer in trailers.splitlines():
+                  _, separator, email = trailer.rpartition("<")
+                  if separator and email.rstrip().endswith(">"):
+                      emails.add(email.rstrip()[:-1].strip().casefold())
+              if emails & blocked:
+                  rejected.append(commit)
+
+          if rejected:
+              raise SystemExit("Blocked Claude or Copilot attribution in: " + ", ".join(rejected))
+          PY
