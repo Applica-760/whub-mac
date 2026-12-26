@@ -87,7 +87,7 @@ struct PDFPreviewViewTests {
         defer { window.contentView = nil; window.close() }
 
         files.open(location, hosts: [host], connections: connections, servers: servers, root: root)
-        try #require(editor.selectedTab == .file(location))
+        try #require(editor.selectedTab == location)
 
         func showsProgress() -> Bool {
             content.layoutSubtreeIfNeeded()

@@ -33,7 +33,8 @@ struct RemoteExplorerDiffView: View {
             } else if git.changes.isEmpty {
                 Text("未コミットの差分はありません").foregroundStyle(.secondary)
             } else {
-                DiffFileList(changes: git.fileChanges, root: git.root, selectedTab: editor.selectedTab, focus: focus,
+                DiffFileList(changes: git.fileChanges, root: git.root,
+                             selectedDiff: editor.selectedTab.flatMap { editor.isShowingDiff($0) ? $0 : nil }, focus: focus,
                 onOpenTemporaryTab: onOpenTemporaryTab, onOpen: onOpen, onShowMarkdownPreview: onShowMarkdownPreview)
             }
         }
@@ -73,7 +74,8 @@ struct ExplorerDiffView: View {
             } else if git.diffChanges.isEmpty {
                 Text("未コミットの差分はありません").foregroundStyle(.secondary)
             } else if let root = git.rootURL {
-                DiffFileList(changes: Dictionary(uniqueKeysWithValues: git.diffChanges.map { (.local($0.key), $0.value) }), root: .local(root), selectedTab: editor.selectedTab, focus: focus,
+                DiffFileList(changes: Dictionary(uniqueKeysWithValues: git.diffChanges.map { (.local($0.key), $0.value) }), root: .local(root),
+                             selectedDiff: editor.selectedTab.flatMap { editor.isShowingDiff($0) ? $0 : nil }, focus: focus,
                              onOpenTemporaryTab: onOpenTemporaryTab, onOpen: onOpen, onShowMarkdownPreview: onShowMarkdownPreview)
             }
         }
@@ -85,7 +87,7 @@ struct ExplorerDiffView: View {
 private struct DiffFileList: NSViewRepresentable {
     let changes: [FileLocation: GitChange]
     let root: FileLocation
-    let selectedTab: EditorTab?
+    let selectedDiff: FileLocation?
     let focus: ExplorerFocusNavigation
     let onOpenTemporaryTab: (FileLocation) -> Void
     let onOpen: (FileLocation) -> Void
@@ -167,7 +169,7 @@ private struct DiffFileList: NSViewRepresentable {
                 }.max() ?? 0
                 table.fitExplorerColumn(to: width + 8)
             }
-            if case let .diff(location) = parent.selectedTab, let row = locations.firstIndex(of: location) {
+            if let location = parent.selectedDiff, let row = locations.firstIndex(of: location) {
                 if table.selectedRow != row { table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
             } else { table.deselectAll(nil) }
         }

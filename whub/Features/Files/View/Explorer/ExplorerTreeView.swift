@@ -79,7 +79,7 @@ struct ExplorerOutlineView: NSViewRepresentable {
     let basePath: String?
     let gitChanges: [URL: GitChange]
     let remoteChanges: [FileLocation: GitChange]
-    let activeTab: EditorTab?
+    let activeTab: FileLocation?
     let focus: ExplorerFocusNavigation
     let onOpenTemporaryTab: (FileLocation) -> Void
     let onFileOpen: (FileLocation) -> Void
@@ -297,13 +297,9 @@ struct ExplorerOutlineView: NSViewRepresentable {
         }
 
         func update(basePath: String?, gitChanges: [URL: GitChange], remoteChanges: [FileLocation: GitChange] = [:],
-                    activeTab: EditorTab? = nil) {
+                    activeTab: FileLocation? = nil) {
             guard let outlineView else { return }
-            let location: FileLocation?
-            switch activeTab {
-            case let .file(value), let .diff(value): location = value
-            case nil: location = nil
-            }
+            let location = activeTab
             if activeLocation != location {
                 activeLocation = location
                 needsActiveSelection = location != nil
