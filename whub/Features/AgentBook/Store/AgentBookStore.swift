@@ -290,9 +290,7 @@ final class AgentBookStore: ObservableObject {
             self?.objectWillChange.send()
         }
         let exchangesChange = tab.store.$exchanges.sink { [weak self] exchanges in
-            guard let self else { return }
-            self.syncPendingRequests(updating: id, exchanges: exchanges)
-            self.objectWillChange.send()
+            self?.syncPendingRequests(updating: id, exchanges: exchanges)
         }
         observations[id] = [tabChange, exchangesChange]
         syncPendingRequests()

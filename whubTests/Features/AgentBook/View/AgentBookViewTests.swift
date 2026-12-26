@@ -68,7 +68,7 @@ struct AgentBookViewTests {
         var targetsAgentBook = false
         let host = NSHostingView(rootView: VStack {
             AgentBookTabMenu(store: book, isActive: true, isShortcutTarget: { targetsAgentBook })
-            AgentBookView(store: book).environmentObject(FilesStore()).environmentObject(connections).environmentObject(servers)
+            AgentBookView().environmentObject(book).environmentObject(FilesStore()).environmentObject(connections).environmentObject(servers)
         })
         let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 900),
                                    styleMask: [.titled], backing: .buffered, defer: false)
@@ -128,8 +128,8 @@ struct AgentBookViewTests {
         let closing = book.selectedTab
         let connections = RemoteConnectionStore()
         let servers = RemoteServerStore(connections: connections)
-        let host = NSHostingView(rootView: AgentBookView(store: book)
-            .environmentObject(FilesStore()).environmentObject(connections).environmentObject(servers))
+        let host = NSHostingView(rootView: AgentBookView()
+            .environmentObject(book).environmentObject(FilesStore()).environmentObject(connections).environmentObject(servers))
         let window = TabTestWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 750),
                                    styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -434,8 +434,8 @@ struct AgentBookViewTests {
         defer { book.disconnect() }
         let connections = RemoteConnectionStore()
         let servers = RemoteServerStore(connections: connections)
-        let host = NSHostingView(rootView: AgentBookView(store: book)
-            .environmentObject(FilesStore()).environmentObject(connections).environmentObject(servers))
+        let host = NSHostingView(rootView: AgentBookView()
+            .environmentObject(book).environmentObject(FilesStore()).environmentObject(connections).environmentObject(servers))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 550),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

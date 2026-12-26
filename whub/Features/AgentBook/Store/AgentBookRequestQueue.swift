@@ -12,12 +12,14 @@ struct AgentBookPendingRequest: Equatable, Identifiable {
     var id: String { "\(tabID.uuidString):\(request.id)" }
 }
 
-struct AgentBookRequestQueue {
+struct AgentBookRequestQueue: Equatable {
     private var arrivalOrder: [String] = []
     private var latestByKey: [String: AgentBookPendingRequest] = [:]
     private var questionAnswersByRequest: [String: [String: String]] = [:]
 
-    mutating func sync(tabs: [AgentBookTabStore], overrides: [AgentBookTabStore.ID: [AgentExchange]] = [:]) {
+    @discardableResult
+    mutating func sync(tabs: [AgentBookTabStore], overrides: [AgentBookTabStore.ID: [AgentExchange]] = [:]) -> Bool {
+        let previous = self
         var nextByKey: [String: AgentBookPendingRequest] = [:]
         var orderedCurrentKeys: [String] = []
         var currentRequestIDs = Set<String>()
@@ -42,6 +44,7 @@ struct AgentBookRequestQueue {
         }
         latestByKey = nextByKey
         questionAnswersByRequest = questionAnswersByRequest.filter { currentRequestIDs.contains($0.key) }
+        return self != previous
     }
 
     func orderedRequests(tabs: [AgentBookTabStore], selectedTabID: AgentBookTabStore.ID) -> [AgentBookPendingRequest] {
@@ -136,12 +139,19 @@ extension AgentBookStore {
         tabs.first(where: { $0.id == pending.tabID })?.store.respondingRequestIDs.contains(pending.request.id) ?? false
     }
 
-    func syncPendingRequests(updating tabID: AgentBookTabStore.ID? = nil, exchanges: [AgentExchange]? = nil) {
+    @discardableResult
+    func syncPendingRequests(updating tabID: AgentBookTabStore.ID? = nil, exchanges: [AgentExchange]? = nil) -> Bool {
+        var next = requestQueue
+        let changed: Bool
         if let tabID, let exchanges {
-            requestQueue.sync(tabs: tabs, overrides: [tabID: exchanges])
+            changed = next.sync(tabs: tabs, overrides: [tabID: exchanges])
         } else {
-            requestQueue.sync(tabs: tabs)
+            changed = next.sync(tabs: tabs)
         }
+        guard changed else { return false }
+        objectWillChange.send()
+        requestQueue = next
+        return true
     }
 
     private func respondToActive(using makeResponse: (AgentBookPendingRequest) -> AgentResponse?) async -> Bool {

@@ -126,7 +126,8 @@ struct AgentBookReconnectTests {
     }
 
     private func mount(book: AgentBookStore, fixture: RemoteAgentFixture) -> (TabTestWindow, NSView) {
-        let hostView = NSHostingView(rootView: AgentBookView(store: book)
+        let hostView = NSHostingView(rootView: AgentBookView()
+            .environmentObject(book)
             .environmentObject(FilesStore())
             .environmentObject(fixture.connections)
             .environmentObject(fixture.servers))

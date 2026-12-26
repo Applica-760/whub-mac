@@ -188,17 +188,38 @@ struct AgentBookStoreTests {
             await tab.store.send([.text("work")])
         }
         book.select(ids[0])
+        try #require(await testEventually { book.tabs.allSatisfy { $0.store.exchanges.count == 1 } })
+
+        var changeCount = 0
+        let cancellable = book.objectWillChange.sink { changeCount += 1 }
+        defer { cancellable.cancel() }
+
+        for step in 1...3 {
+            let chunk = WhubAgent.AgentMessage(id: "msg-1", role: .answer, title: "", content: .text("chunk-\(step)"), status: .running)
+            backends[0].emit(.output(.message(chunk)))
+            backends[1].emit(.output(.message(chunk)))
+        }
+        try #require(await testEventually {
+            book.tabs[0].store.exchanges.last?.outputs.contains(where: { $0.id == "msg-1" }) == true
+        })
+        // 要求キューに変化がない通常ストリーム更新では AgentBookStore 全体を再評価させない。
+        #expect(changeCount == 0)
 
         let req2 = approvalRequest(id: "req-2", command: "cmd-2")
         let req1 = approvalRequest(id: "req-1", command: "cmd-1")
         let req0 = approvalRequest(id: "req-0", command: "cmd-0")
-
         backends[2].emit(.output(.request(req2)))
         try #require(await testEventually { book.activePendingRequest?.request.id == "req-2" })
+        #expect(changeCount > 0)
         backends[1].emit(.output(.request(req1)))
         try #require(await testEventually { book.pendingRequests.count == 2 })
         // APPR-F-002 基準：選択中タブに要求がない間は到着順（FIFO）で先頭を選ぶ。
         #expect(book.activePendingRequest?.tabID == ids[2] && book.activePendingRequest?.request.id == "req-2")
+
+        let countBeforeFollowup = changeCount
+        backends[0].emit(.output(.message(.init(id: "msg-2", role: .answer, title: "", content: .text("more"), status: .running))))
+        try #require(await testEventually { book.tabs[0].store.exchanges.last?.outputs.contains(where: { $0.id == "msg-2" }) == true })
+        #expect(changeCount == countBeforeFollowup)
 
         backends[0].emit(.output(.request(req0)))
         try #require(await testEventually { book.pendingRequests.count == 3 })

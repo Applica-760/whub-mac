@@ -139,12 +139,17 @@ struct AgentBookRequestOverlayTests {
         #expect(bubbleRect.minY > inputRect.maxY)
     }
 
-    // APPR-F-007：別アプリ操作中または右ペイン非表示中は未処理要求を浮動パネルの表示対象にする。
+    // APPR-F-007：別アプリ操作中または右ペイン非表示中は未処理要求を浮動パネルの表示対象にし、未処理要求がなければ表示しない。
     // APPR-F-008：浮動パネルで案内するアプリ内ショートカットは Whub アクティブ時に限る。
     @Test(arguments: [true, false], [true, false])
-    func floatingPanelPresentationFollowsAppAndPaneVisibility(
+    func floatingPanelPresentationFollowsRequestAndVisibility(
         isAppActive: Bool, isRightPaneVisible: Bool
     ) throws {
+        // APPR-F-007 基準：未処理要求がなければ、操作中のアプリや右ペインの状態にかかわらず表示しない。
+        #expect(AgentBookRequestOverlayPresentation.floatingPanel(
+            active: nil, isAppActive: isAppActive, isRightPaneVisible: isRightPaneVisible
+        ) == nil)
+
         let pending = AgentBookPendingRequest(
             tabID: UUID(), tabIndex: 2, agentKind: .codex, purpose: nil,
             request: .init(id: "req-floating-panel", kind: .approval(.init(
@@ -168,14 +173,6 @@ struct AgentBookRequestOverlayTests {
         }
     }
 
-    @Test(arguments: [true, false], [true, false])
-    func floatingPanelStaysHiddenWithoutPendingRequest(isAppActive: Bool, isRightPaneVisible: Bool) {
-        // APPR-F-007 基準：未処理要求がなければ、操作中のアプリや右ペインの状態にかかわらず表示しない。
-        #expect(AgentBookRequestOverlayPresentation.floatingPanel(
-            active: nil, isAppActive: isAppActive, isRightPaneVisible: isRightPaneVisible
-        ) == nil)
-    }
-
     @Test(.timeLimit(.minutes(1)))
     func floatingPanelShowsPendingApprovalWithoutBecomingKey() async throws {
         let harness = try await makeBookHarness(tabCount: 2)
@@ -183,6 +180,23 @@ struct AgentBookRequestOverlayTests {
         let existingWindows = Set(NSApp.windows.map(ObjectIdentifier.init))
         let controller = AgentBookRequestPanelController()
         defer { controller.hide() }
+        controller.update(nil, store: harness.book)
+
+        let presentationHost = NSHostingView(rootView: AgentBookRequestPanelPresentation(isRightPaneVisible: true)
+            .environmentObject(harness.book))
+        presentationHost.frame = harness.contentView.bounds
+        harness.contentView.addSubview(presentationHost)
+        for visible in [false, true, false, true] {
+            presentationHost.rootView = AgentBookRequestPanelPresentation(isRightPaneVisible: visible)
+                .environmentObject(harness.book)
+            presentationHost.layoutSubtreeIfNeeded()
+        }
+        presentationHost.removeFromSuperview()
+        // 未表示の初期化や View 再評価では NSPanel を生成しない。
+        #expect(NSApp.windows.compactMap { $0 as? NSPanel }.filter {
+            !existingWindows.contains(ObjectIdentifier($0))
+        }.isEmpty)
+
         let command = "git diff --name-only"
         harness.backends[1].emit(.output(.request(.init(
             id: "req-panel-content", kind: .approval(.init(
@@ -252,7 +266,8 @@ struct AgentBookRequestOverlayTests {
 
         let connections = RemoteConnectionStore()
         let servers = RemoteServerStore(connections: connections)
-        let host = NSHostingView(rootView: AgentBookView(store: book)
+        let host = NSHostingView(rootView: AgentBookView()
+            .environmentObject(book)
             .environmentObject(FeaturePageStore())
             .environmentObject(FilesStore())
             .environmentObject(connections)

@@ -1,15 +1,19 @@
 import AppKit
+import Combine
 import SwiftUI
 import WhubAgent
 
-struct AgentBookRequestPanelPresentation: ViewModifier {
-    @ObservedObject var store: AgentBookStore
+struct AgentBookRequestPanelPresentation: View {
+    @EnvironmentObject private var store: AgentBookStore
     let isRightPaneVisible: Bool
     @State private var isAppActive = NSApp.isActive
-    @State private var controller = AgentBookRequestPanelController()
+    @StateObject private var controller = AgentBookRequestPanelController()
 
-    func body(content: Content) -> some View {
-        content
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 isAppActive = true
             }
@@ -30,21 +34,25 @@ struct AgentBookRequestPanelPresentation: ViewModifier {
 }
 
 @MainActor
-final class AgentBookRequestPanelController {
-    private let panel = RequestPanel(
-        contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
-    )
+final class AgentBookRequestPanelController: ObservableObject {
+    private var panel: RequestPanel?
 
-    init() {
-        panel.isFloatingPanel = true
-        panel.level = .floating
-        panel.becomesKeyOnlyIfNeeded = true
-        panel.hidesOnDeactivate = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.isExcludedFromWindowsMenu = true
+    private func makePanelIfNeeded() -> RequestPanel {
+        if let panel { return panel }
+        let created = RequestPanel(
+            contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true
+        )
+        created.isFloatingPanel = true
+        created.level = .floating
+        created.becomesKeyOnlyIfNeeded = true
+        created.hidesOnDeactivate = false
+        created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        created.isOpaque = false
+        created.backgroundColor = .clear
+        created.hasShadow = true
+        created.isExcludedFromWindowsMenu = true
+        panel = created
+        return created
     }
 
     func update(_ presentation: AgentBookRequestOverlayPresentation.FloatingPanel?, store: AgentBookStore) {
@@ -52,6 +60,7 @@ final class AgentBookRequestPanelController {
             hide()
             return
         }
+        let panel = makePanelIfNeeded()
         panel.store = store
         let content = RequestPanelContent(presentation: presentation, store: store)
             .fixedSize(horizontal: false, vertical: true)
@@ -71,13 +80,13 @@ final class AgentBookRequestPanelController {
     }
 
     func hide() {
-        panel.orderOut(nil)
-        panel.contentView = nil
+        panel?.orderOut(nil)
+        panel?.contentView = nil
     }
 
     @discardableResult
     private func resize(to size: CGSize) -> Bool {
-        guard size.width > 0, size.height > 0,
+        guard let panel, size.width > 0, size.height > 0,
               let screen = panel.screen ?? NSScreen.main else { return false }
         let visible = screen.visibleFrame
         panel.setFrame(NSRect(

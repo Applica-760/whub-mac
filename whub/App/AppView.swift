@@ -4,7 +4,6 @@ import SwiftUI
 
 struct AppView: View {
     @EnvironmentObject private var files: FilesStore
-    @EnvironmentObject private var agentBook: AgentBookStore
     @Environment(\.modelContext) private var context
     @StateObject private var pages = FeaturePageStore()
     @State private var explorerFocus = ExplorerFocusNavigation()
@@ -23,7 +22,7 @@ struct AppView: View {
         } bottom: {
             TerminalView(store: terminal)
         } inspector: {
-            AgentBookView(store: agentBook)
+            AgentBookView()
                 .background(TabPaneFocusView(focus: agentBookFocus, activatesOnClick: false))
         } toolbar: {
             AppToolbar(selection: selection, showsAgentBook: $showsAgentBook)
@@ -35,7 +34,9 @@ struct AppView: View {
         .focusedSceneValue(\.toggleExplorerFocus, { explorerFocus.toggle(prefersEditor: pages.page == .editor) })
         .frame(minWidth: 1000, minHeight: 550)
         .modifier(WindowVisibility())
-        .modifier(AgentBookRequestPanelPresentation(store: agentBook, isRightPaneVisible: showsAgentBook))
+        .background {
+            AgentBookRequestPanelPresentation(isRightPaneVisible: showsAgentBook)
+        }
     }
 
     private var selection: Binding<FeaturePage> {

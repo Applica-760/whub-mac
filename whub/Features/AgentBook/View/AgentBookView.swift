@@ -4,7 +4,7 @@ import SwiftUI
 import WhubCore
 
 struct AgentBookView: View {
-    @ObservedObject var store: AgentBookStore
+    @EnvironmentObject private var store: AgentBookStore
     @EnvironmentObject private var connections: RemoteConnectionStore
     @State private var tabFocus = TabPaneFocus()
     @State private var pendingCloseID: AgentBookTabStore.ID?

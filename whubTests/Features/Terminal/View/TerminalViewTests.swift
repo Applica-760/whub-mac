@@ -232,8 +232,9 @@ struct TerminalViewTests {
         let connections = RemoteConnectionStore()
         let host = NSHostingView(rootView: HStack {
             TerminalView(store: terminal)
-            AgentBookView(store: book)
+            AgentBookView()
         }
+            .environmentObject(book)
             .environmentObject(FilesStore())
             .environmentObject(connections)
             .environmentObject(RemoteServerStore(connections: connections)))
