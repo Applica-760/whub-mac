@@ -207,6 +207,37 @@ struct AgentStoreRecoveryTests {
         #expect(store.conversationID == "conv-retry")
         #expect(store.exchanges.count == 1)
     }
+
+    @Test func ignoresStaleModelLoadFailureAfterRemoteReconnect() async throws {
+        let fixture = try await RemoteAgentFixture()
+        defer { Task { await fixture.tearDown() } }
+        let store = AgentStore(kind: .codex, target: fixture.target)
+        defer { store.disconnect() }
+
+        await store.connect(directory: "/workspace")
+        let initialAdapter = try #require(fixture.server.adapters.last)
+        var releaseModels: CheckedContinuation<Void, Never>?
+        var startedModels = false
+        initialAdapter.modelsAction = {
+            startedModels = true
+            await withCheckedContinuation { releaseModels = $0 }
+            throw AgentError(.notFound, "stale model error")
+        }
+
+        let staleLoad = Task { await store.loadModelOptions() }
+        try #require(await testEventually { startedModels && releaseModels != nil })
+
+        fixture.server.restart()
+        await store.connect(directory: "/workspace", reconnect: true)
+        #expect(store.isConnected && store.errorMessage == nil)
+
+        releaseModels?.resume()
+        await staleLoad.value
+
+        #expect(store.isConnected)
+        #expect(store.errorMessage == nil)
+        #expect(store.modelOptionsError == nil)
+    }
 }
 
 private func testRemoteExchange(_ text: String) -> WhubAgent.AgentExchange {

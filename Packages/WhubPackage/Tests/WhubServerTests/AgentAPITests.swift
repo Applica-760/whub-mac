@@ -217,6 +217,7 @@ struct AgentAPITests {
             #expect(receipt.id == send.id)
             let running = try await agentState(runtime, id: id) {
                 $0.isRunning && $0.commands.first(where: { $0.id == send.id })?.status == .completed
+                    && $0.conversationID != nil
             }
             #expect(running.conversationID == "live-thread")
             #expect(running.exchanges.last?.input == [.text("Hello"), .image(image), .skill(skills[0])])
