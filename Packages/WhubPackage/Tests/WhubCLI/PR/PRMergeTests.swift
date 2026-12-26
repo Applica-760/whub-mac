@@ -15,7 +15,7 @@ private struct PRMergeStubConfig {
 // PR-F-012：`whub pr merge "Project名" "Issue番号"` で、指定した Issue の PR マージから親リポジトリの `main` 同期まで完了できる（成功時は標準出力なしで `exit 0`）。
 // 未検証：標準出力なしと `exit 0`・引数過不足時の `exit 2`（WhubCLIIntegrationTests で検証）。
 // 廃止（欠番）：PR-F-020、PR-F-024（#173 の `Closes #ISSUE` 固定方針に合わせ `Refs #ISSUE` を対象外としたため）
-@Suite @MainActor struct PRMergeTests {
+@Suite struct PRMergeTests {
     private let projectName = "fixture-project"
     private let repository = "fixture-owner/fixture-repository"
     private let issueNumber = "182"
@@ -25,8 +25,8 @@ private struct PRMergeStubConfig {
     // PR-F-021：事前確認を通過した PR を、確認した先端コミットを指定してマージする。
     // - 操作：`gh pr merge <PR番号> --repo <対象リポジトリ> --merge --match-head-commit <確認したheadRefOid>`
     // PR-F-033：PR の `MERGED` と Issue の `CLOSED` を確認した後に、親リポジトリで `git pull --ff-only origin main` を実行し、`HEAD` と `origin/main` が一致することを確認できなければ、エラー。
-    @Test func mergesOpenPRVerifiesClosedIssueAndFastForwardsProjectMain() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func mergesOpenPRVerifiesClosedIssueAndFastForwardsProjectMain() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let initialMain = try fixture.revParse("main", at: fixture.projectURL)
@@ -34,7 +34,7 @@ private struct PRMergeStubConfig {
         let worktreeHead = worktree.head
 
         var ghCalls: [[String]] = []
-        try PRMerge.run(
+        try await PRMerge.run(
             projectName: projectName,
             issueNumber: issueNumber,
             makeContainer: { fixture.container },
@@ -70,13 +70,14 @@ private struct PRMergeStubConfig {
         #expect(fixture.remoteBranchExists(worktree.branch))
     }
 
-    @Test func mergesApprovedPRWithoutChecksWhenOriginMainIsAhead() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func mergesApprovedPRWithoutChecksWhenOriginMainIsAhead() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
-        try fixture.addCommit("main-advance.txt", content: "ahead", message: "chore:advance main", in: fixture.seedURL)
-        try GitCommand.run(["push", "-q", "origin", "main"], at: fixture.seedURL.path)
+        let seedURL = try fixture.ensureSeedURL()
+        try fixture.addCommit("main-advance.txt", content: "ahead", message: "chore:advance main", in: seedURL)
+        try GitCommand.run(["push", "-q", "origin", "main"], at: seedURL.path)
         let advancedMain = try fixture.revParse("refs/heads/main", at: fixture.originURL)
 
         try fixture.addCommit("feature.txt", content: "feature", message: "feat:feature", in: worktree.url)
@@ -84,7 +85,7 @@ private struct PRMergeStubConfig {
         let worktreeHead = try fixture.revParse("HEAD", at: worktree.url)
 
         let config = PRMergeStubConfig(reviewDecision: "APPROVED", statusCheckRollupJSON: "[]")
-        try PRMerge.run(
+        try await PRMerge.run(
             projectName: projectName,
             issueNumber: issueNumber,
             makeContainer: { fixture.container },
@@ -99,8 +100,8 @@ private struct PRMergeStubConfig {
     }
 
     // PR-F-025：マージまたは前後の確認に失敗したら、worktree とブランチを保持してエラー。
-    @Test func preservesWorktreeAndBranchesWhenMergeCommandFails() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func preservesWorktreeAndBranchesWhenMergeCommandFails() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let initialMain = try fixture.revParse("main", at: fixture.projectURL)
@@ -109,8 +110,8 @@ private struct PRMergeStubConfig {
 
         let config = PRMergeStubConfig(mergeStatus: 1, mergeError: "GraphQL: Head branch was modified.")
         // PR-F-025 基準：gh pr merge が失敗したらエラーになり、親 main・worktree・ローカル/リモートブランチを保持する。
-        let error = #expect(throws: PRMergeError.self) {
-            try PRMerge.run(
+        let error = await #expect(throws: PRMergeError.self) {
+            try await PRMerge.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -126,8 +127,8 @@ private struct PRMergeStubConfig {
 
     // PR-F-022：マージ実行後に PR が `MERGED` になったことを確認できなければ、その状態を示してエラー。
     @Test(arguments: ["OPEN", "CLOSED"])
-    func rejectsWhenPRStateIsNotMergedAfterMerge(_ postState: String) throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    func rejectsWhenPRStateIsNotMergedAfterMerge(_ postState: String) async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let initialMain = try fixture.revParse("main", at: fixture.projectURL)
@@ -136,8 +137,8 @@ private struct PRMergeStubConfig {
 
         let config = PRMergeStubConfig(postMergePRState: postState)
         // PR-F-022 基準：マージ後の state が MERGED 以外なら状態を示してエラーになり、親 main 同期へ進まず worktree を保持する。
-        let error = #expect(throws: PRMergeError.self) {
-            try PRMerge.run(
+        let error = await #expect(throws: PRMergeError.self) {
+            try await PRMerge.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -157,8 +158,8 @@ private struct PRMergeStubConfig {
         (#"{"number":182,"title":"CLI：whub pr merge を実装する","state":"CLOSED","closedByPullRequestsReferences":[{"number":999,"repository":{"name":"fixture-repository","owner":{"login":"fixture-owner"}},"url":"https://github.com/fixture-owner/fixture-repository/pull/999"}]}"#, "CLOSED"),
         (#"{"number":182,"title":"CLI：whub pr merge を実装する","state":"CLOSED","closedByPullRequestsReferences":[{"number":210,"repository":{"name":"other-repo","owner":{"login":"other-owner"}},"url":"https://github.com/other-owner/other-repo/pull/210"}]}"#, "CLOSED"),
     ])
-    func rejectsWhenIssueIsNotClosedByMergedPR(_ postIssueJSON: String, expectedState: String) throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    func rejectsWhenIssueIsNotClosedByMergedPR(_ postIssueJSON: String, expectedState: String) async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let initialMain = try fixture.revParse("main", at: fixture.projectURL)
@@ -167,8 +168,8 @@ private struct PRMergeStubConfig {
 
         let config = PRMergeStubConfig(postMergeIssueJSON: postIssueJSON)
         // PR-F-023 基準：Issue が対象リポジトリのマージ済み PR で CLOSED になったと確認できなければエラーになり、親 main を更新せず worktree を保持する。
-        let error = #expect(throws: PRMergeError.self) {
-            try PRMerge.run(
+        let error = await #expect(throws: PRMergeError.self) {
+            try await PRMerge.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -180,8 +181,8 @@ private struct PRMergeStubConfig {
         #expect(FileManager.default.fileExists(atPath: worktree.url.path))
     }
 
-    @Test func rejectsWhenPullWouldOverwriteAnUntrackedFileAfterMerge() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func rejectsWhenPullWouldOverwriteAnUntrackedFileAfterMerge() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let initialMain = try fixture.revParse("main", at: fixture.projectURL)
@@ -192,8 +193,8 @@ private struct PRMergeStubConfig {
         try localContent.write(to: untrackedFile)
 
         // PR-F-033 基準：マージ後の pull が未追跡ファイルの上書きで失敗したら、対象ファイルを示すエラーになり、親 main を変更しない。
-        let error = #expect(throws: GitCommandError.self) {
-            try PRMerge.run(
+        let error = await #expect(throws: GitCommandError.self) {
+            try await PRMerge.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -211,8 +212,8 @@ private struct PRMergeStubConfig {
         #expect(fixture.remoteBranchExists(worktree.branch))
     }
 
-    @Test func rejectsWhenSuccessfulPullLeavesOriginMainOutOfSync() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func rejectsWhenSuccessfulPullLeavesOriginMainOutOfSync() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let initialMain = try fixture.revParse("main", at: fixture.projectURL)
@@ -224,8 +225,8 @@ private struct PRMergeStubConfig {
         )
 
         // PR-F-033 基準：pull で HEAD が更新されても、追跡対象外の origin/main が更新されず不一致なら、理由を示してエラーになる。
-        let error = #expect(throws: PRMergeError.self) {
-            try PRMerge.run(
+        let error = await #expect(throws: PRMergeError.self) {
+            try await PRMerge.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },

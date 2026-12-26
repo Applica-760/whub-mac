@@ -30,30 +30,28 @@ enum WorktreeRemoveError: LocalizedError, Equatable {
     }
 }
 
-@MainActor
 enum WorktreeRemove {
     static func run(
         projectName: String,
         issueNumber: String,
-        makeContainer: () throws -> ModelContainer = Container.make,
+        makeContainer: @Sendable () throws -> ModelContainer = Container.make,
         runGH: GHCommand.Runner = GHCommand.run
-    ) throws {
-        let container = try makeContainer()
-        let project = try ProjectStore(context: container.mainContext).localProject(named: projectName)
-        let repository = try project.requireGitRepository()
-        let number = try GHCommand.parseIssueNumber(issueNumber)
-        let branch = project.issueBranch(issueNumber: number)
-        let worktreePath = project.worktreePath(issueNumber: number)
+    ) async throws {
+        let target = try await LocalIssueTarget.resolve(
+            projectName: projectName,
+            issueNumber: issueNumber,
+            makeContainer: makeContainer
+        )
 
-        try verifyIssueClosedByMergedPR(number, branch: branch, repository: repository, runGH: runGH)
-        try verifyWorktreeRegistered(at: worktreePath, branch: branch, in: project.path)
-        try verifyMainSynced(at: project.path)
-        try verifyWorktreeClean(at: worktreePath)
-        try verifyBranchMergedIntoMain(branch, in: project.path)
+        try verifyIssueClosedByMergedPR(target.issueNumber, branch: target.branch, repository: target.repository, runGH: runGH)
+        try verifyWorktreeRegistered(at: target.worktreePath, branch: target.branch, in: target.projectPath)
+        try verifyMainSynced(at: target.projectPath)
+        try verifyWorktreeClean(at: target.worktreePath)
+        try verifyBranchMergedIntoMain(target.branch, in: target.projectPath)
 
-        try removeWorktree(at: worktreePath, in: project.path)
-        try deleteLocalBranch(branch, in: project.path)
-        try deleteRemoteBranchIfPresent(branch, in: project.path)
+        try removeWorktree(at: target.worktreePath, in: target.projectPath)
+        try deleteLocalBranch(target.branch, in: target.projectPath)
+        try deleteRemoteBranchIfPresent(target.branch, in: target.projectPath)
     }
 
     private static func verifyIssueClosedByMergedPR(

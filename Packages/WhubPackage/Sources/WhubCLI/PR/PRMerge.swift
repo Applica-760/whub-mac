@@ -53,37 +53,35 @@ enum PRMergeError: LocalizedError, Equatable {
     }
 }
 
-@MainActor
 enum PRMerge {
     static func run(
         projectName: String,
         issueNumber: String,
-        makeContainer: () throws -> ModelContainer = Container.make,
+        makeContainer: @Sendable () throws -> ModelContainer = Container.make,
         runGH: GHCommand.Runner = GHCommand.run
-    ) throws {
-        let container = try makeContainer()
-        let project = try ProjectStore(context: container.mainContext).localProject(named: projectName)
-        let repository = try project.requireGitRepository()
-        let number = try GHCommand.parseIssueNumber(issueNumber)
-        let branch = project.issueBranch(issueNumber: number)
-        let worktreePath = project.worktreePath(issueNumber: number)
+    ) async throws {
+        let target = try await LocalIssueTarget.resolve(
+            projectName: projectName,
+            issueNumber: issueNumber,
+            makeContainer: makeContainer
+        )
 
-        let title = try GHCommand.fetchIssueTitle(number, repository: repository, runGH: runGH)
-        let worktreeHead = try verifyWorktreeClean(at: worktreePath, expectedBranch: branch)
-        try verifyProjectMainReady(at: project.path)
+        let title = try GHCommand.fetchIssueTitle(target.issueNumber, repository: target.repository, runGH: runGH)
+        let worktreeHead = try verifyWorktreeClean(at: target.worktreePath, expectedBranch: target.branch)
+        try verifyProjectMainReady(at: target.projectPath)
         let prNumber = try findOpenPullRequestNumber(
-            issueNumber: number, title: title, branch: branch, repository: repository, runGH: runGH
+            issueNumber: target.issueNumber, title: title, branch: target.branch, repository: target.repository, runGH: runGH
         )
         let headRefOid = try verifyPullRequestReady(
-            prNumber, issueNumber: number, repository: repository, runGH: runGH
+            prNumber, issueNumber: target.issueNumber, repository: target.repository, runGH: runGH
         )
         guard worktreeHead == headRefOid else {
             throw PRMergeError.headCommitMismatch(local: worktreeHead, pullRequest: headRefOid)
         }
-        try mergePullRequest(prNumber, headRefOid: headRefOid, repository: repository, runGH: runGH)
-        try verifyPullRequestMerged(prNumber, repository: repository, runGH: runGH)
-        try verifyIssueClosed(number, mergedPRNumber: prNumber, repository: repository, runGH: runGH)
-        try syncProjectMain(at: project.path)
+        try mergePullRequest(prNumber, headRefOid: headRefOid, repository: target.repository, runGH: runGH)
+        try verifyPullRequestMerged(prNumber, repository: target.repository, runGH: runGH)
+        try verifyIssueClosed(target.issueNumber, mergedPRNumber: prNumber, repository: target.repository, runGH: runGH)
+        try syncProjectMain(at: target.projectPath)
     }
 
     private static func verifyWorktreeClean(at worktreePath: String, expectedBranch: String) throws -> String {

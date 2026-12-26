@@ -6,20 +6,20 @@ import WhubCore
 // PR マージ前の副作用抑制とローカル Git 状態の事前検証（Project 解決は ProjectTests、Issue 確認は GHCommandTests へ集約）。
 // PR-F-030：対象の worktree が存在しない、現在ブランチが `issue/ISSUE` でない、または未コミットの変更・未追跡ファイルがあれば、マージ前にエラー。
 // PR-F-031：親リポジトリが `main` ブランチでない、未コミットの変更がある、または `git fetch origin` 後にローカル `main` に `origin/main` 未反映のコミット（`ahead`・`diverged`）があれば、マージ前にエラー。
-@Suite @MainActor struct PRMergeValidationTests {
+@Suite struct PRMergeValidationTests {
     private let projectName = "fixture-project"
     private let repository = "fixture-owner/fixture-repository"
     private let issueNumber = "182"
     private let issueTitle = "CLI：whub pr merge を実装する"
 
     // PR-F-013：Whub に未登録の Project 名なら、マージ前にエラー。
-    @Test func rejectsUnregisteredProjectBeforeCallingGH() throws {
-        let container = try makeTestWorkspaceContainer()
+    @Test func rejectsUnregisteredProjectBeforeCallingGH() async throws {
+        let container = try await makeTestWorkspaceContainer()
         var queriedGH = false
 
         // PR-F-013 基準：未登録の Project 名は理由を示してエラーになり、gh を呼ばない。
-        let error = #expect(throws: ProjectStoreError.self) {
-            try PRMerge.run(
+        let error = await #expect(throws: ProjectStoreError.self) {
+            try await PRMerge.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { container },
@@ -32,13 +32,13 @@ import WhubCore
     }
 
     // PR-F-029：Issue 番号が不正、または対象 Project の `gitURL` が未設定なら、マージ前にエラー。
-    @Test func rejectsInvalidIssueTargetBeforeCallingGH() throws {
-        let container = try makeTestProjectContainer(projectName: projectName, gitURL: "https://github.com/\(repository).git")
+    @Test func rejectsInvalidIssueTargetBeforeCallingGH() async throws {
+        let container = try await makeTestProjectContainer(projectName: projectName, gitURL: "https://github.com/\(repository).git")
         var queriedGH = false
 
         // PR-F-029 基準：不正な入力は gh を呼ばずマージ前にエラーになる。
-        let error = #expect(throws: GHCommandError.self) {
-            try PRMerge.run(
+        let error = await #expect(throws: GHCommandError.self) {
+            try await PRMerge.run(
                 projectName: projectName,
                 issueNumber: "0",
                 makeContainer: { container },
@@ -50,8 +50,8 @@ import WhubCore
     }
 
     // PR-F-014：Project の GitURL から指定の Issue を確認できなければ、マージ前にエラー。
-    @Test func rejectsMissingIssueBeforeMergeAndPreservesRepositoryState() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func rejectsMissingIssueBeforeMergeAndPreservesRepositoryState() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let initialMain = try fixture.revParse("main", at: fixture.projectURL)
@@ -59,8 +59,8 @@ import WhubCore
         var ghCalls: [[String]] = []
 
         // PR-F-014 基準：対象リポジトリの Issue 確認でエラーになり、マージせず main・worktree を維持する。
-        let error = #expect(throws: GHCommandError.self) {
-            try PRMerge.run(
+        let error = await #expect(throws: GHCommandError.self) {
+            try await PRMerge.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -78,8 +78,8 @@ import WhubCore
         #expect(FileManager.default.fileExists(atPath: worktree.url.path))
     }
 
-    @Test func rejectsMissingWorktree() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func rejectsMissingWorktree() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktreeURL = fixture.worktreeURL(issueNumber: 182)
@@ -87,8 +87,8 @@ import WhubCore
         var calledMerge = false
 
         // PR-F-030 基準：対象 worktree が存在しない場合はパスを示してエラーになり、マージしない。
-        let error = #expect(throws: PRMergeError.self) {
-            try PRMerge.run(
+        let error = await #expect(throws: PRMergeError.self) {
+            try await PRMerge.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -100,8 +100,8 @@ import WhubCore
         #expect(!calledMerge)
     }
 
-    @Test func rejectsUnexpectedWorktreeBranch() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func rejectsUnexpectedWorktreeBranch() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
@@ -110,8 +110,8 @@ import WhubCore
         var calledMerge = false
 
         // PR-F-030・PR-F-025 基準：worktree の現在ブランチが issue/ISSUE と異なればマージせずエラー、worktree とブランチを保持する。
-        let error = #expect(throws: PRMergeError.self) {
-            try PRMerge.run(
+        let error = await #expect(throws: PRMergeError.self) {
+            try await PRMerge.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -127,8 +127,8 @@ import WhubCore
     }
 
     @Test(arguments: [DirtyWorktreeState.modified, .staged, .untracked])
-    func rejectsDirtyWorktree(_ state: DirtyWorktreeState) throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    func rejectsDirtyWorktree(_ state: DirtyWorktreeState) async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
@@ -137,8 +137,8 @@ import WhubCore
 
         var calledMerge = false
         // PR-F-030・PR-F-025 基準：worktree に未コミット変更や未追跡ファイルがあればマージせずエラー、worktree とブランチを保持する。
-        let error = #expect(throws: PRMergeError.self) {
-            try PRMerge.run(
+        let error = await #expect(throws: PRMergeError.self) {
+            try await PRMerge.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -152,8 +152,8 @@ import WhubCore
         #expect(fixture.remoteBranchExists(worktree.branch))
     }
 
-    @Test func rejectsUnexpectedProjectBranch() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func rejectsUnexpectedProjectBranch() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
@@ -162,8 +162,8 @@ import WhubCore
         var calledMerge = false
 
         // PR-F-031・PR-F-025 基準：親リポジトリが main ブランチでなければマージせずエラー、worktree とブランチを保持する。
-        let error = #expect(throws: PRMergeError.self) {
-            try PRMerge.run(
+        let error = await #expect(throws: PRMergeError.self) {
+            try await PRMerge.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -178,8 +178,8 @@ import WhubCore
     }
 
     @Test(arguments: [DirtyWorktreeState.modified, .staged])
-    func rejectsDirtyProjectRepository(_ state: DirtyWorktreeState) throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    func rejectsDirtyProjectRepository(_ state: DirtyWorktreeState) async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
@@ -188,8 +188,8 @@ import WhubCore
 
         var calledMerge = false
         // PR-F-031・PR-F-025 基準：親リポジトリに未コミット変更があればマージせずエラー、worktree を保持する。
-        let error = #expect(throws: PRMergeError.self) {
-            try PRMerge.run(
+        let error = await #expect(throws: PRMergeError.self) {
+            try await PRMerge.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -203,8 +203,8 @@ import WhubCore
     }
 
     @Test(arguments: [MainSyncDifference.ahead, .diverged])
-    func rejectsUnpushedLocalMain(_ difference: MainSyncDifference) throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    func rejectsUnpushedLocalMain(_ difference: MainSyncDifference) async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
@@ -214,8 +214,8 @@ import WhubCore
 
         var calledMerge = false
         // PR-F-031・PR-F-025 基準：ローカル main が origin/main 未反映（ahead / diverged）なら理由を示してマージせずエラー。
-        let error = #expect(throws: PRMergeError.self) {
-            try PRMerge.run(
+        let error = await #expect(throws: PRMergeError.self) {
+            try await PRMerge.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -232,8 +232,8 @@ import WhubCore
     }
 
     // PR-F-032：対象 worktree の `HEAD` と対象 PR の `headRefOid` が一致しなければ、マージ前にエラー。
-    @Test func rejectsMismatchedWorktreeHeadCommit() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func rejectsMismatchedWorktreeHeadCommit() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 182, pushInitialBranch: true)
@@ -247,8 +247,8 @@ import WhubCore
 
         var calledMerge = false
         // PR-F-032・PR-F-025 基準：未 push コミット等で worktree HEAD と PR headRefOid が異なれば両 SHA を示してマージ前にエラー。
-        let error = #expect(throws: PRMergeError.self) {
-            try PRMerge.run(
+        let error = await #expect(throws: PRMergeError.self) {
+            try await PRMerge.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },

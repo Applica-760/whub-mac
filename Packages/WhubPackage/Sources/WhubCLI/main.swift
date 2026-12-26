@@ -1,8 +1,7 @@
 import Foundation
 import WhubCore
 
-@MainActor
-func run() throws {
+func run() async throws {
     let arguments = Array(CommandLine.arguments.dropFirst())
     guard let command = arguments.first else { throw CLIError.usage }
     let rest = Array(arguments.dropFirst())
@@ -10,46 +9,44 @@ func run() throws {
     switch command {
     case "projects":
         guard rest.isEmpty else { throw CLIError.usage }
-        try printProjects()
+        try await printProjects()
     case "host":
         guard rest.count == 1 else { throw CLIError.usage }
-        try HostCommand.run(name: rest[0])
+        try await HostCommand.run(name: rest[0])
     case "wt":
-        try runWorktreeCommand(rest)
+        try await runWorktreeCommand(rest)
     case "pr":
-        try runPRCommand(rest)
+        try await runPRCommand(rest)
     default:
         throw CLIError.usage
     }
 }
 
-@MainActor
-private func runWorktreeCommand(_ arguments: [String]) throws {
+private func runWorktreeCommand(_ arguments: [String]) async throws {
     guard let subcommand = arguments.first else { throw CLIError.usage }
     let operands = Array(arguments.dropFirst())
     guard operands.count == 2 else { throw CLIError.usage }
 
     switch subcommand {
     case "create":
-        try WorktreeCreate.run(projectName: operands[0], issueNumber: operands[1])
+        try await WorktreeCreate.run(projectName: operands[0], issueNumber: operands[1])
     case "rm":
-        try WorktreeRemove.run(projectName: operands[0], issueNumber: operands[1])
+        try await WorktreeRemove.run(projectName: operands[0], issueNumber: operands[1])
     default:
         throw CLIError.usage
     }
 }
 
-@MainActor
-private func runPRCommand(_ arguments: [String]) throws {
+private func runPRCommand(_ arguments: [String]) async throws {
     guard let subcommand = arguments.first else { throw CLIError.usage }
     let operands = Array(arguments.dropFirst())
     guard operands.count == 2 else { throw CLIError.usage }
 
     switch subcommand {
     case "create":
-        try PRCreate.run(projectName: operands[0], issueNumber: operands[1])
+        try await PRCreate.run(projectName: operands[0], issueNumber: operands[1])
     case "merge":
-        try PRMerge.run(projectName: operands[0], issueNumber: operands[1])
+        try await PRMerge.run(projectName: operands[0], issueNumber: operands[1])
     default:
         throw CLIError.usage
     }
@@ -69,7 +66,7 @@ enum CLIError: Error {
 }
 
 do {
-    try run()
+    try await run()
 } catch CLIError.usage {
     let usage = "usage: whub projects\n"
         + "       whub host <Host.name>\n"
