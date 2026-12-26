@@ -66,6 +66,7 @@ final class TestAgentSession: AgentAdapter {
     var changeModelAction: (AgentModelOption) async throws -> Void = { _ in }
     var respondAction: (String, AgentResponse) async throws -> Void = { _, _ in }
     var historyAction: (String?) async throws -> AgentHistoryPage = { _ in AgentHistoryPage(entries: [], nextCursor: nil) }
+    var modelsAction: (() async throws -> [AgentModelOption])?
     var resumeAction: (AgentHistoryEntry) async throws -> AgentHistorySnapshot = {
         var exchange = WhubAgent.AgentExchange(input: [.text("Question")])
         exchange.outputs = [.message(.init(id: "answer", role: .answer, title: "Answer", content: .markdown("Answer"), status: .completed))]
@@ -84,7 +85,10 @@ final class TestAgentSession: AgentAdapter {
     func send(_ input: [AgentInput]) async throws { sent.append(input); try await sendAction(input) }
     func sendAdditionalInput(_ input: [AgentInput]) async throws { additional.append(input); try await additionalAction(input) }
     func interrupt() async throws { interrupts += 1 }
-    func loadModelOptions() async throws -> [AgentModelOption] { options }
+    func loadModelOptions() async throws -> [AgentModelOption] {
+        if let modelsAction { return try await modelsAction() }
+        return options
+    }
     func loadSkills() async throws -> [AgentSkill] { skills }
     func loadStatus() async throws -> [AgentContent] { status }
     func changeModel(_ option: AgentModelOption) async throws { changedOptions.append(option); try await changeModelAction(option) }

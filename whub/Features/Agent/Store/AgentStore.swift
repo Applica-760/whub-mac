@@ -48,6 +48,7 @@ final class AgentStore: ObservableObject, Identifiable {
     let target: AgentExecutionTarget
     private var activeSessionID: UUID?
     private var remoteConnection: AgentSessionConnection?
+    private var connectionGeneration = 0
     private let mapping = AgentModelMapping()
     private var eventTask: Task<Void, Never>?
     private var pendingInput: [AgentInput]?
@@ -98,6 +99,7 @@ final class AgentStore: ObservableObject, Identifiable {
             }
             activeSessionID = id
             remoteConnection = connection
+            advanceConnectionGeneration()
             isTransportDisconnected = false
             try apply(initial)
             observe(sessionID: id, after: initial.revision)
@@ -197,16 +199,18 @@ final class AgentStore: ObservableObject, Identifiable {
 
     func loadModelOptions() async {
         guard isConnected, !isResuming, !isLoadingModelOptions else { return }
+        let generation = connectionGeneration
         isLoadingModelOptions = true
         modelOptionsError = nil
         operationError = nil
-        defer { isLoadingModelOptions = false }
+        defer { if connectionGeneration == generation { isLoadingModelOptions = false } }
         do {
-            let options = try await target.models(sessionID: sessionID())
-            guard !isClosed else { return }
+            let id = try sessionID()
+            let options = try await target.models(sessionID: id)
+            guard !isClosed, connectionGeneration == generation, activeSessionID == id else { return }
             modelOptions = options
         } catch {
-            guard !isClosed else { return }
+            guard !isClosed, connectionGeneration == generation else { return }
             modelOptionsError = error.localizedDescription
             operationError = error.localizedDescription
         }
@@ -214,17 +218,19 @@ final class AgentStore: ObservableObject, Identifiable {
 
     func loadStatus(recordResult: Bool = false) async {
         guard isConnected, !isResuming, !isLoadingStatus else { return }
+        let generation = connectionGeneration
         isLoadingStatus = true
         operationError = nil
-        defer { isLoadingStatus = false }
+        defer { if connectionGeneration == generation { isLoadingStatus = false } }
         do {
-            let loaded = try await target.status(sessionID: sessionID())
+            let id = try sessionID()
+            let loaded = try await target.status(sessionID: id)
             let content = try loaded.map(mapping.content)
-            guard !isClosed else { return }
+            guard !isClosed, connectionGeneration == generation, activeSessionID == id else { return }
             statusContent = content
             if recordResult { recordCommandResult(.status, content: content) }
         } catch {
-            guard !isClosed else { return }
+            guard !isClosed, connectionGeneration == generation else { return }
             operationError = error.localizedDescription
             if recordResult { recordCommandResult(.status, content: [.text(error.localizedDescription)], failed: true) }
         }
@@ -257,6 +263,7 @@ final class AgentStore: ObservableObject, Identifiable {
         let wasRunning = isBusy
         isDisconnected = true
         isConnecting = false
+        advanceConnectionGeneration()
         eventTask?.cancel()
         if let id = activeSessionID {
             target.disconnect(sessionID: id, connection: remoteConnection)
@@ -401,6 +408,7 @@ final class AgentStore: ObservableObject, Identifiable {
     private func streamEnded(_ error: (any Error)?) {
         let message = error?.localizedDescription ?? "エージェントとの接続が終了しました。"
         if target.keepsExecutionOnDisconnect {
+            advanceConnectionGeneration()
             operationError = message
             eventTask?.cancel()
             if let id = activeSessionID { target.disconnect(sessionID: id, connection: remoteConnection) }
@@ -412,6 +420,12 @@ final class AgentStore: ObservableObject, Identifiable {
             operationError = message
         }
         restoreInput()
+    }
+
+    private func advanceConnectionGeneration() {
+        connectionGeneration += 1
+        isLoadingModelOptions = false
+        isLoadingStatus = false
     }
 
     private func restoreInput() {
