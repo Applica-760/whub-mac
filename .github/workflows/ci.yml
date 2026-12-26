@@ -25,15 +25,7 @@ jobs:
           args: lint --quiet --no-cache --reporter github-actions-logging
 
   whub-tests:
-    name: whubTests (${{ matrix.variant }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - variant: baseline
-            flags: ''
-          - variant: no-index-no-coverage
-            flags: '-enableCodeCoverage NO COMPILER_INDEX_STORE_ENABLE=NO'
+    name: whubTests
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -52,7 +44,7 @@ jobs:
           path: |
             ${{ runner.temp }}/SourcePackages
             ${{ runner.temp }}/DerivedData/CompilationCache.noindex
-          key: xcode-whubtests-207-${{ matrix.variant }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('whub.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/WhubPackage/Package.swift') }}
+          key: xcode-whubtests-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('whub.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/WhubPackage/Package.swift') }}
           restore-keys: |
             xcode-whubtests-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-
 
@@ -67,8 +59,6 @@ jobs:
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
             -resultBundlePath "$RUNNER_TEMP/whubTests.xcresult" \
             -onlyUsePackageVersionsFromResolvedFile \
-            -showBuildTimingSummary \
-            ${{ matrix.flags }} \
             -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
             -maximum-test-execution-time-allowance 120 \
@@ -82,7 +72,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: whubTests-${{ matrix.variant }}-xcresult
+          name: whubTests-xcresult
           path: ${{ runner.temp }}/whubTests.xcresult
 
   package-tests:
