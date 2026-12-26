@@ -36,33 +36,31 @@ enum PRCreateError: LocalizedError, Equatable {
     }
 }
 
-@MainActor
 enum PRCreate {
     @discardableResult
     static func run(
         projectName: String,
         issueNumber: String,
-        makeContainer: () throws -> ModelContainer = Container.make,
+        makeContainer: @Sendable () throws -> ModelContainer = Container.make,
         runGH: GHCommand.Runner = GHCommand.run
-    ) throws -> PRCreateResult {
-        let container = try makeContainer()
-        let project = try ProjectStore(context: container.mainContext).localProject(named: projectName)
-        let repository = try project.requireGitRepository()
-        let number = try GHCommand.parseIssueNumber(issueNumber)
-        let branch = project.issueBranch(issueNumber: number)
-        let worktreePath = project.worktreePath(issueNumber: number)
+    ) async throws -> PRCreateResult {
+        let target = try await LocalIssueTarget.resolve(
+            projectName: projectName,
+            issueNumber: issueNumber,
+            makeContainer: makeContainer
+        )
 
-        let title = try GHCommand.fetchIssueTitle(number, repository: repository, runGH: runGH)
-        try verifyWorktreeClean(at: worktreePath, expectedBranch: branch)
-        try verifyMainPushable(at: project.path)
+        let title = try GHCommand.fetchIssueTitle(target.issueNumber, repository: target.repository, runGH: runGH)
+        try verifyWorktreeClean(at: target.worktreePath, expectedBranch: target.branch)
+        try verifyMainPushable(at: target.projectPath)
         let existingURL = try findMatchingOpenPullRequest(
-            issueNumber: number, branch: branch, repository: repository, title: title, runGH: runGH
+            issueNumber: target.issueNumber, branch: target.branch, repository: target.repository, title: title, runGH: runGH
         )
-        try GitCommand.run(["push", "origin", branch], at: worktreePath)
+        try GitCommand.run(["push", "origin", target.branch], at: target.worktreePath)
         let pullRequestURL = try existingURL ?? createPullRequest(
-            issueNumber: number, branch: branch, repository: repository, title: title, runGH: runGH
+            issueNumber: target.issueNumber, branch: target.branch, repository: target.repository, title: title, runGH: runGH
         )
-        let result = try fetchPullRequestResult(pullRequestURL, repository: repository, runGH: runGH)
+        let result = try fetchPullRequestResult(pullRequestURL, repository: target.repository, runGH: runGH)
         if let warning = result.warning {
             FileHandle.standardError.write(Data("\(warning)\n".utf8))
         }

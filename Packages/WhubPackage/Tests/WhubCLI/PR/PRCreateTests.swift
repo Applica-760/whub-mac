@@ -4,14 +4,14 @@ import Testing
 
 // エラー時は理由を標準エラーに出して `exit 1`（CLI入口の結合テストは WhubCLIIntegrationTests）。
 // PR-F-008：同じブランチのオープン中の PR があり、形式が期待どおりなら更新し、異なれば push 前にエラー停止する（updatesMatchingOpenPRWithoutCreatingNewOne・rejectsMismatchedOpenPRBeforePush）。
-@Suite @MainActor struct PRCreateTests {
+@Suite struct PRCreateTests {
     private let projectName = "fixture-project"
     private let repository = "fixture-owner/fixture-repository"
     private let issueNumber = "173"
     private let issueTitle = "CLI：whub pr create を実装する"
 
-    @Test func pushesBranchAndCreatesPRWithIssueTitleAndClosesBody() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func pushesBranchAndCreatesPRWithIssueTitleAndClosesBody() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 173, pushInitialBranch: true)
@@ -21,7 +21,7 @@ import Testing
 
         var ghCalls: [[String]] = []
         var remoteHeadAtCreate: String?
-        let result = try PRCreate.run(
+        let result = try await PRCreate.run(
             projectName: projectName,
             issueNumber: issueNumber,
             makeContainer: { fixture.container },
@@ -51,8 +51,8 @@ import Testing
         #expect(result == PRCreateResult(url: expectedURL, warning: nil))
     }
 
-    @Test func updatesMatchingOpenPRWithoutCreatingNewOne() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func updatesMatchingOpenPRWithoutCreatingNewOne() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 173, pushInitialBranch: true)
@@ -63,7 +63,7 @@ import Testing
         var ghCalls: [[String]] = []
         var remoteHeadAtView: String?
         let existingListJSON = #"[{"number":205,"url":"\#(expectedURL)","title":"\#(issueTitle)","body":"Closes #\#(issueNumber)\n","baseRefName":"main","headRefName":"\#(worktree.branch)"}]"#
-        let result = try PRCreate.run(
+        let result = try await PRCreate.run(
             projectName: projectName,
             issueNumber: issueNumber,
             makeContainer: { fixture.container },
@@ -103,8 +103,8 @@ import Testing
         (title: "CLI：whub pr create を実装する", body: #"Closes #173\n補足説明"#, base: "main"),
         (title: "CLI：whub pr create を実装する", body: "Closes #173", base: "develop"),
     ])
-    func rejectsMismatchedOpenPRBeforePush(_ mismatch: (title: String, body: String, base: String)) throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    func rejectsMismatchedOpenPRBeforePush(_ mismatch: (title: String, body: String, base: String)) async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 173, pushInitialBranch: true)
@@ -115,8 +115,8 @@ import Testing
 
         var ghCalls: [[String]] = []
         // PR-F-008 基準：base・タイトル・本文が期待形式と異なるオープン PR があれば、既存 URL を示してエラー停止する。
-        let error = #expect(throws: PRCreateError.self) {
-            _ = try PRCreate.run(
+        let error = await #expect(throws: PRCreateError.self) {
+            _ = try await PRCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -135,20 +135,21 @@ import Testing
     }
 
     // PR-F-009：公開済みの `main` が Issue ブランチより先に進んでいても、PR を作成できる。
-    @Test func createsPRWhenOriginMainIsAheadOfIssueBranch() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func createsPRWhenOriginMainIsAheadOfIssueBranch() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 173, pushInitialBranch: true)
-        try fixture.addCommit("main-advance.txt", content: "ahead", message: "chore:advance main", in: fixture.seedURL)
-        try GitCommand.run(["push", "-q", "origin", "main"], at: fixture.seedURL.path)
+        let seedURL = try fixture.ensureSeedURL()
+        try fixture.addCommit("main-advance.txt", content: "ahead", message: "chore:advance main", in: seedURL)
+        try GitCommand.run(["push", "-q", "origin", "main"], at: seedURL.path)
         let localMainBefore = try fixture.revParse("main", at: fixture.projectURL)
 
         try fixture.addCommit("feature.txt", content: "feature", message: "feat:feature", in: worktree.url)
         let worktreeHead = try fixture.revParse("HEAD", at: worktree.url)
         let expectedURL = "https://github.com/\(repository)/pull/201"
 
-        let result = try PRCreate.run(
+        let result = try await PRCreate.run(
             projectName: projectName,
             issueNumber: issueNumber,
             makeContainer: { fixture.container },
@@ -165,8 +166,8 @@ import Testing
     // - 前提：PR 作成・更新直後に取得した GitHub の `mergeable` が `CONFLICTING` である。
     // 未検証：標準エラー・標準出力への振り分けと `exit 0`（WhubCLIIntegrationTests で検証）。
     @Test(arguments: [false, true])
-    func returnsConflictWarningAndURLWhenPRIsConflicting(_ updatingExistingPR: Bool) throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    func returnsConflictWarningAndURLWhenPRIsConflicting(_ updatingExistingPR: Bool) async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 173, pushInitialBranch: true)
@@ -179,7 +180,7 @@ import Testing
 
         var ghCalls: [[String]] = []
         var remoteHeadAtView: String?
-        let result = try PRCreate.run(
+        let result = try await PRCreate.run(
             projectName: projectName,
             issueNumber: issueNumber,
             makeContainer: { fixture.container },
@@ -212,8 +213,8 @@ import Testing
     }
 
     // PR-F-011：CI が実行中でも、PR の URL を返して終了する。
-    @Test func returnsPRURLWithoutWaitingWhileCIIsInProgress() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func returnsPRURLWithoutWaitingWhileCIIsInProgress() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktree = try fixture.addWorktree(issueNumber: 173, pushInitialBranch: true)
@@ -221,7 +222,7 @@ import Testing
         let expectedURL = "https://github.com/\(repository)/pull/202"
         var prViewCount = 0
 
-        let result = try PRCreate.run(
+        let result = try await PRCreate.run(
             projectName: projectName,
             issueNumber: issueNumber,
             makeContainer: { fixture.container },

@@ -10,7 +10,7 @@ private enum UnregisteredWorktreeCase {
 }
 
 // worktree 削除前のローカル Git・worktree 状態の事前検証（WT-F-013、WT-F-015〜WT-F-017）。
-@Suite @MainActor struct WorktreeRemoveValidationTests {
+@Suite struct WorktreeRemoveValidationTests {
     private typealias Support = WorktreeRemoveTestSupport
 
     // WT-F-013：親リポジトリの worktree 登録に対象のパスと `issue/ISSUE` の組み合わせがなければ、削除前にエラー。
@@ -20,8 +20,8 @@ private enum UnregisteredWorktreeCase {
         .differentBranch,
         .differentPath,
     ])
-    private func rejectsUnregisteredOrMismatchedWorktree(_ testCase: UnregisteredWorktreeCase) throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: Support.projectName, repository: Support.repository)
+    private func rejectsUnregisteredOrMismatchedWorktree(_ testCase: UnregisteredWorktreeCase) async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: Support.projectName, repository: Support.repository)
         defer { fixture.cleanup() }
         let worktreeURL = fixture.worktreeURL(issueNumber: Support.issueNumber)
         let branch = "issue/\(Support.issueNumberText)"
@@ -44,8 +44,8 @@ private enum UnregisteredWorktreeCase {
         }
 
         // WT-F-013 基準：対象パスと issue/ISSUE の組み合わせが worktree 登録になければエラーになり、既存ディレクトリやブランチを削除しない。
-        let error = #expect(throws: WorktreeRemoveError.self) {
-            try WorktreeRemove.run(
+        let error = await #expect(throws: WorktreeRemoveError.self) {
+            try await WorktreeRemove.run(
                 projectName: Support.projectName,
                 issueNumber: Support.issueNumberText,
                 makeContainer: { fixture.container },
@@ -70,16 +70,16 @@ private enum UnregisteredWorktreeCase {
 
     // WT-F-015：`git fetch origin` 後に親リポジトリの `main` と `origin/main` が一致しなければ、削除前にエラー。
     @Test(arguments: [MainSyncDifference.behind, .ahead, .diverged])
-    func rejectsUnsyncedMain(_ difference: MainSyncDifference) throws {
-        let (fixture, worktree, _) = try Support.makeMergedFixture()
+    func rejectsUnsyncedMain(_ difference: MainSyncDifference) async throws {
+        let (fixture, worktree, _) = try await Support.makeMergedFixture()
         defer { fixture.cleanup() }
 
         try fixture.divergeMain(difference)
         let mainHeadBefore = try fixture.revParse("main", at: fixture.projectURL)
 
         // WT-F-015 基準：fetch 後に main と origin/main が不一致なら理由を示してエラーになり、main・worktree・両ブランチを保持する。
-        let error = #expect(throws: WorktreeRemoveError.self) {
-            try WorktreeRemove.run(
+        let error = await #expect(throws: WorktreeRemoveError.self) {
+            try await WorktreeRemove.run(
                 projectName: Support.projectName,
                 issueNumber: Support.issueNumberText,
                 makeContainer: { fixture.container },
@@ -101,15 +101,15 @@ private enum UnregisteredWorktreeCase {
 
     // WT-F-016：対象の worktree に未コミットの変更や未追跡ファイルがあれば、削除前にエラー。
     @Test(arguments: [DirtyWorktreeState.modified, .staged, .untracked])
-    func rejectsDirtyWorktree(_ state: DirtyWorktreeState) throws {
-        let (fixture, worktree, _) = try Support.makeMergedFixture()
+    func rejectsDirtyWorktree(_ state: DirtyWorktreeState) async throws {
+        let (fixture, worktree, _) = try await Support.makeMergedFixture()
         defer { fixture.cleanup() }
 
         try fixture.makeDirty(state, at: worktree.url)
 
         // WT-F-016 基準：未コミット変更または未追跡ファイルがあればパスを示してエラーになり、worktree と両ブランチを保持する。
-        let error = #expect(throws: WorktreeRemoveError.self) {
-            try WorktreeRemove.run(
+        let error = await #expect(throws: WorktreeRemoveError.self) {
+            try await WorktreeRemove.run(
                 projectName: Support.projectName,
                 issueNumber: Support.issueNumberText,
                 makeContainer: { fixture.container },
@@ -123,16 +123,16 @@ private enum UnregisteredWorktreeCase {
 
     // WT-F-017：`issue/ISSUE` の先端が `main` に取り込まれていなければ、削除前にエラー。
     // - 操作：`git merge-base --is-ancestor issue/ISSUE main` で確認する。
-    @Test func rejectsUnmergedIssueBranch() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: Support.projectName, repository: Support.repository)
+    @Test func rejectsUnmergedIssueBranch() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: Support.projectName, repository: Support.repository)
         defer { fixture.cleanup() }
         let worktree = try fixture.addWorktree(issueNumber: Support.issueNumber, pushInitialBranch: true)
         try fixture.addCommit("unmerged.txt", content: "wip", message: "feat:unmerged", in: worktree.url)
         try GitCommand.run(["push", "-q", "origin", worktree.branch], at: worktree.url.path)
 
         // WT-F-017 基準：issue/ISSUE の先端が main に取り込まれていなければエラーになり、worktree と両ブランチを保持する。
-        let error = #expect(throws: WorktreeRemoveError.self) {
-            try WorktreeRemove.run(
+        let error = await #expect(throws: WorktreeRemoveError.self) {
+            try await WorktreeRemove.run(
                 projectName: Support.projectName,
                 issueNumber: Support.issueNumberText,
                 makeContainer: { fixture.container },

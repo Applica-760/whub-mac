@@ -4,7 +4,7 @@ import Testing
 @testable import WhubCLI
 import WhubCore
 
-@Suite final class WhubCLIIntegrationTests {
+@Suite final class WhubCLIIntegrationTests: Sendable {
     private let home: URL
     private let projectName = "fixture-project"
     private let repository = "fixture-owner/fixture-repository"
@@ -20,8 +20,8 @@ import WhubCore
         try? FileManager.default.removeItem(at: home)
     }
 
-    @Test @MainActor func wtCreateLoadsWorkspaceStoreAndReportsError() throws {
-        _ = try registerProject(gitURL: "https://github.com/\(repository).git")
+    @Test func wtCreateLoadsWorkspaceStoreAndReportsError() async throws {
+        _ = try await registerProject(gitURL: "https://github.com/\(repository).git")
         let result = try runWhub(
             ["wt", "create", projectName, issueNumber],
             ghScript: missingIssueScript(issueNumber: issueNumber)
@@ -32,8 +32,8 @@ import WhubCore
     }
 
     // PR-F-001・PR-F-010：whub pr create で PR 作成し、CONFLICTING の場合は警告を標準エラー・URL を標準出力へ出して exit 0。
-    @Test @MainActor func prCreatePrintsURLToStdoutAndConflictWarningToStderr() throws {
-        let paths = try registerProject(gitURL: "https://github.com/\(repository).git", issueNumber: 173)
+    @Test func prCreatePrintsURLToStdoutAndConflictWarningToStderr() async throws {
+        let paths = try await registerProject(gitURL: "https://github.com/\(repository).git", issueNumber: 173)
         try prepareWorktree(projectPath: paths.projectPath, worktreePath: paths.worktreePath, branch: "issue/173")
         let expectedURL = "https://github.com/\(repository)/pull/207"
         let ghScript = #"""
@@ -57,8 +57,8 @@ import WhubCore
     }
 
     // PR-F-003：whub pr create でエラー時は理由を標準エラーへ出して exit 1。
-    @Test @MainActor func prCreateReportsErrorToStderrAndExitsOne() throws {
-        _ = try registerProject(gitURL: "https://github.com/\(repository).git")
+    @Test func prCreateReportsErrorToStderrAndExitsOne() async throws {
+        _ = try await registerProject(gitURL: "https://github.com/\(repository).git")
         let result = try runWhub(
             ["pr", "create", projectName, "173"],
             ghScript: missingIssueScript(issueNumber: "173")
@@ -81,8 +81,8 @@ import WhubCore
     }
 
     // PR-F-012：CLI からマージと親 main の同期を実行し、標準出力なしで終了する。
-    @Test @MainActor func prMergeSyncsProjectMainWithoutStdout() throws {
-        let paths = try registerProject(gitURL: "https://github.com/\(repository).git", issueNumber: 182)
+    @Test func prMergeSyncsProjectMainWithoutStdout() async throws {
+        let paths = try await registerProject(gitURL: "https://github.com/\(repository).git", issueNumber: 182)
         try prepareWorktree(projectPath: paths.projectPath, worktreePath: paths.worktreePath, branch: "issue/182")
         try mergeBranchIntoOriginMain(worktreePath: paths.worktreePath, branch: "issue/182", message: "Merge pull request #210")
 
@@ -127,8 +127,8 @@ import WhubCore
     }
 
     // WT-F-010・WT-F-025：CLI から worktree とローカル・リモート両ブランチを削除し、標準出力なしで exit 0。
-    @Test @MainActor func wtRemoveDeletesWorktreeAndBranchesWithoutStdout() throws {
-        let paths = try registerProject(gitURL: "https://github.com/\(repository).git", issueNumber: 191)
+    @Test func wtRemoveDeletesWorktreeAndBranchesWithoutStdout() async throws {
+        let paths = try await registerProject(gitURL: "https://github.com/\(repository).git", issueNumber: 191)
         try prepareWorktree(projectPath: paths.projectPath, worktreePath: paths.worktreePath, branch: "issue/191")
         try mergeBranchIntoOriginMain(worktreePath: paths.worktreePath, branch: "issue/191", message: "Merge pull request #220")
         try GitCommand.run(["pull", "-q", "--ff-only", "origin", "main"], at: paths.projectPath)
@@ -156,8 +156,8 @@ import WhubCore
     }
 
     // WT-F-010・WT-F-012：処理失敗時は標準出力を出さず、理由を標準エラーへ出して exit 1。
-    @Test @MainActor func wtRemoveReportsErrorToStderrAndExitsOne() throws {
-        _ = try registerProject(gitURL: "https://github.com/\(repository).git")
+    @Test func wtRemoveReportsErrorToStderrAndExitsOne() async throws {
+        _ = try await registerProject(gitURL: "https://github.com/\(repository).git")
         let result = try runWhub(["wt", "rm", projectName, "191"], ghScript: missingIssueScript(issueNumber: "191"))
 
         // WT-F-010 基準：エラー時は標準出力を出さず、理由を標準エラーに出して exit 1。
@@ -198,40 +198,25 @@ import WhubCore
 
     private func prepareWorktree(projectPath: String, worktreePath: String, branch: String) throws {
         let originURL = home.appendingPathComponent("origin.git")
-        let seedURL = home.appendingPathComponent("seed")
         let projectURL = URL(fileURLWithPath: projectPath)
         let worktreeURL = URL(fileURLWithPath: worktreePath)
-        try FileManager.default.createDirectory(at: originURL, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: seedURL, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: projectURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try ProjectRepositoryFixture.copyInitialRepositories(originURL: originURL, projectURL: projectURL)
         try FileManager.default.createDirectory(at: worktreeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-
-        try GitCommand.run(["init", "--bare", "-q", "-b", "main"], at: originURL.path)
-        try GitCommand.run(["init", "-q", "-b", "main"], at: seedURL.path)
-        try configureGit(at: seedURL)
-        try GitCommand.run(["remote", "add", "origin", originURL.path], at: seedURL.path)
-        try commitFile("README.md", content: "initial", message: "initial", in: seedURL)
-        try GitCommand.run(["push", "-q", "-u", "origin", "main"], at: seedURL.path)
-
-        try GitCommand.run(["clone", "-q", originURL.path, projectURL.path], at: home.path)
-        try configureGit(at: projectURL)
         try GitCommand.run(["worktree", "add", "-b", branch, worktreeURL.path, "main"], at: projectURL.path)
         try commitFile("change.txt", content: "updated", message: "feat:change", in: worktreeURL)
     }
 
     private func mergeBranchIntoOriginMain(worktreePath: String, branch: String, message: String) throws {
         try GitCommand.run(["push", "-q", "origin", branch], at: worktreePath)
-        let seedPath = home.appendingPathComponent("seed").path
+        let originURL = home.appendingPathComponent("origin.git")
+        let seedURL = try ProjectRepositoryFixture.ensureSeedRepository(
+            at: home.appendingPathComponent("seed"),
+            originURL: originURL
+        )
+        let seedPath = seedURL.path
         try GitCommand.run(["fetch", "-q", "origin", branch], at: seedPath)
         try GitCommand.run(["merge", "-q", "--no-ff", "-m", message, "FETCH_HEAD"], at: seedPath)
         try GitCommand.run(["push", "-q", "origin", "main"], at: seedPath)
-    }
-
-    private func configureGit(at directory: URL) throws {
-        try GitCommand.run(["config", "user.name", "Test"], at: directory.path)
-        try GitCommand.run(["config", "user.email", "test@example.invalid"], at: directory.path)
-        try GitCommand.run(["config", "commit.gpgsign", "false"], at: directory.path)
-        try GitCommand.run(["config", "core.hooksPath", "/dev/null"], at: directory.path)
     }
 
     private func commitFile(_ file: String, content: String, message: String, in directory: URL) throws {

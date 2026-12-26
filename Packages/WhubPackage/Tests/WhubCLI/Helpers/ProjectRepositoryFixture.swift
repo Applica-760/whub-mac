@@ -31,55 +31,105 @@ enum DirtyWorktreeState {
     case untracked
 }
 
-@MainActor
-struct ProjectRepositoryFixture {
-    let container: ModelContainer
-    let base: URL
-    let project: Project
+private struct RepositoryTemplate: Sendable {
     let originURL: URL
-    let seedURL: URL
     let projectURL: URL
 
-    static func make(projectName: String, repository: String) throws -> ProjectRepositoryFixture {
-        let container = try makeTestWorkspaceContainer()
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var cached: Result<RepositoryTemplate, Error>?
+
+    static func shared() throws -> RepositoryTemplate {
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached {
+            return try cached.get()
+        }
+        let result = Result { try create() }
+        cached = result
+        return try result.get()
+    }
+
+    private static func create() throws -> RepositoryTemplate {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("whub-cli-fixture-template-\(UUID().uuidString)")
+        let originURL = root.appendingPathComponent("origin.git")
+        let projectURL = root.appendingPathComponent("project")
+        try FileManager.default.createDirectory(at: originURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: projectURL, withIntermediateDirectories: true)
+
+        try GitCommand.run(["init", "--bare", "-q", "-b", "main"], at: originURL.path)
+        try GitCommand.run(["init", "-q", "-b", "main"], at: projectURL.path)
+        try configureRepository(at: projectURL)
+        try GitCommand.run(["remote", "add", "origin", originURL.path], at: projectURL.path)
+        try Data("initial".utf8).write(to: projectURL.appendingPathComponent("README.md"))
+        try GitCommand.run(["add", "README.md"], at: projectURL.path)
+        try GitCommand.run(["commit", "-q", "-m", "initial"], at: projectURL.path)
+        try GitCommand.run(["push", "-q", "-u", "origin", "main"], at: projectURL.path)
+        return RepositoryTemplate(originURL: originURL, projectURL: projectURL)
+    }
+
+    private static func configureRepository(at directory: URL) throws {
+        try GitCommand.run(["config", "user.name", "Test"], at: directory.path)
+        try GitCommand.run(["config", "user.email", "test@example.invalid"], at: directory.path)
+        try GitCommand.run(["config", "commit.gpgsign", "false"], at: directory.path)
+        try GitCommand.run(["config", "core.hooksPath", "/dev/null"], at: directory.path)
+    }
+}
+
+struct ProjectRepositoryFixture: Sendable {
+    let container: ModelContainer
+    let base: URL
+    let projectName: String
+    let originURL: URL
+    let projectURL: URL
+    private let worktreesDirectory: URL
+    private let seedURLStorage: URL
+
+    static func make(projectName: String, repository: String) async throws -> ProjectRepositoryFixture {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
 
-        let host = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: base.path)
-        let project = try ProjectStore(context: container.mainContext).add(
-            name: projectName,
-            gitURL: "https://github.com/\(repository).git",
-            host: host
-        )
-        let projectURL = URL(fileURLWithPath: project.path)
+        let registration = try await registerProject(projectName: projectName, repository: repository, basePath: base.path)
+        let projectURL = URL(fileURLWithPath: registration.projectPath)
         let originURL = base.appendingPathComponent("origin.git")
         let seedURL = base.appendingPathComponent("seed")
-        try FileManager.default.createDirectory(at: originURL, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: seedURL, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: projectURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 
-        try GitCommand.run(["init", "--bare", "-q", "-b", "main"], at: originURL.path)
-        try GitCommand.run(["init", "-q", "-b", "main"], at: seedURL.path)
-        try configureRepository(at: seedURL)
-        try GitCommand.run(["remote", "add", "origin", originURL.path], at: seedURL.path)
-        try addCommit("README.md", content: "initial", message: "initial", in: seedURL)
-        try GitCommand.run(["push", "-q", "-u", "origin", "main"], at: seedURL.path)
-
-        try GitCommand.run(["clone", "-q", originURL.path, projectURL.path], at: base.path)
-        try configureRepository(at: projectURL)
+        try copyInitialRepositories(originURL: originURL, projectURL: projectURL)
 
         return ProjectRepositoryFixture(
-            container: container,
+            container: registration.container,
             base: base,
-            project: project,
+            projectName: projectName,
             originURL: originURL,
-            seedURL: seedURL,
-            projectURL: projectURL
+            projectURL: projectURL,
+            worktreesDirectory: URL(fileURLWithPath: registration.worktreesPath),
+            seedURLStorage: seedURL
         )
     }
 
+    static func copyInitialRepositories(originURL: URL, projectURL: URL) throws {
+        let template = try RepositoryTemplate.shared()
+        try FileManager.default.createDirectory(at: originURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: projectURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: template.originURL, to: originURL)
+        try copyProject(from: template, to: projectURL, originURL: originURL)
+    }
+
+    static func ensureSeedRepository(at seedURL: URL, originURL: URL) throws -> URL {
+        if !FileManager.default.fileExists(atPath: seedURL.path) {
+            let template = try RepositoryTemplate.shared()
+            try FileManager.default.createDirectory(at: seedURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try copyProject(from: template, to: seedURL, originURL: originURL)
+        }
+        return seedURL
+    }
+
+    func ensureSeedURL() throws -> URL {
+        try Self.ensureSeedRepository(at: seedURLStorage, originURL: originURL)
+    }
+
     func worktreeURL(issueNumber: Int) -> URL {
-        URL(fileURLWithPath: project.worktreePath(issueNumber: issueNumber))
+        worktreesDirectory.appendingPathComponent("\(projectName)-\(issueNumber)")
     }
 
     @discardableResult
@@ -121,6 +171,7 @@ struct ProjectRepositoryFixture {
 
     func divergeMain(_ difference: MainSyncDifference) throws {
         if difference == .behind || difference == .diverged {
+            let seedURL = try ensureSeedURL()
             try addCommit("remote.txt", content: "remote", message: "chore:remote", in: seedURL)
             try GitCommand.run(["push", "-q", "origin", "main"], at: seedURL.path)
         }
@@ -143,6 +194,7 @@ struct ProjectRepositoryFixture {
     }
 
     func mergeOriginBranchIntoMain(_ branchName: String, message: String) throws {
+        let seedURL = try ensureSeedURL()
         try GitCommand.run(["fetch", "-q", "origin"], at: seedURL.path)
         try GitCommand.run(["checkout", "-q", "main"], at: seedURL.path)
         try GitCommand.run(["pull", "-q", "--ff-only", "origin", "main"], at: seedURL.path)
@@ -154,11 +206,28 @@ struct ProjectRepositoryFixture {
         try? FileManager.default.removeItem(at: base)
     }
 
-    private static func configureRepository(at directory: URL) throws {
-        try GitCommand.run(["config", "user.name", "Test"], at: directory.path)
-        try GitCommand.run(["config", "user.email", "test@example.invalid"], at: directory.path)
-        try GitCommand.run(["config", "commit.gpgsign", "false"], at: directory.path)
-        try GitCommand.run(["config", "core.hooksPath", "/dev/null"], at: directory.path)
+    @MainActor
+    private static func registerProject(
+        projectName: String,
+        repository: String,
+        basePath: String
+    ) throws -> (container: ModelContainer, projectPath: String, worktreesPath: String) {
+        let container = try makeTestWorkspaceContainer()
+        let host = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: basePath)
+        let project = try ProjectStore(context: container.mainContext).add(
+            name: projectName,
+            gitURL: "https://github.com/\(repository).git",
+            host: host
+        )
+        return (container, project.path, host.worktreesPath)
+    }
+
+    private static func copyProject(from template: RepositoryTemplate, to destination: URL, originURL: URL) throws {
+        try FileManager.default.copyItem(at: template.projectURL, to: destination)
+        let configURL = destination.appendingPathComponent(".git/config")
+        let config = try String(contentsOf: configURL, encoding: .utf8)
+        let updated = config.replacingOccurrences(of: template.originURL.path, with: originURL.path)
+        try updated.write(to: configURL, atomically: true, encoding: .utf8)
     }
 
     private static func addCommit(_ file: String, content: String, message: String, in directory: URL) throws {

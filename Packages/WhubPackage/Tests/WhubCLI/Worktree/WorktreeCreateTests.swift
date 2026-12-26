@@ -5,19 +5,19 @@ import Testing
 import WhubCore
 
 // エラー時は理由を標準エラーに出して `exit 1`（CLI入口の結合テストは WhubCLIIntegrationTests）。
-@Suite @MainActor struct WorktreeCreateTests {
+@Suite struct WorktreeCreateTests {
     private let projectName = "fixture-project"
     private let repository = "fixture-owner/fixture-repository"
     private let issueNumber = "170"
 
     // WT-F-002：Whub に未登録の Project 名なら、作成前にエラー。
-    @Test func rejectsUnregisteredProject() throws {
-        let container = try makeTestWorkspaceContainer()
+    @Test func rejectsUnregisteredProject() async throws {
+        let container = try await makeTestWorkspaceContainer()
         var queriedIssue = false
 
         // WT-F-002 基準：未登録のProject名と理由が分かるエラーになる。
-        let error = #expect(throws: ProjectStoreError.self) {
-            try WorktreeCreate.run(
+        let error = await #expect(throws: ProjectStoreError.self) {
+            try await WorktreeCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { container },
@@ -37,23 +37,26 @@ import WhubCore
 
     // WT-F-003：Project の GitURL から指定の Issue を確認できなければ、作成前にエラー。
     // 未検証：認証や通信の失敗で Issue を確認できない場合。
-    @Test func rejectsMissingIssueInProjectRepository() throws {
-        let container = try makeTestWorkspaceContainer()
+    @Test func rejectsMissingIssueInProjectRepository() async throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: base) }
 
-        let host = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: base.path)
         let repositoryURL = "https://github.com/\(repository)"
-        let project = try ProjectStore(context: container.mainContext).add(
-            name: projectName,
-            gitURL: repositoryURL + ".git",
-            host: host
-        )
+        let (container, expectedWorktreePath) = try await MainActor.run {
+            let container = try makeTestWorkspaceContainer()
+            let host = try HostStore(context: container.mainContext).addLocal(name: "local", basePath: base.path)
+            let project = try ProjectStore(context: container.mainContext).add(
+                name: projectName,
+                gitURL: repositoryURL + ".git",
+                host: host
+            )
+            return (container, project.worktreePath(issueNumber: 170))
+        }
         var arguments: [String] = []
 
         // WT-F-003 基準：エラー内容に `Issue was not found: <番号>` が出る。
-        let error = #expect(throws: GHCommandError.self) {
-            try WorktreeCreate.run(
+        let error = await #expect(throws: GHCommandError.self) {
+            try await WorktreeCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { container },
@@ -77,21 +80,21 @@ import WhubCore
         #expect(arguments.contains(issueURL) || arguments.contains("repos/\(repository)/issues/\(issueNumber)") || usesRepositoryOption)
 
         // WT-F-003 基準：Issueを確認できないProjectのworktreeが作られない。
-        #expect(!FileManager.default.fileExists(atPath: project.worktreePath(issueNumber: 170)))
+        #expect(!FileManager.default.fileExists(atPath: expectedWorktreePath))
     }
 
     // WT-F-004：`git fetch origin` 後に `main` と `origin/main` が一致しなければ、作成前にエラー。
     @Test(arguments: [MainSyncDifference.behind, .ahead, .diverged])
-    func rejectsUnsyncedMain(_ difference: MainSyncDifference) throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    func rejectsUnsyncedMain(_ difference: MainSyncDifference) async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         try fixture.divergeMain(difference)
         let headBefore = try fixture.revParse("main", at: fixture.projectURL)
 
         // WT-F-004 基準：main と origin/main の不一致理由（behind / ahead / diverged）が分かるエラーになる。
-        let error = #expect(throws: WorktreeCreateError.self) {
-            try WorktreeCreate.run(
+        let error = await #expect(throws: WorktreeCreateError.self) {
+            try await WorktreeCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -115,8 +118,8 @@ import WhubCore
 
     // WT-F-001：`whub wt create "Project名" "Issue番号"` で worktree を作成し、Issue 紐づけと push まで完了できる。
     // 未検証：push 後に追跡先不一致や `ahead` が残る異常系。
-    @Test func createsWorktreeLinksIssueAndPushesBranch() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func createsWorktreeLinksIssueAndPushesBranch() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let worktreeURL = fixture.worktreeURL(issueNumber: 170)
@@ -128,7 +131,7 @@ import WhubCore
         var remoteBranchExistedAtDevelop = true
         var remoteBranchExistedAtList = true
 
-        try WorktreeCreate.run(
+        try await WorktreeCreate.run(
             projectName: projectName,
             issueNumber: issueNumber,
             makeContainer: { fixture.container },
@@ -197,15 +200,15 @@ import WhubCore
         "",
         "issue/170\thttps://github.com/other-owner/other-repo/tree/issue/170\n",
     ])
-    func rejectsPushWhenIssueBranchLinkIsNotConfirmed(_ listOutput: String) throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    func rejectsPushWhenIssueBranchLinkIsNotConfirmed(_ listOutput: String) async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let branchName = "issue/\(issueNumber)"
 
         // WT-F-007 基準：対象リポジトリの issue/ISSUE と Issue の紐づけを確認できないエラーになる。
-        let error = #expect(throws: WorktreeCreateError.self) {
-            try WorktreeCreate.run(
+        let error = await #expect(throws: WorktreeCreateError.self) {
+            try await WorktreeCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -226,15 +229,15 @@ import WhubCore
     }
 
     // WT-F-023：Issue 番号が不正、または対象 Project の `gitURL` が未設定なら、作成前に理由を示してエラー。
-    @Test func rejectsInvalidInputAndProjectConfiguration() throws {
+    @Test func rejectsInvalidInputAndProjectConfiguration() async throws {
         let validGitURL = "https://github.com/\(repository).git"
 
         // WT-F-023 基準：不正な Issue 番号は gh を呼ばずエラーになる。
         for rawIssueNumber in ["abc", "0", "-1"] {
-            let container = try makeTestProjectContainer(projectName: projectName, gitURL: validGitURL)
+            let container = try await makeTestProjectContainer(projectName: projectName, gitURL: validGitURL)
             var queriedGH = false
-            let error = #expect(throws: GHCommandError.self) {
-                try WorktreeCreate.run(
+            let error = await #expect(throws: GHCommandError.self) {
+                try await WorktreeCreate.run(
                     projectName: projectName,
                     issueNumber: rawIssueNumber,
                     makeContainer: { container },
@@ -248,10 +251,10 @@ import WhubCore
 
         // WT-F-023 基準：GitURL 未設定の Project は gh を呼ばずエラーになる。
         for gitURL in [nil as String?, "", "   "] {
-            let container = try makeTestProjectContainer(projectName: projectName, gitURL: gitURL)
+            let container = try await makeTestProjectContainer(projectName: projectName, gitURL: gitURL)
             var queriedGH = false
-            let error = #expect(throws: ProjectStoreError.self) {
-                try WorktreeCreate.run(
+            let error = await #expect(throws: ProjectStoreError.self) {
+                try await WorktreeCreate.run(
                     projectName: projectName,
                     issueNumber: issueNumber,
                     makeContainer: { container },
@@ -266,8 +269,8 @@ import WhubCore
 
     // WT-F-024：規約パスに既存のディレクトリや worktree があればエラーになり、既存のファイルはそのまま残る。
     @Test(arguments: [true, false])
-    func rejectsExistingWorktreePath(_ isExistingWorktree: Bool) throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    func rejectsExistingWorktreePath(_ isExistingWorktree: Bool) async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let branchName = "issue/\(issueNumber)"
@@ -282,8 +285,8 @@ import WhubCore
         try Data("keep".utf8).write(to: markerFile)
 
         var developCalled = false
-        let error = #expect(throws: WorktreeCreateError.self) {
-            try WorktreeCreate.run(
+        let error = await #expect(throws: WorktreeCreateError.self) {
+            try await WorktreeCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -301,8 +304,8 @@ import WhubCore
     }
 
     // WT-F-024：ローカルの issue/ISSUE ブランチがすでにあればエラーになり、worktree は作られない。
-    @Test func rejectsExistingLocalBranch() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func rejectsExistingLocalBranch() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let branchName = "issue/\(issueNumber)"
@@ -314,8 +317,8 @@ import WhubCore
         try GitCommand.run(["checkout", "-q", "main"], at: fixture.projectURL.path)
 
         var developCalled = false
-        let error = #expect(throws: WorktreeCreateError.self) {
-            try WorktreeCreate.run(
+        let error = await #expect(throws: WorktreeCreateError.self) {
+            try await WorktreeCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
@@ -334,21 +337,22 @@ import WhubCore
     }
 
     // WT-F-024：リモートの origin/issue/ISSUE ブランチがすでにあればエラーになり、worktree は作られない。
-    @Test func rejectsExistingRemoteBranch() throws {
-        let fixture = try ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+    @Test func rejectsExistingRemoteBranch() async throws {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
 
         let branchName = "issue/\(issueNumber)"
         let worktreeURL = fixture.worktreeURL(issueNumber: 170)
 
-        try GitCommand.run(["checkout", "-q", "-b", branchName], at: fixture.seedURL.path)
-        try fixture.addCommit("remote-work.txt", content: "remote", message: "remote", in: fixture.seedURL)
-        try GitCommand.run(["push", "-q", "origin", branchName], at: fixture.seedURL.path)
+        let seedURL = try fixture.ensureSeedURL()
+        try GitCommand.run(["checkout", "-q", "-b", branchName], at: seedURL.path)
+        try fixture.addCommit("remote-work.txt", content: "remote", message: "remote", in: seedURL)
+        try GitCommand.run(["push", "-q", "origin", branchName], at: seedURL.path)
         let existingRemoteCommit = try fixture.revParse("refs/heads/\(branchName)", at: fixture.originURL)
 
         var developCalled = false
-        let error = #expect(throws: WorktreeCreateError.self) {
-            try WorktreeCreate.run(
+        let error = await #expect(throws: WorktreeCreateError.self) {
+            try await WorktreeCreate.run(
                 projectName: projectName,
                 issueNumber: issueNumber,
                 makeContainer: { fixture.container },
