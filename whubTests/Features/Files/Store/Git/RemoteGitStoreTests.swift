@@ -251,8 +251,12 @@ private final class RemoteGitFixture {
     func close() async {
         store.stop()
         let deadline = ContinuousClock.now + .seconds(3)
-        while GitProtocol.state.stopCount < GitProtocol.state.startCount && .now < deadline {
+        while !GitProtocol.state.activeWatchIDs.isEmpty && .now < deadline {
             try? await Task.sleep(for: .milliseconds(10))
+        }
+        let leaked = GitProtocol.state.activeWatchIDs
+        if !leaked.isEmpty {
+            Issue.record("RemoteGitFixture watch IDs were not released before close: \(leaked.sorted())")
         }
         await servers.close()
         await connections.shutdown()
@@ -273,7 +277,7 @@ private final class GitProtocol: URLProtocol, @unchecked Sendable {
         case ("GET", let path) where path.hasPrefix("/git/watches/"):
             Self.state.wait(self)
         case ("DELETE", let path) where path.hasPrefix("/git/watches/"):
-            Self.state.stopped()
+            Self.state.stopped(id: String(path.dropFirst("/git/watches/".count)))
             reply(status: 204, body: "")
         case ("GET", "/git/changes"):
             Self.state.changes(self)
@@ -305,7 +309,7 @@ private final class GitProtocolState: @unchecked Sendable {
     private var heldChanges: GitProtocol?
     private var holdChanges = false
     private var starts = 0
-    private var stops = 0
+    private var issuedWatchIDs: Set<String> = []
     private var waits = 0
     private var revision = 0
     private var unavailable = false
@@ -313,26 +317,35 @@ private final class GitProtocolState: @unchecked Sendable {
 
     var currentValue: String { lock.withLock { value } }
     var startCount: Int { lock.withLock { starts } }
-    var stopCount: Int { lock.withLock { stops } }
+    var activeWatchIDs: Set<String> { lock.withLock { issuedWatchIDs } }
     var waitCount: Int { lock.withLock { waits } }
     var hasHeldChanges: Bool { lock.withLock { heldChanges != nil } }
 
     func reset() {
-        lock.withLock { value = "before"; pending = nil; heldChanges = nil; holdChanges = false; starts = 0; stops = 0; waits = 0; revision = 0; unavailable = false; limitReached = false }
+        lock.withLock {
+            value = "before"; pending = nil; heldChanges = nil; holdChanges = false
+            starts = 0; issuedWatchIDs = []; waits = 0; revision = 0; unavailable = false; limitReached = false
+        }
     }
 
     func start(_ request: GitProtocol) {
-        let state = lock.withLock { starts += 1; return (revision, unavailable, limitReached) }
-        if state.1 { request.fail() }
-        else if state.2 { request.reply(status: 503, body: "{\"error\":{\"code\":\"watch_limit_reached\",\"message\":\"limit\"}}") }
-        else { request.reply(status: 200, body: "{\"id\":\"\(UUID().uuidString)\",\"revision\":\(state.0)}") }
+        let state = lock.withLock { () -> (revision: Int, unavailable: Bool, limitReached: Bool, watchID: String?) in
+            starts += 1
+            guard !unavailable, !limitReached else { return (revision, unavailable, limitReached, nil) }
+            let id = UUID().uuidString
+            issuedWatchIDs.insert(id)
+            return (revision, false, false, id)
+        }
+        if state.unavailable { request.fail() }
+        else if state.limitReached { request.reply(status: 503, body: "{\"error\":{\"code\":\"watch_limit_reached\",\"message\":\"limit\"}}") }
+        else if let id = state.watchID { request.reply(status: 200, body: "{\"id\":\"\(id)\",\"revision\":\(state.revision)}") }
     }
 
     func wait(_ request: GitProtocol) {
         let shouldFail = lock.withLock { waits += 1; if !unavailable { pending = request }; return unavailable }
         if shouldFail { request.fail() }
     }
-    func stopped() { lock.withLock { stops += 1 } }
+    func stopped(id: String) { lock.withLock { issuedWatchIDs.remove(id) } }
     func cancelWait(_ request: GitProtocol) { lock.withLock { if pending === request { pending = nil } } }
     func setValue(_ value: String) { lock.withLock { self.value = value } }
     func setLimitReached(_ value: Bool) { lock.withLock { limitReached = value } }

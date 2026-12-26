@@ -12,36 +12,34 @@ import WhubAgent
 // 設計レビュー：AU-D-002。
 @Suite @MainActor
 struct AgentUsageToolbarTests {
-    @Test func codexLimitsAppearAfterStartup() async throws {
-        try await withUsageCLI(codexUsageCLI()) { executable in
-            let store = AgentUsageStore(codex: CodexUsageAdapter(executable: executable))
-            #expect(AgentUsageIndicator(usage: store.codexUsage).bars.map(\.remainingPercent) == [nil, nil])
+    @Test func codexLimitsAppearAfterStartup() async {
+        let store = AgentUsageStore(fetchers: [
+            .codex: { Self.usage(.codex, remaining: UsageCLITestData.remaining) }
+        ])
+        #expect(AgentUsageIndicator(usage: store.codexUsage).bars.map(\.remainingPercent) == [nil, nil])
 
-            await store.loadOnStartup()
+        await store.loadOnStartup()
 
-            let bars = AgentUsageIndicator(usage: store.codexUsage).bars
-            #expect(bars.map(\.label) == ["5h", "週"])
-            #expect(bars.map(\.remainingPercent) == UsageCLITestData.remaining)
-        }
+        let bars = AgentUsageIndicator(usage: store.codexUsage).bars
+        #expect(bars.map(\.label) == ["5h", "週"])
+        #expect(bars.map(\.remainingPercent) == UsageCLITestData.remaining)
     }
 
-    @Test func comparesCodexAndClaudeCodeAfterStartup() async throws {
-        try await withUsageCLI(codexUsageCLI()) { codex in
-            try await withUsageCLI(claudeUsageCLI()) { claude in
-                let store = AgentUsageStore(codex: CodexUsageAdapter(executable: codex),
-                                            claudeCode: ClaudeCodeUsageAdapter(executable: claude))
-                await store.loadOnStartup()
+    @Test func comparesCodexAndClaudeCodeAfterStartup() async {
+        let store = AgentUsageStore(fetchers: [
+            .codex: { Self.usage(.codex, remaining: UsageCLITestData.remaining) },
+            .claudeCode: { Self.usage(.claudeCode, remaining: UsageCLITestData.claudeRemaining) }
+        ])
+        await store.loadOnStartup()
 
-                let codexBars = AgentUsageIndicator(usage: store.codexUsage, agent: .codex).bars
-                let claudeBars = AgentUsageIndicator(usage: store.claudeCodeUsage, agent: .claudeCode).bars
-                // AU-F-016 基準：両サービスの5時間枠・週間枠を取り違えず表示する。
-                #expect(codexBars.map(\.label) == claudeBars.map(\.label))
-                #expect(codexBars.map(\.remainingPercent) == UsageCLITestData.remaining)
-                #expect(claudeBars.map(\.remainingPercent) == UsageCLITestData.claudeRemaining)
-                // AU-F-020 基準：Claude Codeの5時間枠のバーはオレンジになる。
-                #expect(claudeBars.first?.tint == .orange)
-            }
-        }
+        let codexBars = AgentUsageIndicator(usage: store.codexUsage, agent: .codex).bars
+        let claudeBars = AgentUsageIndicator(usage: store.claudeCodeUsage, agent: .claudeCode).bars
+        // AU-F-016 基準：両サービスの5時間枠・週間枠を取り違えず表示する。
+        #expect(codexBars.map(\.label) == claudeBars.map(\.label))
+        #expect(codexBars.map(\.remainingPercent) == UsageCLITestData.remaining)
+        #expect(claudeBars.map(\.remainingPercent) == UsageCLITestData.claudeRemaining)
+        // AU-F-020 基準：Claude Codeの5時間枠のバーはオレンジになる。
+        #expect(claudeBars.first?.tint == .orange)
     }
 
     @Test func comparesAllServicesInToolbarOrderAfterStartup() async throws {
@@ -73,24 +71,26 @@ struct AgentUsageToolbarTests {
 
     @Test(arguments: [true, false])
     func showsOnlyCopilotAICreditQuotaAfterStartup(tokenBasedBilling: Bool) async throws {
-        try await withUsageCLI(codexUsageCLI()) { codex in
-            try await withUsageCLI(copilotUsageCLI(tokenBasedBilling: tokenBasedBilling)) { copilot in
-                let store = AgentUsageStore(codex: CodexUsageAdapter(executable: codex),
-                                            copilot: CopilotUsageAdapter(executable: copilot))
-                await store.loadOnStartup()
+        let copilotLimits = tokenBasedBilling
+            ? [UsageLimit(period: .monthly, group: nil, remainingPercent: UsageCLITestData.copilotRemaining,
+                          resetsAt: Date(timeIntervalSince1970: UsageCLITestData.copilotReset), allowance: nil)]
+            : []
+        let store = AgentUsageStore(fetchers: [
+            .codex: { Self.usage(.codex, remaining: UsageCLITestData.remaining) },
+            .copilot: { AgentUsage(agent: .copilot, updatedAt: Date(), limits: copilotLimits) }
+        ])
+        await store.loadOnStartup()
 
-                let codexBars = AgentUsageIndicator(usage: store.codexUsage, agent: .codex).bars
-                let copilotBars = AgentUsageIndicator(usage: store.copilotUsage, agent: .copilot).bars
-                // AU-F-016 基準：Codexの2枠とCopilotの月間枠1件を表示する。
-                #expect(codexBars.map(\.remainingPercent) == UsageCLITestData.remaining)
-                let monthly = try #require(copilotBars.first)
-                #expect(copilotBars.count == 1)
-                // AU-F-004 基準：旧リクエスト課金なら月間AIクレジット残量は未取得として表示する。
-                #expect(monthly.remainingPercent == (tokenBasedBilling ? UsageCLITestData.copilotRemaining : nil))
-                // AU-F-020 基準：Copilotの月間枠のバーは紫になる。
-                #expect(monthly.tint == .purple)
-            }
-        }
+        let codexBars = AgentUsageIndicator(usage: store.codexUsage, agent: .codex).bars
+        let copilotBars = AgentUsageIndicator(usage: store.copilotUsage, agent: .copilot).bars
+        // AU-F-016 基準：Codexの2枠とCopilotの月間枠1件を表示する。
+        #expect(codexBars.map(\.remainingPercent) == UsageCLITestData.remaining)
+        let monthly = try #require(copilotBars.first)
+        #expect(copilotBars.count == 1)
+        // AU-F-004 基準：旧リクエスト課金なら月間AIクレジット残量は未取得として表示する。
+        #expect(monthly.remainingPercent == (tokenBasedBilling ? UsageCLITestData.copilotRemaining : nil))
+        // AU-F-020 基準：Copilotの月間枠のバーは紫になる。
+        #expect(monthly.tint == .purple)
     }
 
     @Test func distinguishesMissingUsageFromZeroRemaining() {
@@ -100,16 +100,23 @@ struct AgentUsageToolbarTests {
         #expect(empty.valueLabel == "0%")
     }
 
-    @Test func staleUsageKeepsTheBarsAndExposesAStatusLabel() async throws {
-        try await withUsageCLI(codexUsageCLI()) { executable in
-            let usage = try await CodexUsageAdapter(executable: executable).fetch()
-            let fresh = AgentUsageIndicator(usage: usage)
-            let stale = AgentUsageIndicator(usage: usage, isStale: true)
+    @Test func staleUsageKeepsTheBarsAndExposesAStatusLabel() {
+        let usage = Self.usage(.codex, remaining: UsageCLITestData.remaining)
+        let fresh = AgentUsageIndicator(usage: usage)
+        let stale = AgentUsageIndicator(usage: usage, isStale: true)
 
-            // AU-F-018 基準：残量を表示し続け、古い値と分かるラベルを添える。
-            #expect(stale.bars.map(\.remainingPercent) == UsageCLITestData.remaining)
-            #expect(fresh.staleStatusLabel == nil)
-            #expect(stale.staleStatusLabel?.isEmpty == false)
-        }
+        // AU-F-018 基準：残量を表示し続け、古い値と分かるラベルを添える。
+        #expect(stale.bars.map(\.remainingPercent) == UsageCLITestData.remaining)
+        #expect(fresh.staleStatusLabel == nil)
+        #expect(stale.staleStatusLabel?.isEmpty == false)
+    }
+
+    private static func usage(_ agent: AgentKind, remaining: [Double?]) -> AgentUsage {
+        AgentUsage(agent: agent, updatedAt: Date(), limits: [
+            UsageLimit(period: .fiveHours, group: nil, remainingPercent: remaining[0],
+                       resetsAt: Date(timeIntervalSince1970: UsageCLITestData.fiveHourReset), allowance: nil),
+            UsageLimit(period: .weekly, group: nil, remainingPercent: remaining[1],
+                       resetsAt: Date(timeIntervalSince1970: UsageCLITestData.weeklyReset), allowance: nil)
+        ])
     }
 }

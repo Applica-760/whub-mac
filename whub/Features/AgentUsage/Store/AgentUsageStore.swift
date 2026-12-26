@@ -24,16 +24,24 @@ final class AgentUsageStore: ObservableObject {
     private var latestRefresh: [AgentKind: Task<Void, Never>] = [:]
     private var resetTasks: [AgentKind: Task<Void, Never>] = [:]
 
-    init(codex: CodexUsageAdapter, claudeCode: ClaudeCodeUsageAdapter? = nil,
-         antigravity: AntigravityUsageAdapter? = nil, copilot: CopilotUsageAdapter? = nil,
-         now: @escaping @MainActor () -> Date = Date.init,
-         sleepUntil: @escaping @MainActor (Date) async throws -> Void = { date in
-             try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
-         }) {
+    convenience init(codex: CodexUsageAdapter, claudeCode: ClaudeCodeUsageAdapter? = nil,
+                     antigravity: AntigravityUsageAdapter? = nil, copilot: CopilotUsageAdapter? = nil,
+                     now: @escaping @MainActor () -> Date = Date.init,
+                     sleepUntil: @escaping @MainActor (Date) async throws -> Void = { date in
+                         try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
+                     }) {
         var fetchers: [AgentKind: @MainActor () async throws -> AgentUsage] = [.codex: codex.fetch]
         if let claudeCode { fetchers[.claudeCode] = claudeCode.fetch }
         if let antigravity { fetchers[.antigravity] = antigravity.fetch }
         if let copilot { fetchers[.copilot] = copilot.fetch }
+        self.init(fetchers: fetchers, now: now, sleepUntil: sleepUntil)
+    }
+
+    init(fetchers: [AgentKind: @MainActor () async throws -> AgentUsage],
+         now: @escaping @MainActor () -> Date = Date.init,
+         sleepUntil: @escaping @MainActor (Date) async throws -> Void = { date in
+             try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
+         }) {
         self.fetchers = fetchers
         self.now = now
         self.sleepUntil = sleepUntil

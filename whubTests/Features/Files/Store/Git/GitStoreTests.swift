@@ -60,7 +60,7 @@ struct GitStoreTests {
     }
 
     @Test func diffTabsPreserveUnsavedEditorAndTemporaryTabLifecycle() async throws {
-        let fixture = try await GitTestFixture()
+        let fixture = try await GitTestFixture(includeSecond: true)
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let files = FilesStore()
         files.explorer.localTree.setRoot(fixture.first)
@@ -96,7 +96,7 @@ struct GitStoreTests {
     }
 
     @Test func diffFollowsSaveCommitDeletionAndExplorerRootSwitch() async throws {
-        let fixture = try await GitTestFixture()
+        let fixture = try await GitTestFixture(includeSecond: true)
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         try await fixture.git(["add", "."], at: fixture.first)
         try await fixture.git(["commit", "-qm", "baseline"], at: fixture.first)
@@ -141,7 +141,7 @@ struct GitStoreTests {
     }
 
     @Test func diffListOmitsIndexOnlyChangesAndDiscardsOldRoot() async throws {
-        let fixture = try await GitTestFixture()
+        let fixture = try await GitTestFixture(includeSecond: true)
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         try await fixture.git(["add", "."], at: fixture.first)
         try await fixture.git(["commit", "-qm", "baseline"], at: fixture.first)
@@ -169,7 +169,7 @@ struct GitStoreTests {
     }
 
     @Test func closedAndFailedDiffsDoNotPublishOldContent() async throws {
-        let fixture = try await GitTestFixture()
+        let fixture = try await GitTestFixture(includeSecond: true)
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let files = FilesStore()
         files.openDiff(.local(fixture.firstFile), temporary: true)
@@ -192,7 +192,7 @@ struct GitStoreTests {
     }
 
     @Test func rootSwitchDiscardsInFlightStatus() async throws {
-        let fixture = try await GitTestFixture()
+        let fixture = try await GitTestFixture(includeSecond: true)
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let store = GitStore()
         var switched = false
@@ -218,7 +218,7 @@ struct GitStoreTests {
     }
 
     @Test func standaloneStatusAndLineDiffFollowCurrentContent() async throws {
-        let fixture = try await GitTestFixture()
+        let fixture = try await GitTestFixture(includeSecond: true)
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let git = GitStore()
         let lines = GitLineStore()

@@ -4,6 +4,40 @@ enum GitTestError: Error {
     case gitFailed
 }
 
+private struct GitEmptyRepositoryTemplate: Sendable {
+    let repository: URL
+
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var cached: Result<GitEmptyRepositoryTemplate, Error>?
+
+    static func shared() throws -> GitEmptyRepositoryTemplate {
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached { return try cached.get() }
+        let result = Result { try create() }
+        cached = result
+        return try result.get()
+    }
+
+    private static func create() throws -> GitEmptyRepositoryTemplate {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("whub-git-test-template-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = ["init", "--quiet", directory.path]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            try? FileManager.default.removeItem(at: directory)
+            throw GitTestError.gitFailed
+        }
+        return GitEmptyRepositoryTemplate(repository: directory)
+    }
+}
+
 nonisolated struct GitTestFixture: Sendable {
     let directory: URL
     let first: URL
@@ -18,7 +52,7 @@ nonisolated struct GitTestFixture: Sendable {
         )
     }
 
-    init() async throws {
+    init(includeSecond: Bool = false) async throws {
         let project = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -31,12 +65,14 @@ nonisolated struct GitTestFixture: Sendable {
         firstFile = first.appendingPathComponent("first.swift")
         secondFile = second.appendingPathComponent("second.swift")
         do {
-            for root in [first, second] {
-                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-                try await Self.runGit(["init", "--quiet", root.path])
-            }
+            let template = try GitEmptyRepositoryTemplate.shared()
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: template.repository, to: first)
             try "original\n".write(to: firstFile, atomically: true, encoding: .utf8)
-            try "second\n".write(to: secondFile, atomically: true, encoding: .utf8)
+            if includeSecond {
+                try FileManager.default.copyItem(at: template.repository, to: second)
+                try "second\n".write(to: secondFile, atomically: true, encoding: .utf8)
+            }
         } catch {
             try? FileManager.default.removeItem(at: directory)
             throw error

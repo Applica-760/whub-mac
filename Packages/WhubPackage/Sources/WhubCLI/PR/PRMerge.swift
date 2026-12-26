@@ -138,7 +138,21 @@ enum PRMerge {
         guard result.status == 0 else {
             throw ghFailed(result, fallback: "gh pr list failed with status \(result.status).")
         }
-        guard let items = try? JSONSerialization.jsonObject(with: Data(result.standardOutput.utf8)) as? [[String: Any]] else {
+        return try validateOpenPullRequestList(
+            result.standardOutput,
+            issueNumber: issueNumber,
+            title: title,
+            branch: branch
+        )
+    }
+
+    static func validateOpenPullRequestList(
+        _ jsonOutput: String,
+        issueNumber: Int,
+        title: String,
+        branch: String
+    ) throws -> Int {
+        guard let items = try? JSONSerialization.jsonObject(with: Data(jsonOutput.utf8)) as? [[String: Any]] else {
             throw PRMergeError.invalidGHOutput("gh pr list did not return a pull request list.")
         }
         guard let openPR = items.first else {
@@ -176,7 +190,19 @@ enum PRMerge {
         guard result.status == 0 else {
             throw ghFailed(result, fallback: "gh pr view failed with status \(result.status).")
         }
-        guard let json = try? JSONSerialization.jsonObject(with: Data(result.standardOutput.utf8)) as? [String: Any],
+        return try validatePullRequestReady(
+            result.standardOutput,
+            issueNumber: issueNumber,
+            repository: repository
+        )
+    }
+
+    static func validatePullRequestReady(
+        _ jsonOutput: String,
+        issueNumber: Int,
+        repository: String
+    ) throws -> String {
+        guard let json = try? JSONSerialization.jsonObject(with: Data(jsonOutput.utf8)) as? [String: Any],
               let headRefOid = json["headRefOid"] as? String, !headRefOid.isEmpty,
               let mergeable = json["mergeable"] as? String,
               let review = json["reviewDecision"] as? String,

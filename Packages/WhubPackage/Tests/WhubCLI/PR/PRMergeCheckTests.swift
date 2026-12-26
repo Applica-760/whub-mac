@@ -18,54 +18,34 @@ private struct PRCheckStubConfig {
     private let projectName = "fixture-project"
     private let repository = "fixture-owner/fixture-repository"
     private let issueNumber = "182"
+    private let issueID = 182
     private let issueTitle = "CLI：whub pr merge を実装する"
+    private let branch = "issue/182"
     private let prNumber = 210
+    private let headRefOid = "0123456789abcdef0123456789abcdef01234567"
 
-    @Test func rejectsWhenOpenPRIsMissing() async throws {
-        let (fixture, worktreeHead) = try await makePushedWorktree()
-        defer { fixture.cleanup() }
-        var calledMerge = false
-
+    @Test func rejectsWhenOpenPRIsMissing() {
         // PR-F-015 基準：オープン中の PR が 0 件ならブランチ名を示してマージ前にエラー。
-        let error = await #expect(throws: PRMergeError.self) {
-            try await PRMerge.run(
-                projectName: projectName,
-                issueNumber: issueNumber,
-                makeContainer: { fixture.container },
-                runGH: stubGH(headRefOid: worktreeHead, config: PRCheckStubConfig(prListJSON: "[]")) {
-                    if $0.starts(with: ["pr", "merge"]) { calledMerge = true }
-                }
-            )
+        let error = #expect(throws: PRMergeError.self) {
+            try PRMerge.validateOpenPullRequestList("[]", issueNumber: issueID, title: issueTitle, branch: branch)
         }
-        #expect(error == .openPullRequestNotFound(branch: "issue/182"))
-        #expect(error?.errorDescription?.contains("issue/182") == true)
-        #expect(!calledMerge)
+        #expect(error == .openPullRequestNotFound(branch: branch))
+        #expect(error?.errorDescription?.contains(branch) == true)
     }
 
-    @Test func rejectsWhenMultipleOpenPRsExist() async throws {
-        let (fixture, worktreeHead) = try await makePushedWorktree()
-        defer { fixture.cleanup() }
+    @Test func rejectsWhenMultipleOpenPRsExist() {
         let prListJSON = """
         [
           {"number":210,"url":"https://github.com/\(repository)/pull/210","title":"\(issueTitle)","body":"Closes #182","baseRefName":"main","headRefName":"issue/182"},
           {"number":211,"url":"https://github.com/\(repository)/pull/211","title":"\(issueTitle)","body":"Closes #182","baseRefName":"main","headRefName":"issue/182"}
         ]
         """
-        var calledMerge = false
 
         // PR-F-015 基準：オープン中の PR が複数あれば1件に特定できずマージ前にエラー。
-        let error = await #expect(throws: PRMergeError.self) {
-            try await PRMerge.run(
-                projectName: projectName,
-                issueNumber: issueNumber,
-                makeContainer: { fixture.container },
-                runGH: stubGH(headRefOid: worktreeHead, config: PRCheckStubConfig(prListJSON: prListJSON)) {
-                    if $0.starts(with: ["pr", "merge"]) { calledMerge = true }
-                }
-            )
+        let error = #expect(throws: PRMergeError.self) {
+            try PRMerge.validateOpenPullRequestList(prListJSON, issueNumber: issueID, title: issueTitle, branch: branch)
         }
-        #expect(error == .multipleOpenPullRequests(branch: "issue/182", count: 2))
-        #expect(!calledMerge)
+        #expect(error == .multipleOpenPullRequests(branch: branch, count: 2))
     }
 
     @Test(arguments: [
@@ -74,94 +54,53 @@ private struct PRCheckStubConfig {
         (title: "CLI：whub pr merge を実装する", body: #"Closes #182\n補足説明"#, base: "main"),
         (title: "CLI：whub pr merge を実装する", body: "Closes #182", base: "develop"),
     ])
-    func rejectsMismatchedOpenPRFormat(_ mismatch: (title: String, body: String, base: String)) async throws {
-        let (fixture, worktreeHead) = try await makePushedWorktree()
-        defer { fixture.cleanup() }
+    func rejectsMismatchedOpenPRFormat(_ mismatch: (title: String, body: String, base: String)) {
         let prURL = "https://github.com/\(repository)/pull/\(prNumber)"
         let prListJSON = #"[{"number":\#(prNumber),"url":"\#(prURL)","title":"\#(mismatch.title)","body":"\#(mismatch.body)","baseRefName":"\#(mismatch.base)","headRefName":"issue/182"}]"#
-        var calledMerge = false
 
         // PR-F-015 基準：base・タイトル・本文が期待形式と異なれば URL を示してマージ前にエラー。
-        let error = await #expect(throws: PRMergeError.self) {
-            try await PRMerge.run(
-                projectName: projectName,
-                issueNumber: issueNumber,
-                makeContainer: { fixture.container },
-                runGH: stubGH(headRefOid: worktreeHead, config: PRCheckStubConfig(prListJSON: prListJSON)) {
-                    if $0.starts(with: ["pr", "merge"]) { calledMerge = true }
-                }
-            )
+        let error = #expect(throws: PRMergeError.self) {
+            try PRMerge.validateOpenPullRequestList(prListJSON, issueNumber: issueID, title: issueTitle, branch: branch)
         }
         #expect(error == .unexpectedOpenPullRequest(url: prURL))
         #expect(error?.errorDescription?.contains(prURL) == true)
-        #expect(!calledMerge)
     }
 
     // PR-F-016：マージ直前の `mergeable` が `MERGEABLE` 以外（`CONFLICTING`・`UNKNOWN`）なら、その判定を示してマージ前にエラー。
     @Test(arguments: ["CONFLICTING", "UNKNOWN"])
-    func rejectsUnmergeablePR(_ mergeable: String) async throws {
-        let (fixture, worktreeHead) = try await makePushedWorktree()
-        defer { fixture.cleanup() }
-        var calledMerge = false
+    func rejectsUnmergeablePR(_ mergeable: String) {
+        let json = prViewJSON(headRefOid: headRefOid, config: PRCheckStubConfig(mergeable: mergeable))
 
         // PR-F-016 基準：mergeable が MERGEABLE 以外ならその判定を示してマージ前にエラー。
-        let error = await #expect(throws: PRMergeError.self) {
-            try await PRMerge.run(
-                projectName: projectName,
-                issueNumber: issueNumber,
-                makeContainer: { fixture.container },
-                runGH: stubGH(headRefOid: worktreeHead, config: PRCheckStubConfig(mergeable: mergeable)) {
-                    if $0.starts(with: ["pr", "merge"]) { calledMerge = true }
-                }
-            )
+        let error = #expect(throws: PRMergeError.self) {
+            try PRMerge.validatePullRequestReady(json, issueNumber: issueID, repository: repository)
         }
         #expect(error == .notMergeable(mergeable))
         #expect(error?.errorDescription?.contains(mergeable) == true)
-        #expect(!calledMerge)
     }
 
     @Test(arguments: ["REVIEW_REQUIRED", "CHANGES_REQUESTED"])
-    func rejectsUnsatisfiedReviewDecision(_ decision: String) async throws {
-        let (fixture, worktreeHead) = try await makePushedWorktree()
-        defer { fixture.cleanup() }
-        var calledMerge = false
+    func rejectsUnsatisfiedReviewDecision(_ decision: String) {
+        let json = prViewJSON(headRefOid: headRefOid, config: PRCheckStubConfig(reviewDecision: decision))
 
         // PR-F-017 基準：必須レビュー未承認なら判定を示してマージ前にエラー。
-        let error = await #expect(throws: PRMergeError.self) {
-            try await PRMerge.run(
-                projectName: projectName,
-                issueNumber: issueNumber,
-                makeContainer: { fixture.container },
-                runGH: stubGH(headRefOid: worktreeHead, config: PRCheckStubConfig(reviewDecision: decision)) {
-                    if $0.starts(with: ["pr", "merge"]) { calledMerge = true }
-                }
-            )
+        let error = #expect(throws: PRMergeError.self) {
+            try PRMerge.validatePullRequestReady(json, issueNumber: issueID, repository: repository)
         }
         #expect(error == .reviewNotApproved(decision))
         #expect(error?.errorDescription?.contains(decision) == true)
-        #expect(!calledMerge)
     }
 
     @Test(arguments: ["BEHIND", "BLOCKED"])
-    func rejectsUnreadyMergeStateStatus(_ state: String) async throws {
-        let (fixture, worktreeHead) = try await makePushedWorktree()
-        defer { fixture.cleanup() }
-        var calledMerge = false
+    func rejectsUnreadyMergeStateStatus(_ state: String) {
+        let json = prViewJSON(headRefOid: headRefOid, config: PRCheckStubConfig(mergeStateStatus: state))
 
         // PR-F-017 基準：main 未追従（BEHIND）や保護条件未達（BLOCKED）なら状態を示してマージ前にエラー。
-        let error = await #expect(throws: PRMergeError.self) {
-            try await PRMerge.run(
-                projectName: projectName,
-                issueNumber: issueNumber,
-                makeContainer: { fixture.container },
-                runGH: stubGH(headRefOid: worktreeHead, config: PRCheckStubConfig(mergeStateStatus: state)) {
-                    if $0.starts(with: ["pr", "merge"]) { calledMerge = true }
-                }
-            )
+        let error = #expect(throws: PRMergeError.self) {
+            try PRMerge.validatePullRequestReady(json, issueNumber: issueID, repository: repository)
         }
         #expect(error == .mergeStateNotReady(state))
         #expect(error?.errorDescription?.contains(state) == true)
-        #expect(!calledMerge)
     }
 
     // PR-F-018：`statusCheckRollup` に実行中または未通過の CI チェックがあれば、その状態を示し、待機せずマージ前にエラー（チェック 0 件は通過）。
@@ -184,13 +123,68 @@ private struct PRCheckStubConfig {
         ]
         """#, "FAILURE"),
     ])
-    func rejectsIncompleteOrFailedChecksWithoutWaiting(_ checksJSON: String, expectedState: String) async throws {
+    func rejectsIncompleteOrFailedChecks(_ checksJSON: String, expectedState: String) {
+        let json = prViewJSON(headRefOid: headRefOid, config: PRCheckStubConfig(statusCheckRollupJSON: checksJSON))
+
+        // PR-F-018 基準：実行中または失敗の CI が1件でもあれば状態を示してエラー。
+        let error = #expect(throws: PRMergeError.self) {
+            try PRMerge.validatePullRequestReady(json, issueNumber: issueID, repository: repository)
+        }
+        guard case let .checksNotPassed(summary) = error else {
+            Issue.record("Expected checksNotPassed, got \(String(describing: error))")
+            return
+        }
+        #expect(summary.contains(expectedState))
+    }
+
+    // PR-F-019：対象 PR の `closingIssuesReferences` に対象リポジトリの指定 Issue がなければ、マージ前にエラー。
+    @Test(arguments: [
+        "[]",
+        #"[{"number":999,"repository":{"name":"fixture-repository","owner":{"login":"fixture-owner"}},"url":"https://github.com/fixture-owner/fixture-repository/issues/999"}]"#,
+        #"[{"number":182,"repository":{"name":"other-repo","owner":{"login":"other-owner"}},"url":"https://github.com/other-owner/other-repo/issues/182"}]"#,
+    ])
+    func rejectsWhenClosingIssueReferenceIsMissing(_ closingRefsJSON: String) {
+        let json = prViewJSON(headRefOid: headRefOid, config: PRCheckStubConfig(closingIssuesJSON: closingRefsJSON))
+
+        // PR-F-019 基準：対象リポジトリの指定 Issue が closingIssuesReferences に含まれなければマージ前にエラー。
+        let error = #expect(throws: PRMergeError.self) {
+            try PRMerge.validatePullRequestReady(json, issueNumber: issueID, repository: repository)
+        }
+        #expect(error == .closingIssueNotLinked(issueNumber: issueID))
+        #expect(error?.errorDescription?.contains(issueNumber) == true)
+    }
+
+    @Test func stopsBeforeMergeWhenOpenPRLookupFails() async throws {
         let (fixture, worktreeHead) = try await makePushedWorktree()
         defer { fixture.cleanup() }
+        var calledView = false
+        var calledMerge = false
+
+        // PR-F-015 基準：PR 特定に失敗したら後続の pr view や pr merge を呼ばずにエラー。
+        let error = await #expect(throws: PRMergeError.self) {
+            try await PRMerge.run(
+                projectName: projectName,
+                issueNumber: issueNumber,
+                makeContainer: { fixture.container },
+                runGH: stubGH(headRefOid: worktreeHead, config: PRCheckStubConfig(prListJSON: "[]")) {
+                    if $0.starts(with: ["pr", "view"]) { calledView = true }
+                    if $0.starts(with: ["pr", "merge"]) { calledMerge = true }
+                }
+            )
+        }
+        #expect(error == .openPullRequestNotFound(branch: branch))
+        #expect(!calledView)
+        #expect(!calledMerge)
+    }
+
+    @Test func stopsBeforeMergeWithoutWaitingWhenChecksFail() async throws {
+        let (fixture, worktreeHead) = try await makePushedWorktree()
+        defer { fixture.cleanup() }
+        let checksJSON = #"[{"__typename":"CheckRun","name":"whubTests","status":"IN_PROGRESS","conclusion":""}]"#
         var prViewCount = 0
         var calledMerge = false
 
-        // PR-F-018 基準：実行中または失敗の CI が1件でもあれば状態を示し、待機・再問い合わせせずマージ前にエラー。
+        // PR-F-018 基準：実行中の CI があれば待機・再問い合わせせず、pr merge を呼ばずにエラー。
         let error = await #expect(throws: PRMergeError.self) {
             try await PRMerge.run(
                 projectName: projectName,
@@ -206,42 +200,22 @@ private struct PRCheckStubConfig {
             Issue.record("Expected checksNotPassed, got \(String(describing: error))")
             return
         }
-        #expect(summary.contains(expectedState))
+        #expect(summary.contains("IN_PROGRESS"))
         #expect(prViewCount == 1)
-        #expect(!calledMerge)
-    }
-
-    // PR-F-019：対象 PR の `closingIssuesReferences` に対象リポジトリの指定 Issue がなければ、マージ前にエラー。
-    @Test(arguments: [
-        "[]",
-        #"[{"number":999,"repository":{"name":"fixture-repository","owner":{"login":"fixture-owner"}},"url":"https://github.com/fixture-owner/fixture-repository/issues/999"}]"#,
-        #"[{"number":182,"repository":{"name":"other-repo","owner":{"login":"other-owner"}},"url":"https://github.com/other-owner/other-repo/issues/182"}]"#,
-    ])
-    func rejectsWhenClosingIssueReferenceIsMissing(_ closingRefsJSON: String) async throws {
-        let (fixture, worktreeHead) = try await makePushedWorktree()
-        defer { fixture.cleanup() }
-        var calledMerge = false
-
-        // PR-F-019 基準：対象リポジトリの指定 Issue が closingIssuesReferences に含まれなければマージ前にエラー。
-        let error = await #expect(throws: PRMergeError.self) {
-            try await PRMerge.run(
-                projectName: projectName,
-                issueNumber: issueNumber,
-                makeContainer: { fixture.container },
-                runGH: stubGH(headRefOid: worktreeHead, config: PRCheckStubConfig(closingIssuesJSON: closingRefsJSON)) {
-                    if $0.starts(with: ["pr", "merge"]) { calledMerge = true }
-                }
-            )
-        }
-        #expect(error == .closingIssueNotLinked(issueNumber: 182))
-        #expect(error?.errorDescription?.contains("182") == true)
         #expect(!calledMerge)
     }
 
     private func makePushedWorktree() async throws -> (ProjectRepositoryFixture, String) {
         let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
-        let worktree = try fixture.addPushedWorktree(issueNumber: 182)
+        let worktree = try fixture.addPushedWorktree(issueNumber: issueID)
         return (fixture, worktree.head)
+    }
+
+    private func prViewJSON(headRefOid: String, config: PRCheckStubConfig) -> String {
+        let prURL = "https://github.com/\(repository)/pull/\(prNumber)"
+        let defaultClosing = #"[{"number":182,"repository":{"name":"fixture-repository","owner":{"login":"fixture-owner"}},"url":"https://github.com/\#(repository)/issues/182"}]"#
+        let closingJSON = config.closingIssuesJSON ?? defaultClosing
+        return #"{"number":\#(prNumber),"url":"\#(prURL)","state":"OPEN","mergeable":"\#(config.mergeable)","mergeStateStatus":"\#(config.mergeStateStatus)","reviewDecision":"\#(config.reviewDecision)","statusCheckRollup":\#(config.statusCheckRollupJSON),"headRefOid":"\#(headRefOid)","closingIssuesReferences":\#(closingJSON)}"#
     }
 
     private func stubGH(
@@ -251,10 +225,8 @@ private struct PRCheckStubConfig {
     ) -> GHCommand.Runner {
         let prURL = "https://github.com/\(repository)/pull/\(prNumber)"
         let defaultList = #"[{"number":\#(prNumber),"url":"\#(prURL)","title":"\#(issueTitle)","body":"Closes #182","baseRefName":"main","headRefName":"issue/182"}]"#
-        let defaultClosing = #"[{"number":182,"repository":{"name":"fixture-repository","owner":{"login":"fixture-owner"}},"url":"https://github.com/\#(repository)/issues/182"}]"#
         let prListJSON = config.prListJSON ?? defaultList
-        let closingJSON = config.closingIssuesJSON ?? defaultClosing
-        let prViewJSON = #"{"number":\#(prNumber),"url":"\#(prURL)","state":"OPEN","mergeable":"\#(config.mergeable)","mergeStateStatus":"\#(config.mergeStateStatus)","reviewDecision":"\#(config.reviewDecision)","statusCheckRollup":\#(config.statusCheckRollupJSON),"headRefOid":"\#(headRefOid)","closingIssuesReferences":\#(closingJSON)}"#
+        let prViewJSON = prViewJSON(headRefOid: headRefOid, config: config)
         let issueJSON = #"{"number":182,"title":"\#(issueTitle)","state":"OPEN","closedByPullRequestsReferences":[]}"#
         return { arguments in
             onCall(arguments)

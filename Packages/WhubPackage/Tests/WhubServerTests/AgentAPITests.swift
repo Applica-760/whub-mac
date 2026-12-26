@@ -77,14 +77,18 @@ private final class AgentAPITestFactory {
     }
 }
 
-private func agentTestRouter(_ runtime: AgentRuntime) -> Router<BasicRequestContext> {
+private func agentTestRouter(
+    _ runtime: AgentRuntime,
+    waitForPollTimeout: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(5)) }
+) -> Router<BasicRequestContext> {
     let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent()
     let configuration = ManagerConfiguration(environment: .dev, source: directory, swift: "/usr/bin/swift",
                                              service: "fixture", healthURL: URL(string: "http://127.0.0.1/ping")!)
     let manager = ManagerAPI(manager: ServerManager(root: directory.appendingPathComponent(".build/agent-api-tests")),
                              configuration: configuration, executable: directory, running: nil)
-    return makeRouter(files: FilesAPI(), manager: manager, agent: .init(runtime: runtime))
+    return makeRouter(files: FilesAPI(), manager: manager,
+                      agent: .init(runtime: runtime, waitForPollTimeout: waitForPollTimeout))
 }
 
 @MainActor
@@ -157,6 +161,38 @@ private func expectAgentState(_ actual: AgentSessionState, _ expected: AgentSess
 private actor AgentClientTraffic {
     var requests: [(method: String, path: String, query: String?)] = []
     var corruptNextChange = false
+    private var expireNextPoll = false
+    private(set) var pollEntries = 0
+    private var pollReleaseGeneration = 0
+
+    func expireNextIdlePoll() { expireNextPoll = true }
+
+    func waitForPollTimeout() async throws {
+        if expireNextPoll {
+            expireNextPoll = false
+            return
+        }
+        try Task.checkCancellation()
+        let generation = pollReleaseGeneration
+        pollEntries += 1
+        let deadline = ContinuousClock.now + .seconds(5)
+        while pollReleaseGeneration == generation {
+            guard ContinuousClock.now < deadline else { return }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    func releasePendingPolls() { pollReleaseGeneration += 1 }
+
+    func waitForPollEntry(after count: Int) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while pollEntries <= count {
+            guard ContinuousClock.now < deadline else {
+                throw AgentError(.adapterFailed, "Timed out waiting for poll request")
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
 
     func corruptChange() { corruptNextChange = true }
     func record(_ request: Request) throws -> Response? {
@@ -277,7 +313,7 @@ struct AgentAPITests {
         let state = try await runtime.create(kind: .codex, directory: "/workspace")
         let snapshot = try runtime.openSnapshot(sessionID: state.id)
         let path = "/agent/sessions/\(state.id)"
-        try await Application(router: agentTestRouter(runtime)).test(.router) { client in
+        try await Application(router: agentTestRouter(runtime, waitForPollTimeout: {})).test(.router) { client in
             let query = path + "/changes?snapshot=\(snapshot.id)&after=\(snapshot.revision)"
             let idle = try await client.execute(uri: query, method: .get)
             #expect(idle.status == .noContent && idle.body.readableBytes == 0)
@@ -531,8 +567,10 @@ struct AgentAPITests {
         let runtime = AgentRuntime(makeAdapter: { try factory.make($0) })
         defer { runtime.shutdown() }
         let traffic = AgentClientTraffic()
-        let responder = AgentClientTestResponder(router: agentTestRouter(runtime).buildResponder(), traffic: traffic)
+        let router = agentTestRouter(runtime, waitForPollTimeout: { try await traffic.waitForPollTimeout() })
+        let responder = AgentClientTestResponder(router: router.buildResponder(), traffic: traffic)
         try await Application(responder: responder).test(.live) { transport in
+            defer { Task { await traffic.releasePendingPolls() } }
             let port = try #require(transport.port)
             let client = try WhubClient(baseURL: #require(URL(string: "http://localhost:\(port)")))
             let created = try await client.agent.create(kind: .codex, directory: "/workspace")
@@ -562,6 +600,7 @@ struct AgentAPITests {
             #expect(imageReads > 2)
             let rawSnapshot = try #require(snapshotReads.first?.path.split(separator: "/").last)
             let snapshotID = try #require(UUID(uuidString: String(rawSnapshot)))
+            await traffic.expireNextIdlePoll()
             let idle = try await connection.update()
             try expectAgentState(idle, expected)
 
@@ -610,21 +649,8 @@ struct AgentAPITests {
             }
             try expectAgentState(try await connection.update(), answered)
 
-            let cancelled = Task { try await connection.update() }
-            try await Task.sleep(for: .milliseconds(30))
-            cancelled.cancel()
-            do { _ = try await cancelled.value; Issue.record("Cancelled poll must fail") }
-            catch { #expect(error is CancellationError || (error as? URLError)?.code == .cancelled) }
-            try expectAgentState(try await connection.state(), answered)
-
-            let pending = Task { try await connection.update() }
-            try await Task.sleep(for: .milliseconds(30))
-            do { _ = try await connection.update(); Issue.record("Overlapping updates must fail") }
-            catch let error as WhubClientError { #expect(error == .updateInProgress) }
-            try await connection.disconnect()
-            do { _ = try await pending.value; Issue.record("Disconnect must cancel polling") } catch {}
-            do { _ = try await connection.state(); Issue.record("Disconnected cache must be empty") }
-            catch let error as WhubClientError { #expect(error == .connectionClosed) }
+            try await verifyCancelledAndOverlappingDisconnect(
+                connection: connection, traffic: traffic, expected: answered)
             #expect(try await runtime.state(sessionID: id).isRunning)
             #expect(await adapter.closes == 0)
             #expect(await traffic.requests.filter { $0.method == "DELETE" && $0.path == "/agent/sessions/\(id)" }.isEmpty)
@@ -632,6 +658,34 @@ struct AgentAPITests {
             try expectAgentState(try await reopened.state(), answered)
             try await reopened.disconnect()
         }
+    }
+
+    private func verifyCancelledAndOverlappingDisconnect(
+        connection: AgentSessionConnection,
+        traffic: AgentClientTraffic,
+        expected: AgentSessionState
+    ) async throws {
+        let beforeCancel = await traffic.pollEntries
+        let cancelled = Task { try await connection.update() }
+        defer { cancelled.cancel() }
+        try await traffic.waitForPollEntry(after: beforeCancel)
+        cancelled.cancel()
+        do { _ = try await cancelled.value; Issue.record("Cancelled poll must fail") }
+        catch { #expect(error is CancellationError || (error as? URLError)?.code == .cancelled) }
+        await traffic.releasePendingPolls()
+        try expectAgentState(try await connection.state(), expected)
+
+        let beforeDisconnect = await traffic.pollEntries
+        let pending = Task { try await connection.update() }
+        defer { pending.cancel() }
+        try await traffic.waitForPollEntry(after: beforeDisconnect)
+        do { _ = try await connection.update(); Issue.record("Overlapping updates must fail") }
+        catch let error as WhubClientError { #expect(error == .updateInProgress) }
+        try await connection.disconnect()
+        await traffic.releasePendingPolls()
+        do { _ = try await pending.value; Issue.record("Disconnect must cancel polling") } catch {}
+        do { _ = try await connection.state(); Issue.record("Disconnected cache must be empty") }
+        catch let error as WhubClientError { #expect(error == .connectionClosed) }
     }
 
     @Test func routesRejectInvalidInputAndKeepRuntimeErrors() async throws {
