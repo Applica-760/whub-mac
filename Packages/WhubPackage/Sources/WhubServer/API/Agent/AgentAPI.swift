@@ -4,7 +4,16 @@ import WhubAgent
 
 struct AgentAPI: Sendable {
     let runtime: AgentRuntime
+    private let waitForPollTimeout: @Sendable () async throws -> Void
     private static let maxBytes = 8 * 1_048_576
+
+    init(
+        runtime: AgentRuntime,
+        waitForPollTimeout: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(5)) }
+    ) {
+        self.runtime = runtime
+        self.waitForPollTimeout = waitForPollTimeout
+    }
 
     enum Action: Sendable {
         case create, list
@@ -97,7 +106,7 @@ struct AgentAPI: Sendable {
                 return try await runtime.changePage(sessionID: sessionID, snapshotID: snapshotID, after: revision)
             }
             group.addTask {
-                try await Task.sleep(for: .seconds(5))
+                try await waitForPollTimeout()
                 return try await runtime.changePage(sessionID: sessionID, snapshotID: snapshotID, after: revision)
             }
             defer { group.cancelAll() }

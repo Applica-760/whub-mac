@@ -48,7 +48,7 @@ import Darwin
             let count = await state.waited()
             if count == 1 { return Response(status: .noContent) }
             if count == 2 { return Response(status: .ok, body: .init(byteBuffer: .init(string: "{\"revision\":1}"))) }
-            try await Task.sleep(for: .seconds(10))
+            try await state.waitForStop()
             return Response(status: .noContent)
         }
         router.delete("git/watches/:id") { _, _ in
@@ -372,6 +372,14 @@ private actor GitClientWatchTestState {
     private(set) var stopCount = 0
     func waited() -> Int { waitCount += 1; return waitCount }
     func stopped() { stopCount += 1 }
+
+    func waitForStop() async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while stopCount == 0 {
+            guard ContinuousClock.now < deadline else { throw GitFixtureError.watchDidNotStop }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
 }
 
 #if os(Linux)
@@ -439,4 +447,7 @@ private final class GitFixture: Sendable {
     func remove() { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
 }
 
-private enum GitFixtureError: Error { case invalidTemporaryDirectory, commandFailed(Int32) }
+private enum GitFixtureError: Error {
+    case watchDidNotStop
+    case invalidTemporaryDirectory, commandFailed(Int32)
+}
