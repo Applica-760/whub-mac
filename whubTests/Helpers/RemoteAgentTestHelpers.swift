@@ -149,8 +149,20 @@ final class RemoteAgentTestServer {
         case ("POST", 1, "commands"):
             let command = try decode(AgentCommand.self, from: body)
             return try (202, encode(runtime.execute(sessionID: id, command: command)))
+        case ("GET", 1, let endpoint?):
+            return try await handleQuery(id: id, endpoint: endpoint, query: query)
         default:
             return encodeError(status: 404, code: "notFound", message: "経路が存在しません。")
+        }
+    }
+
+    private func handleQuery(id: UUID, endpoint: String, query: [String: String]) async throws -> (Int, Data) {
+        switch endpoint {
+        case "models": return try (200, encode(await runtime.models(sessionID: id)))
+        case "skills": return try (200, encode(await runtime.skills(sessionID: id)))
+        case "status": return try (200, encode(await runtime.status(sessionID: id)))
+        case "history": return try (200, encode(await runtime.history(sessionID: id, cursor: query["cursor"])))
+        default: return encodeError(status: 404, code: "notFound", message: "経路が存在しません。")
         }
     }
 
