@@ -9,7 +9,6 @@ Files/
 ├── README.md
 ├── Model/
 │   ├── DownloadRecord.swift       // ダウンロード履歴・進捗・失敗項目の状態を表す
-│   ├── EditorTab.swift            // ファイルタブ・差分タブを表す
 │   ├── FileLocation.swift         // ローカル・リモートのファイル位置を表す
 │   ├── FileKind.swift             // 拡張子とアイコン・ハイライト言語・Markdown判定の対応を保持
 │   └── ExplorerItem.swift         // ツリーに表示する項目を表す
@@ -30,7 +29,7 @@ Files/
 │   │   ├── LocalTreeStore.swift   // ローカルのツリー・取得結果を保持し、変更を監視
 │   │   └── RemoteTreeStore.swift  // リモートのツリー・ディレクトリ別の取得状態を保持
 │   ├── Editor/
-│   │   ├── EditorStore.swift      // タブ・選択・一時タブ、開く準備・編集ロックと、Local／RemoteEditorを管理
+│   │   ├── EditorStore.swift      // ファイル単位のタブ・選択・一時タブ・差分表示状態、開く準備・編集ロックと、Local／RemoteEditorを管理
 │   │   ├── LocalEditorStore.swift // ファイル別のLocalFileStore・LocalDiffStoreを保持
 │   │   ├── RemoteEditorStore.swift
 │   │   │                          // ファイル別のRemoteFileStoreを保持
@@ -86,7 +85,7 @@ EditorはWorkspaceの左ペインに表示する。他のFeatureへ切り替え�
 
 プレビューは共通の [`MarkdownView`](../../Components/Markdown/MarkdownView.swift) を使う。表・コード・数式は既存の描画部品で表示し、コードは横スクロール・コピーできる。Mermaidはコードとして表示する。画像・相対リンクの解決は未対応。
 
-⌘DはEditorの現在のファイルと差分を切り替える。
+⌘Dとタブの右クリック（「View Diffs」／「Hide Diffs」）は、同一タブのまま通常表示と差分表示を切り替える。差分表示中も未保存編集・Markdownプレビュー・一時タブ状態を保持し、通常ツリーからの選択は通常表示へ戻す。Diff Explorerからの選択は既存タブがあれば複製せず差分表示へ切り替え、未開ファイルは通常表示へ戻した時点で本文を読み込む。
 
 `ExplorerView.swift` の `ExplorerFocusNavigation` は、ウィンドウ内のExplorer一覧とFeature領域への参照を保持する。⌘⇧Eでフォーカスを往復し、FileEditorでは表示中の本文を優先する。⌘⇧Dは通常／Diff Explorerを切り替える。一覧のJ/Kは一時タブ表示を伴う行移動、Enterはファイルの確定オープンまたはディレクトリの開閉で、一覧にフォーカスを残す。名前入力中はこれらの一覧操作を処理しない。
 
