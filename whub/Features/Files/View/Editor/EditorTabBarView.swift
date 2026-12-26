@@ -32,38 +32,45 @@ struct EditorTabBarView: View {
                                     }, onShowDiff: { files.openDiff($0) })
             }
         ) { location, isSelected, actions in
-            if store.isShowingDiff(location) {
-                TabBar(title: location.name + " · Diff", icon: Image(systemName: "arrow.left.arrow.right"),
-                       isSelected: isSelected, isTemporary: location == store.temporaryTab,
-                       openAction: { store.open(location) }, action: actions.select, closeAction: actions.close)
-                    .help(location.path + " — HEAD ↔ 保存済み")
-            } else if let fileStore = store.local.fileStores[location], let fileURL = location.localURL {
-                let titleColor: Color? = switch gitStore.changes[fileURL.standardizedFileURL] {
-                case .added: Color(nsColor: .systemGreen)
-                case .modified, .deleted: Color(nsColor: .systemOrange)
-                case nil: nil
-                }
-                TabBar(
-                    title: location.name,
-                    icon: Image(systemName: FileKind.resolve(path: fileURL.path).iconName),
-                    isSelected: isSelected,
-                    isTemporary: location == store.temporaryTab,
-                    titleColor: titleColor,
-                    status: fileStore.diskMessage != nil ? (.orange, "外部変更・読み込みエラー")
-                        : fileStore.document.hasUnsavedChanges ? (.primary, "未保存") : nil,
-                    openAction: { store.open(location) },
-                    action: actions.select,
-                    closeAction: actions.close
-                )
-            } else if case .remote = location {
-                TabBar(title: location.name, icon: Image(systemName: "network"),
-                       isSelected: isSelected, isTemporary: location == store.temporaryTab,
-                       status: store.remote.fileStores[location]?.message != nil ? (.orange, "保存・外部変更の確認が必要")
-                           : store.remote.fileStores[location]?.isSaving == true ? (.secondary, "保存中")
-                           : store.remote.fileStores[location]?.hasUnsavedChanges == true ? (.primary, "未保存") : nil,
-                       openAction: { store.open(location) }, action: actions.select, closeAction: actions.close)
-                    .help(location.path)
-            }
+            let isDiff = store.isShowingDiff(location)
+            let iconName = isDiff ? "arrow.left.arrow.right" : location.localURL != nil ? location.kind.iconName : "network"
+            let helpText = isDiff ? "\(location.path) — HEAD ↔ 保存済み" : location.localURL == nil ? location.path : ""
+            TabBar(
+                title: isDiff ? "\(location.name) · Diff" : location.name,
+                icon: Image(systemName: iconName),
+                isSelected: isSelected,
+                isTemporary: location == store.temporaryTab,
+                titleColor: tabTitleColor(for: location, isDiff: isDiff),
+                status: tabStatus(for: location, isDiff: isDiff),
+                openAction: { store.open(location) },
+                action: actions.select,
+                closeAction: actions.close
+            )
+            .help(helpText)
+        }
+    }
+
+    private func tabTitleColor(for location: FileLocation, isDiff: Bool) -> Color? {
+        guard !isDiff, let fileURL = location.localURL else { return nil }
+        switch gitStore.changes[fileURL.standardizedFileURL] {
+        case .added: return Color(nsColor: .systemGreen)
+        case .modified, .deleted: return Color(nsColor: .systemOrange)
+        case nil: return nil
+        }
+    }
+
+    private func tabStatus(for location: FileLocation, isDiff: Bool) -> (color: Color, label: String)? {
+        guard !isDiff else { return nil }
+        switch location {
+        case .local:
+            guard let fileStore = store.local.fileStores[location] else { return nil }
+            if fileStore.diskMessage != nil { return (.orange, "外部変更・読み込みエラー") }
+            return fileStore.document.hasUnsavedChanges ? (.primary, "未保存") : nil
+        case .remote:
+            guard let fileStore = store.remote.fileStores[location] else { return nil }
+            if fileStore.message != nil { return (.orange, "保存・外部変更の確認が必要") }
+            if fileStore.isSaving { return (.secondary, "保存中") }
+            return fileStore.hasUnsavedChanges ? (.primary, "未保存") : nil
         }
     }
 
