@@ -15,6 +15,8 @@ final class LinuxFileWatcher: @unchecked Sendable {
 
     private let descriptor: Int32
     private var directories: [Int32: URL] = [:]
+    private let rootPaths: Set<String>
+    private let gitObjectPaths: Set<String>
     private let worktree: URL?
     private let managementDirectories: Set<URL>
     private let trackedDirectories: Set<String>
@@ -22,6 +24,8 @@ final class LinuxFileWatcher: @unchecked Sendable {
                                      IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF)
 
     init(roots: Set<URL>, worktree: URL? = nil, managementDirectories: Set<URL> = []) throws {
+        rootPaths = Set(roots.map { $0.standardizedFileURL.path })
+        gitObjectPaths = Set(managementDirectories.map { $0.standardizedFileURL.appendingPathComponent("objects").path })
         self.worktree = worktree?.standardizedFileURL
         self.managementDirectories = Set(managementDirectories.map(\.standardizedFileURL))
         if let worktree {
@@ -117,16 +121,30 @@ final class LinuxFileWatcher: @unchecked Sendable {
         let manager = FileManager.default
         var pending = [root]
         while !pending.isEmpty {
-            let candidates = pending
+            let candidates = pending.filter { !gitObjectPaths.contains($0.path) }
             pending = []
             let ignored = try ignoredDirectories(candidates)
             for directory in candidates where !ignored.contains(directory) {
                 let wd = inotify_add_watch(descriptor, directory.path, Self.mask | UInt32(IN_ONLYDIR | IN_DONT_FOLLOW))
-                guard wd >= 0 else { throw SystemError(operation: "inotify_add_watch", code: errno) }
+                guard wd >= 0 else {
+                    let code = errno
+                    if code == ENOENT && !rootPaths.contains(directory.path) { continue }
+                    throw SystemError(operation: "inotify_add_watch", code: code)
+                }
                 directories[wd] = directory
-                for child in try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]) {
-                    let values = try child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-                    if values.isDirectory == true && values.isSymbolicLink != true { pending.append(child) }
+                let children: [URL]
+                do {
+                    children = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                } catch CocoaError.fileReadNoSuchFile where !rootPaths.contains(directory.path) {
+                    continue
+                }
+                for child in children {
+                    do {
+                        let values = try child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                        if values.isDirectory == true && values.isSymbolicLink != true { pending.append(child) }
+                    } catch CocoaError.fileReadNoSuchFile where !rootPaths.contains(child.path) {
+                        continue
+                    }
                 }
             }
         }

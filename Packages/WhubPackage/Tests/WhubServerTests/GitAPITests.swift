@@ -18,7 +18,7 @@ import Darwin
 //
 // ## GITWATCH-F-005：Gitの無視対象を監視から除外する
 // - Gitのignore設定で無視され、追跡済みファイルを含まないディレクトリは監視しない。
-// - Gitの管理ディレクトリと、indexまたはHEADにあるファイルは監視を維持する。
+// - Gitの管理ディレクトリ直下のobjectsを除き、管理情報とindexまたはHEADにあるファイルの監視を維持する。
 // - 対応テスト：GitAPITests.ignoresUntrackedDirectoriesButWatchesTrackedFiles()、GitAPITests.batchesIgnoreRules()
 @Suite struct GitAPITests {
     @Test func clientReportsWatchFailure() async throws {
@@ -170,6 +170,73 @@ import Darwin
         try fixture.write("ignored/nested/file", "modified")
         #expect(try watcher.nextEvent(timeoutMilliseconds: 150) == nil)
         try fixture.write("tracked/file", "modified")
+        #expect(try watcher.nextEvent(timeoutMilliseconds: 2_000) == .changed)
+    }
+
+    // GITWATCH-F-008：コミット後も同じ監視IDで次の編集が通知される。
+    // 未検証：Mac側で更新中もExplorerのファイル一覧が表示され続けること。
+    @Test func watchSurvivesCommitsAndReportsNextEdit() async throws {
+        let fixture = try await GitFixture()
+        defer { fixture.remove() }
+        try fixture.write("tracked.txt", "before")
+        try fixture.git(["add", "tracked.txt"])
+        let store = LinuxGitWatchStore()
+        let watch = try await store.start(root: fixture.root.path)
+        do {
+            var revision = watch.revision
+            // Gitの一時ファイルが走査中に消える状況を起こしやすくする。
+            for index in 0..<8 {
+                try fixture.git(["commit", "--allow-empty", "-q", "-m", "commit \(index)"])
+                let next = try await store.wait(id: watch.id, after: revision, timeout: .seconds(3))
+                // GITWATCH-F-008 基準：各コミット後、同じ監視IDで3秒以内に変更通知を受け取れる。
+                revision = try #require(next)
+            }
+            // コミットに伴う後続通知を次の編集の通知と取り違えないようにする。
+            let deadline = ContinuousClock.now + .seconds(3)
+            while let next = try await store.wait(id: watch.id, after: revision, timeout: .milliseconds(100)) {
+                try #require(ContinuousClock.now < deadline, "コミット後の通知が3秒以内に収束しませんでした")
+                revision = next
+            }
+            try fixture.write("tracked.txt", "after")
+            let edit = try await store.wait(id: watch.id, after: revision, timeout: .seconds(3))
+            // GITWATCH-F-008 基準：コミット後のファイル編集も同じ監視IDで3秒以内に通知される。
+            #expect(edit != nil)
+        } catch {
+            await store.shutdown()
+            throw error
+        }
+        await store.shutdown()
+    }
+
+    // GITWATCH-F-009：Git内部のオブジェクト生成は通知せず、作業ツリーの同名フォルダの編集は通知する。
+    @Test func ignoresOnlyGitObjectStorage() async throws {
+        let fixture = try await GitFixture()
+        defer { fixture.remove() }
+        try FileManager.default.createDirectory(at: fixture.root.appendingPathComponent("objects"), withIntermediateDirectories: false)
+        try fixture.write("objects/file", "before")
+        let git = fixture.root.appendingPathComponent(".git")
+        let watcher = try LinuxFileWatcher(roots: [fixture.root, git], worktree: fixture.root, managementDirectories: [git])
+
+        try fixture.git(["hash-object", "-w", "objects/file"])
+        // GITWATCH-F-009 基準：Gitのオブジェクトを保存しただけでは変更通知が届かない。
+        try #require(try watcher.nextEvent(timeoutMilliseconds: 150) == nil)
+        try fixture.write("objects/file", "after")
+        // GITWATCH-F-009 基準：作業ツリーのobjects内の編集は2秒以内に通知される。
+        #expect(try watcher.nextEvent(timeoutMilliseconds: 2_000) == .changed)
+    }
+
+    // GITWATCH-F-010：監視登録前に子ディレクトリが消えても、後続の編集が通知される。
+    @Test func keepsWatchingAfterNewDirectoryDisappears() async throws {
+        let fixture = try await GitFixture()
+        defer { fixture.remove() }
+        let watcher = try LinuxFileWatcher(roots: [fixture.root])
+        let child = fixture.root.appendingPathComponent("transient", isDirectory: true)
+        try FileManager.default.createDirectory(at: child, withIntermediateDirectories: false)
+        try FileManager.default.removeItem(at: child)
+        // GITWATCH-F-010 基準：作成と削除をまとめて処理しても、エラーにならず変更が通知される。
+        _ = try #require(try watcher.nextEvent(timeoutMilliseconds: 2_000))
+        try fixture.write("next.txt", "after")
+        // GITWATCH-F-010 基準：同じ監視で次のファイル作成が2秒以内に通知される。
         #expect(try watcher.nextEvent(timeoutMilliseconds: 2_000) == .changed)
     }
 
