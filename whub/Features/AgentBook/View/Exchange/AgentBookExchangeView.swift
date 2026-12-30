@@ -42,20 +42,13 @@ struct AgentBookExchangeView: View {
             return NSWorkspace.shared.open(url)
         }
         guard let path = Self.filePath(for: url, directory: store.directory) else { return false }
-        let location: FileLocation
-        let root: FileLocation?
-        let hosts: [WhubCore.Host]
         switch store.target {
-        case .local:
-            location = .local(URL(fileURLWithPath: path))
-            root = nil
-            hosts = []
+        case .local(let host, _):
+            files.openLocalLink(URL(fileURLWithPath: path), host: host, connections: connections, servers: servers)
         case .remote(let host, _):
-            location = .remote(hostID: host.persistentModelID, path: path)
-            root = .remote(hostID: host.persistentModelID, path: (path as NSString).deletingLastPathComponent)
-            hosts = [host]
+            let location = FileLocation.remote(hostID: host.persistentModelID, path: path)
+            files.open(location, hosts: [host], connections: connections, servers: servers, root: location.parent)
         }
-        files.open(location, hosts: hosts, connections: connections, servers: servers, root: root)
         pages.open(.editor)
         return true
     }

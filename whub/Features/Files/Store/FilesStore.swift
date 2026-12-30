@@ -67,6 +67,15 @@ final class FilesStore: ObservableObject {
         activeEditor.open(location, hosts: hosts, connections: connections, servers: servers, root: root ?? explorer.treeLocation)
     }
 
+    func openLocalLink(_ url: URL, host: LocalHost?, connections: RemoteConnectionStore, servers: RemoteServerStore) {
+        if let host, let project = explorer.projects.first(where: {
+            $0.host.persistentModelID == host.persistentModelID && url.path.hasPrefix($0.path + "/")
+        }) {
+            explorer.selectedLocation = .local(URL(fileURLWithPath: project.path, isDirectory: true))
+        }
+        open(.local(url), hosts: [], connections: connections, servers: servers)
+    }
+
     func openDiff(_ location: FileLocation, temporary: Bool = false) {
         guard !isInRemoteFileOperation(location) else { return }
         activeEditor.openDiff(location, temporary: temporary)
