@@ -68,10 +68,13 @@ final class FilesStore: ObservableObject {
     }
 
     func openLocalLink(_ url: URL, host: LocalHost?, connections: RemoteConnectionStore, servers: RemoteServerStore) {
-        if let host, let project = explorer.projects.first(where: {
-            $0.host.persistentModelID == host.persistentModelID && url.path.hasPrefix($0.path + "/")
-        }) {
-            explorer.selectedLocation = .local(URL(fileURLWithPath: project.path, isDirectory: true))
+        if let host {
+            let project = explorer.projects.first {
+                $0.host.persistentModelID == host.persistentModelID && url.path.hasPrefix($0.path + "/")
+            }
+            let root = project.map { URL(fileURLWithPath: $0.path, isDirectory: true) }
+                ?? explorer.worktreeURLs.first { url.path.hasPrefix($0.path + "/") }
+            if let root { explorer.selectedLocation = .local(root) }
         }
         open(.local(url), hosts: [], connections: connections, servers: servers)
     }

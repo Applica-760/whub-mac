@@ -73,7 +73,7 @@ Files/
 
 `FilesStore.activeEditor` は、選択中のワークスペースに対応する `EditorStore` を指す。ワークスペースを切り替えても、各EditorStoreのタブ状態は保持する。
 
-AgentBookからローカルのファイルリンクを開くときは、`FilesStore.openLocalLink` がセッションのHostとパスを照合する。リンク先がExplorerに表示できるProjectの配下なら、そのProjectを選択してから通常タブを開く。
+AgentBookからローカルのファイルリンクを開くときは、`FilesStore.openLocalLink` がセッションのHostとパスを照合する。リンク先がExplorerに表示できるProjectやworktreeの配下なら、該当する場所を選択してから通常タブを開く。
 
 リモートファイルのダウンロードは `ExplorerView` から `FilesStore.downloadRemote` 経由で `DownloadStore` へ依頼し、保存ダイアログを出さずに `<ローカルBasePath>/downloads/<Project名またはBasePath>/<yyyy-MM-dd_HH-mm-ss>/` へ保存する。ワークスペースを切り替えても開始時のHost・取得元・保存先で継続し、アプリ終了まで履歴を保持する。進捗確認・一括停止・保存先のFinder表示は上部ツールバーの `DownloadToolbarView` から行う。
 

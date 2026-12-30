@@ -17,7 +17,8 @@ import WhubCore
 struct AgentBookFileLinkTests {
     @Test(arguments: [true, false])
     func opensFileInDestinationProject(relative: Bool) async throws {
-        try await withProjects { files, _, destination, file, _, openLink in
+        try await withProjects { files, source, destination, file, _, openLink in
+            try #require(files.explorer.selectedLocation == .local(source))
             let sourceEditor = files.activeEditor
             // ABL-F-006：相対リンクもセッションの作業ディレクトリ基準で解決し、クリック経路で開く。
             let link = relative ? try #require(URL(string: "src/main.swift")) : file
@@ -89,7 +90,32 @@ struct AgentBookFileLinkTests {
         }
     }
 
+    @Test func opensFileInWorktreeInsteadOfParentProject() async throws {
+        try await withProjects(worktreeIssue: 213) { files, _, destination, file, openFile, openLink in
+            let worktree = destination.deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("worktrees/b-213", isDirectory: true)
+            let worktreeFile = worktree.appendingPathComponent("src/main.swift")
+            try #require(files.explorer.locations.contains(.local(worktree)))
+            files.explorer.selectedLocation = .local(destination)
+            let parentEditor = files.activeEditor
+            _ = try await openFile(file)
+            defer { parentEditor.close(.local(file)) }
+
+            try await openLink(worktreeFile)
+            let editor = files.activeEditor
+            defer { editor.close(.local(worktreeFile)) }
+
+            // ABL-F-007：Explorerがworktreeに切り替わり、同名ファイルをworktreeのタブで開く。
+            #expect(files.explorer.selectedLocation == .local(worktree))
+            #expect(editor !== parentEditor)
+            #expect(editor.tabs == [.local(worktreeFile)])
+            #expect(editor.selectedTab == .local(worktreeFile))
+            #expect(parentEditor.tabs == [.local(file)])
+        }
+    }
+
     private func withProjects(
+        worktreeIssue: Int? = nil,
         _ exercise: (FilesStore, URL, URL, URL, (URL) async throws -> EditContentStore, (URL) async throws -> Void)
             async throws -> Void
     ) async throws {
@@ -107,6 +133,12 @@ struct AgentBookFileLinkTests {
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("let value = 1".utf8).write(to: file)
+        if let worktreeIssue {
+            let worktree = URL(fileURLWithPath: projects[1].worktreePath(issueNumber: worktreeIssue), isDirectory: true)
+            let worktreeFile = worktree.appendingPathComponent("src/main.swift")
+            try FileManager.default.createDirectory(at: worktreeFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("let value = 2".utf8).write(to: worktreeFile)
+        }
 
         let connections = RemoteConnectionStore()
         let servers = RemoteServerStore(connections: connections)
@@ -118,7 +150,6 @@ struct AgentBookFileLinkTests {
         await explorer.update(projects: projects, hosts: [localHost], connections: connections,
                               servers: servers, refreshID: 0, context: context)
         try #require(explorer.locations.contains(.local(destination)))
-        try #require(explorer.selectedLocation == .local(source))
 
         let session = AgentStore(kind: .codex, target: .local(
             host: localHost, runtime: AgentRuntime(makeAdapter: { _ in TestAgentSession() })
