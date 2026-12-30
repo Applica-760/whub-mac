@@ -2,6 +2,11 @@ import AppKit
 import Testing
 @testable import whub
 
+// ABL-F-009：AgentBookのリンク先をツリーに表示できる場合は、親フォルダを展開して該当行を選択する。
+// ABL-F-010：BasePathのツリーに表示できないリンク先は、ツリー上で選択せずタブで開く。
+// 未作成：ABL-F-010
+// 未検証：ABL-F-009はリンクから移動した際の親フォルダの展開と、展開後の行選択。
+// 実機確認：ABL-F-009〜ABL-F-010は実際にリンクをクリックし、ツリーの選択と表示中のタブを照合する。
 @Suite @MainActor
 struct ExplorerSelectionTests {
     // DL-F-004：複数選択した行のどれを右クリックしても選択を維持する。
