@@ -27,8 +27,6 @@ struct AgentBookViewTests {
 
     @Test func linkFilePathsUseSessionDirectory() throws {
         let path = AgentBookExchangeView.filePath
-        // ABL-F-006：相対リンクはセッションの作業ディレクトリを基準に解決する（行・列指定を除き子・親ディレクトリを絶対パスに直す）。
-        // - クリック経路は AgentBookFileLinkTests.opensFileInDestinationProject で検証する。
         #expect(path(try #require(URL(string: "src/main.swift:12:3")), "/work/project") == "/work/project/src/main.swift")
         #expect(path(try #require(URL(string: "../other.swift#L4")), "/work/project") == "/work/other.swift")
         #expect(path(try #require(URL(string: "file:///work/My%20File.swift:5")), nil) == "/work/My File.swift")
