@@ -77,7 +77,9 @@ final class FilesStore: ObservableObject {
                 ?? URL(fileURLWithPath: host.basePath, isDirectory: true)
             explorer.selectedLocation = .local(root)
         }
-        open(.local(url), hosts: [], connections: connections, servers: servers)
+        let location = FileLocation.local(url)
+        open(location, hosts: [], connections: connections, servers: servers)
+        explorer.revealInTree(location)
     }
 
     func openRemoteLink(_ path: String, host: RemoteHost, connections: RemoteConnectionStore, servers: RemoteServerStore) {
@@ -89,6 +91,7 @@ final class FilesStore: ObservableObject {
         }.max { $0.path.count < $1.path.count }
         explorer.selectedLocation = workspace ?? .remote(hostID: hostID, path: host.basePath)
         open(location, hosts: [host], connections: connections, servers: servers, root: location.parent)
+        explorer.revealInTree(location)
     }
 
     func openDiff(_ location: FileLocation, temporary: Bool = false) {

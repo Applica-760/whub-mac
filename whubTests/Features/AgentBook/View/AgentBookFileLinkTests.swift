@@ -6,8 +6,6 @@ import WhubCore
 @testable import WhubAgent
 @testable import whub
 
-// ABL-F-011：ファイルの読み込みに失敗した場合は、移動先のタブにエラーを表示する。
-// 未検証：ABL-F-011はリンク先の読み込みに失敗したときのタブ上のエラー表示。
 @Suite @MainActor
 struct AgentBookFileLinkTests {
     @Test(arguments: [true, false])
@@ -345,5 +343,143 @@ struct AgentBookFileLinkTests {
         }
         let surface = try #require(focus.readingView as? AgentBookTextSurface)
         try #require(surface.textView(NSTextView(), clickedOnLink: link, at: 0))
+    }
+}
+
+// ABL-F-011：読込失敗時は移動先のタブにエラーを表示する。
+// 未検証：Editorにエラーの文言が表示されることは実際のアプリ画面で確認する。
+extension AgentBookFileLinkTests {
+    @Test func keepsDestinationTabOnMissingLocalFile() async throws {
+        try await withProjects { files, _, destination, _, _, openLink in
+            let missing = destination.appendingPathComponent("missing.swift")
+            let location = FileLocation.local(missing)
+            try await openLink(missing)
+            let editor = files.activeEditor
+            defer { editor.close(location) }
+            let state = try #require(editor.local.fileStores[location])
+            try await waitUntil { !state.isLoading }
+            guard case let .error(message) = state.document.content, !message.isEmpty else {
+                Issue.record("存在しないファイルの読込エラーがない")
+                return
+            }
+            // ABL-F-011：ローカルの読込失敗後も移動先と対象タブが選択され、エラー内容を保持する。
+            #expect(files.explorer.selectedLocation == .local(destination))
+            #expect(editor.selectedTab == location)
+        }
+    }
+
+    @Test func keepsDestinationTabOnRemoteReadFailure() async throws {
+        let fixture = try await RemoteAgentFixture()
+        defer { Task { await fixture.tearDown() } }
+        let context = fixture.container.mainContext
+        let project = try ProjectStore(context: context).add(name: "app", gitURL: nil, host: fixture.host)
+        let base = URL(fileURLWithPath: fixture.host.basePath, isDirectory: true)
+        let file = URL(fileURLWithPath: project.path).appendingPathComponent("denied.swift")
+        let listResponse = fileResponses(base: base, file: file, text: "")
+        let message = "リモートファイルを読み込めません"
+        fixture.server.fileResponse = { endpoint, query in
+            guard endpoint == "files/read" else { return try listResponse(endpoint, query) }
+            return (500, try JSONEncoder().encode(["error": ["code": "operation_failed", "message": message]]))
+        }
+        let files = FilesStore()
+        let explorer = files.explorer
+        explorer.startWatching()
+        defer { explorer.stopWatching() }
+        await explorer.update(projects: [project], hosts: [fixture.host], connections: fixture.connections,
+                              servers: fixture.servers, refreshID: 0, context: context)
+        let hostID = fixture.host.persistentModelID
+        let destination = FileLocation.remote(hostID: hostID, path: project.path)
+        try await waitUntil { explorer.locations.contains(destination) }
+        try await withLinkHandler(target: fixture.target, directory: base, context: context,
+                                  workspace: (files, fixture.connections, fixture.servers)) { openLink in
+            try await openLink(file)
+        }
+        let location = FileLocation.remote(hostID: hostID, path: file.path)
+        let editor = files.activeEditor
+        defer { editor.close(location) }
+        // ABL-F-011：リモートの読込失敗後も移動先と対象タブが選択され、応答のエラー内容を保持する。
+        #expect(explorer.selectedLocation == destination)
+        #expect(editor.selectedTab == location)
+        try await waitUntil(timeout: .seconds(3)) {
+            if case .failed = editor.remote.states[location] { return true }
+            return false
+        }
+        guard case let .failed(errorMessage) = editor.remote.states[location] else {
+            Issue.record("リモートの読込エラーがない")
+            return
+        }
+        #expect(errorMessage.contains(message))
+    }
+
+    @Test func revealsNestedFileInDestinationTree() async throws {
+        try await withProjects { files, source, destination, file, _, openLink in
+            let explorer = files.explorer
+            let (outline, coordinator) = makeExplorerOutline(store: explorer)
+            let folder = destination.appendingPathComponent("src", isDirectory: true)
+            explorer.selectedLocation = .local(destination)
+            explorer.localTree.setRoot(destination)
+            coordinator.update(basePath: nil, gitChanges: [:])
+            let parent = try #require(outline.item(atRow: 0) as? ExplorerItem)
+            try #require(parent.location == .local(folder))
+            try #require(!outline.isItemExpanded(parent))
+
+            explorer.selectedLocation = .local(source)
+            explorer.localTree.setRoot(source)
+            coordinator.update(basePath: nil, gitChanges: [:])
+            try await openLink(file)
+            try #require(explorer.selectedLocation == .local(destination))
+            let editor = files.activeEditor
+            defer { editor.close(.local(file)) }
+            explorer.localTree.setRoot(destination)
+            coordinator.update(basePath: nil, gitChanges: [:], activeTab: editor.selectedTab)
+
+            // ABL-F-009：移動先の閉じていた親フォルダが展開され、リンク先の行が選択される。
+            let visibleParent = try #require(outline.item(atRow: 0) as? ExplorerItem)
+            #expect(outline.isItemExpanded(visibleParent))
+            let selectedItems = outline.selectedRowIndexes.compactMap { outline.item(atRow: $0) as? ExplorerItem }
+            #expect(selectedItems.map(\.location) == [.local(file)])
+        }
+    }
+
+    @Test(arguments: ["projects/unregistered", "projects/hidden", "../outside"])
+    func opensFileWithoutSelectingATreeRow(folder: String) async throws {
+        try await withProjects(prepare: { _, store, host in
+            _ = try store.add(name: "hidden", gitURL: nil, host: host, isVisibleInExplorer: false)
+        }) { files, source, _, _, _, openLink in
+            let base = source.deletingLastPathComponent().deletingLastPathComponent()
+            let file = folder == "../outside"
+                ? base.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".swift")
+                : base.appendingPathComponent(folder).appendingPathComponent("a.swift")
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("let value = 5".utf8).write(to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let explorer = files.explorer
+            let (outline, coordinator) = makeExplorerOutline(store: explorer)
+            coordinator.update(basePath: base.path, gitChanges: [:])
+            try await openLink(file)
+            try #require(explorer.selectedLocation == .local(base))
+            let editor = files.activeEditor
+            defer { editor.close(.local(file)) }
+            explorer.localTree.setRoot(base)
+            coordinator.update(basePath: base.path, gitChanges: [:], activeTab: editor.selectedTab)
+
+            // ABL-F-010：BasePathのツリーに行がないリンク先でもタブを開き、ツリー上の行は選択しない。
+            #expect(editor.selectedTab == .local(file))
+            #expect(outline.selectedRowIndexes.isEmpty)
+        }
+    }
+
+    private func makeExplorerOutline(store: ExplorerStore) -> (NSOutlineView, ExplorerOutlineView.Coordinator) {
+        let coordinator = ExplorerOutlineView.Coordinator(
+            store: store, onOpenTemporaryTab: { _ in }, onFileOpen: { _ in }
+        )
+        let outline = NSOutlineView()
+        let column = NSTableColumn(identifier: .init("name"))
+        outline.addTableColumn(column)
+        outline.outlineTableColumn = column
+        outline.dataSource = coordinator
+        outline.delegate = coordinator
+        coordinator.outlineView = outline
+        return (outline, coordinator)
     }
 }
