@@ -6,11 +6,8 @@ import WhubCore
 @testable import WhubAgent
 @testable import whub
 
-// ABL-F-005：ローカルとリモート、異なるリモートHostに同じパスがあっても、セッションのHostのファイルを開く。
 // ABL-F-011：ファイルの読み込みに失敗した場合は、移動先のタブにエラーを表示する。
-// 未検証：ABL-F-005は選択中のExplorerとセッションのHostが異なる場合のリンク先。
 // 未検証：ABL-F-011はリンク先の読み込みに失敗したときのタブ上のエラー表示。
-// 実機確認：ABL-F-005は実際のリモートHostで同じパスのファイルを開き、表示内容を照合する。
 @Suite @MainActor
 struct AgentBookFileLinkTests {
     @Test(arguments: [true, false])
@@ -160,7 +157,7 @@ struct AgentBookFileLinkTests {
         let connections = RemoteConnectionStore()
         let servers = RemoteServerStore(connections: connections)
 
-        try await withLinkHandler(host: nil, directory: directory, context: container.mainContext,
+        try await withLinkHandler(target: testAgentTarget(TestAgentSession()), directory: directory, context: container.mainContext,
                                   workspace: (files, connections, servers)) { openLink in
             try await openLink(file)
         }
@@ -169,6 +166,95 @@ struct AgentBookFileLinkTests {
         #expect(files.explorer.selectedLocation == selected)
         #expect(files.activeEditor === editor)
         #expect(editor.selectedTab == .local(file))
+    }
+
+    enum RemoteLink: String, CaseIterable {
+        case project = "projects/app"
+        case worktree = "worktrees/app-213"
+        case basePath = "docs"
+        case outside = "../outside"
+
+        func workspace(in base: URL) -> URL {
+            switch self {
+            case .project, .worktree: base.appendingPathComponent(rawValue, isDirectory: true)
+            case .basePath, .outside: base
+            }
+        }
+    }
+
+    @Test(arguments: RemoteLink.allCases)
+    func opensLinkOnSessionHost(_ link: RemoteLink) async throws {
+        let directory = testDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let base = directory.appendingPathComponent("base", isDirectory: true)
+        let file = base.appendingPathComponent(link.rawValue).appendingPathComponent("a.swift").standardizedFileURL
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("local".utf8).write(to: file)
+        let fixture = try await RemoteAgentFixture(basePath: base.path)
+        defer { Task { await fixture.tearDown() } }
+        let other = try await fixture.addRemoteHost(name: "other")
+        let context = fixture.container.mainContext
+        let local = try HostStore(context: context).addLocal(name: "local", basePath: base.path)
+        let hosts: [WhubCore.Host] = [local, fixture.host, other.host]
+        let projects = try hosts.map { try ProjectStore(context: context).add(name: "app", gitURL: nil, host: $0) }
+        fixture.server.fileResponse = fileResponses(base: base, file: file, text: "session host")
+        other.server.fileResponse = fileResponses(base: base, file: file, text: "other host")
+
+        let files = FilesStore()
+        let explorer = files.explorer
+        explorer.startWatching()
+        defer { explorer.stopWatching() }
+        await explorer.update(projects: projects, hosts: hosts, connections: fixture.connections,
+                              servers: fixture.servers, refreshID: 0, context: context)
+        let destination = FileLocation.remote(hostID: fixture.host.persistentModelID, path: link.workspace(in: base).path)
+        let otherWorkspace = FileLocation.remote(hostID: other.host.persistentModelID, path: destination.path)
+        try await waitUntil { explorer.locations.contains(destination) && explorer.locations.contains(otherWorkspace) }
+        let source: FileLocation = link == .project
+            ? .local(base.appendingPathComponent("projects/app", isDirectory: true)) : otherWorkspace
+        try #require(explorer.locations.contains(source))
+        explorer.selectedLocation = source
+        let sourceEditor = files.activeEditor
+
+        try await withLinkHandler(target: fixture.target, directory: base, context: context,
+                                  workspace: (files, fixture.connections, fixture.servers)) { openLink in
+            try await openLink(file)
+        }
+        let location = FileLocation.remote(hostID: fixture.host.persistentModelID, path: file.path)
+        let editor = files.activeEditor
+        defer { editor.close(location) }
+
+        // ABL-F-005：同じパスでもセッションのHostのExplorerとタブが選ばれ、そのHostの本文が表示される。
+        // ABL-F-001・002・007・008のリモート経路も確認する。
+        #expect(explorer.selectedLocation == destination)
+        #expect(editor !== sourceEditor)
+        #expect(editor.tabs == [location])
+        #expect(editor.selectedTab == location)
+        #expect(editor.temporaryTab == nil)
+        try await waitUntil { editor.file(for: location) != nil }
+        #expect(editor.file(for: location)?.textStorage.string == "session host")
+    }
+
+    private func fileResponses(base: URL, file: URL, text: String) -> (String, [String: String]) throws -> (Int, Data) {
+        { endpoint, query in
+            guard let root = query["root"] else { return (400, Data()) }
+            switch endpoint {
+            case "files/list":
+                let entries: [[String: String]]
+                switch root {
+                case base.appendingPathComponent("projects").path: entries = [["name": "app", "kind": "directory"]]
+                case base.appendingPathComponent("worktrees").path: entries = [["name": "app-213", "kind": "directory"]]
+                default: entries = []
+                }
+                return (200, try JSONEncoder().encode(entries))
+            case "files/read":
+                guard let path = query["path"],
+                      URL(fileURLWithPath: root).appendingPathComponent(path).standardizedFileURL.path == file.path
+                else { return (404, Data()) }
+                return (200, try JSONEncoder().encode(["text": text]))
+            default:
+                return (404, Data())
+            }
+        }
     }
 
     private func testDirectory() -> URL {
@@ -215,7 +301,8 @@ struct AgentBookFileLinkTests {
                               servers: servers, refreshID: 0, context: context)
         try #require(explorer.locations.contains(.local(destination)))
 
-        try await withLinkHandler(host: localHost, directory: destination, context: context,
+        let target = AgentExecutionTarget.local(host: localHost, runtime: AgentRuntime(makeAdapter: { _ in TestAgentSession() }))
+        try await withLinkHandler(target: target, directory: destination, context: context,
                                   workspace: (files, connections, servers)) { openLink in
             try await exercise(files, source, destination, file, { url in
                 let location = FileLocation.local(url)
@@ -228,13 +315,11 @@ struct AgentBookFileLinkTests {
     }
 
     private func withLinkHandler(
-        host: LocalHost?, directory: URL, context: ModelContext,
+        target: AgentExecutionTarget, directory: URL, context: ModelContext,
         workspace: (files: FilesStore, connections: RemoteConnectionStore, servers: RemoteServerStore),
         _ exercise: (@escaping (URL) async throws -> Void) async throws -> Void
     ) async throws {
-        let session = AgentStore(kind: .codex, target: .local(
-            host: host, runtime: AgentRuntime(makeAdapter: { _ in TestAgentSession() })
-        ))
+        let session = AgentStore(kind: .codex, target: target)
         defer { session.disconnect() }
         await session.connect(directory: directory.path)
         try #require(session.directory == directory.path)

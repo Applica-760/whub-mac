@@ -80,6 +80,17 @@ final class FilesStore: ObservableObject {
         open(.local(url), hosts: [], connections: connections, servers: servers)
     }
 
+    func openRemoteLink(_ path: String, host: RemoteHost, connections: RemoteConnectionStore, servers: RemoteServerStore) {
+        let hostID = host.persistentModelID
+        let location = FileLocation.remote(hostID: hostID, path: path)
+        let workspace = explorer.locations.filter { candidate in
+            guard case let .remote(candidateHostID, root) = candidate, candidateHostID == hostID else { return false }
+            return path.hasPrefix(root == "/" ? "/" : root + "/")
+        }.max { $0.path.count < $1.path.count }
+        explorer.selectedLocation = workspace ?? .remote(hostID: hostID, path: host.basePath)
+        open(location, hosts: [host], connections: connections, servers: servers, root: location.parent)
+    }
+
     func openDiff(_ location: FileLocation, temporary: Bool = false) {
         guard !isInRemoteFileOperation(location) else { return }
         activeEditor.openDiff(location, temporary: temporary)

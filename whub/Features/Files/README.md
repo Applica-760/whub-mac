@@ -75,6 +75,8 @@ Files/
 
 AgentBookからローカルのファイルリンクを開くときは、`FilesStore.openLocalLink` がセッションのHostとパスを照合する。リンク先がExplorerに表示できるProjectやworktreeの配下なら、該当する場所を選択してから通常タブを開く。所属先がなければセッションのHostのBasePathを選び、ローカルHostが未登録なら現在のExplorerを使う。
 
+リモートのファイルリンクは `FilesStore.openRemoteLink` で開く。セッションのHostでリンク先を含む最も深いワークスペースを選び、該当する場所がなければ同じHostのBasePathを選ぶ。ファイル取得のルートは、リンク先の親ディレクトリを使う。
+
 リモートファイルのダウンロードは `ExplorerView` から `FilesStore.downloadRemote` 経由で `DownloadStore` へ依頼し、保存ダイアログを出さずに `<ローカルBasePath>/downloads/<Project名またはBasePath>/<yyyy-MM-dd_HH-mm-ss>/` へ保存する。ワークスペースを切り替えても開始時のHost・取得元・保存先で継続し、アプリ終了まで履歴を保持する。進捗確認・一括停止・保存先のFinder表示は上部ツールバーの `DownloadToolbarView` から行う。
 
 EditorはWorkspaceの左ペインに表示する。他のFeatureへ切り替えてもView・未保存内容・カーソル・スクロール位置を保持する。`ExplorerFocusNavigation` はExplorerとWorkspace間のフォーカス往復を管理する。

@@ -19,14 +19,15 @@ final class RemoteAgentFixture {
 
     var target: AgentExecutionTarget { .remote(host: host, servers: servers) }
 
-    init(makeAdapter: @escaping @MainActor () -> TestAgentSession = { TestAgentSession() }) async throws {
+    init(basePath: String = "/workspace",
+         makeAdapter: @escaping @MainActor () -> TestAgentSession = { TestAgentSession() }) async throws {
         token = UUID().uuidString
         server = RemoteAgentTestServer(makeAdapter: makeAdapter)
         RemoteAgentTestProtocol.register(server, for: token)
         container = try testModelContainer()
         let baseURL = "http://remote.test:8081/\(token)/"
         host = try HostStore(context: container.mainContext).addRemote(
-            name: "fixture", basePath: "/workspace", hostname: "unused", user: "test", identityFile: "",
+            name: "fixture", basePath: basePath, hostname: "unused", user: "test", identityFile: "",
             devServerURL: baseURL, prodServerURL: baseURL
         )
         connections = RemoteConnectionStore { host in
@@ -54,7 +55,7 @@ final class RemoteAgentFixture {
         extraServers.append((extraToken, extraServer))
         let baseURL = "http://remote.test:8081/\(extraToken)/"
         let extraHost = try HostStore(context: container.mainContext).addRemote(
-            name: name, basePath: "/workspace", hostname: "unused-\(name)", user: "test", identityFile: "",
+            name: name, basePath: host.basePath, hostname: "unused-\(name)", user: "test", identityFile: "",
             devServerURL: baseURL, prodServerURL: baseURL
         )
         await connections.connect(extraHost)
@@ -81,6 +82,7 @@ final class RemoteAgentTestServer {
     private(set) var adapters: [TestAgentSession] = []
     private(set) var snapshotOpenCount = 0
     private var adapterFactory: @MainActor () -> TestAgentSession
+    var fileResponse: ((String, [String: String]) throws -> (Int, Data))?
 
     init(makeAdapter: @escaping @MainActor () -> TestAgentSession) {
         adapterFactory = makeAdapter
@@ -106,6 +108,9 @@ final class RemoteAgentTestServer {
 
     func handle(method: String, path: String, query: [String: String], body: Data) async -> (Int, Data) {
         do {
+            if method == "GET", path.hasPrefix("files/"), let fileResponse {
+                return try fileResponse(path, query)
+            }
             let parts = path.split(separator: "/").map(String.init)
             guard parts.count >= 2, parts[0] == "agent", parts[1] == "sessions" else {
                 return encodeError(status: 404, code: "notFound", message: "経路が存在しません。")

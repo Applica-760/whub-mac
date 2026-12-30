@@ -46,8 +46,7 @@ struct AgentBookExchangeView: View {
         case .local(let host, _):
             files.openLocalLink(URL(fileURLWithPath: path), host: host, connections: connections, servers: servers)
         case .remote(let host, _):
-            let location = FileLocation.remote(hostID: host.persistentModelID, path: path)
-            files.open(location, hosts: [host], connections: connections, servers: servers, root: location.parent)
+            files.openRemoteLink(path, host: host, connections: connections, servers: servers)
         }
         pages.open(.editor)
         return true
