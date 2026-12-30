@@ -6,9 +6,6 @@ import WhubCore
 import WhubGit
 @testable import whub
 
-// ABL-F-008：登録済みHostで該当するProject・worktreeがなければ、セッションのHostのBasePathに切り替えて開く。
-// - 未登録・非表示のProjectやBasePath外のファイルも含む。
-// 未作成：ABL-F-008
 @Suite @MainActor
 struct ExplorerStoreTests {
     @Test func remoteDecorationsUpdateAndClearWhenRootChanges() throws {

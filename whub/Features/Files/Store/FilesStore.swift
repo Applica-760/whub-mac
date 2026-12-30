@@ -74,7 +74,8 @@ final class FilesStore: ObservableObject {
             }
             let root = project.map { URL(fileURLWithPath: $0.path, isDirectory: true) }
                 ?? explorer.worktreeURLs.first { url.path.hasPrefix($0.path + "/") }
-            if let root { explorer.selectedLocation = .local(root) }
+                ?? URL(fileURLWithPath: host.basePath, isDirectory: true)
+            explorer.selectedLocation = .local(root)
         }
         open(.local(url), hosts: [], connections: connections, servers: servers)
     }

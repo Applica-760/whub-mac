@@ -8,8 +8,6 @@ import WhubCore
 
 // ABL-F-005：ローカルとリモート、異なるリモートHostに同じパスがあっても、セッションのHostのファイルを開く。
 // ABL-F-011：ファイルの読み込みに失敗した場合は、移動先のタブにエラーを表示する。
-// ABL-F-012：ローカルHostが未登録の場合は、Explorerの選択を変えずに現在のEditorでリンク先を開く。
-// 未作成：ABL-F-012
 // 未検証：ABL-F-005は選択中のExplorerとセッションのHostが異なる場合のリンク先。
 // 未検証：ABL-F-011はリンク先の読み込みに失敗したときのタブ上のエラー表示。
 // 実機確認：ABL-F-005は実際のリモートHostで同じパスのファイルを開き、表示内容を照合する。
@@ -114,19 +112,85 @@ struct AgentBookFileLinkTests {
         }
     }
 
+    @Test(arguments: ["docs/a.md", "projects/unregistered/a.swift", "projects/hidden/a.swift", "../outside"])
+    func opensUnmanagedFileInSessionBasePath(path: String) async throws {
+        try await withProjects(prepare: { base, store, host in
+            _ = try store.add(name: "hidden", gitURL: nil, host: host, isVisibleInExplorer: false)
+            try FileManager.default.createDirectory(at: base.appendingPathComponent("projects/hidden"),
+                                                    withIntermediateDirectories: true)
+        }) { files, source, _, _, _, openLink in
+            let base = source.deletingLastPathComponent().deletingLastPathComponent()
+            let file = path == "../outside"
+                ? base.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".swift")
+                : base.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("let value = 3".utf8).write(to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let sourceEditor = files.activeEditor
+            try #require(files.explorer.selectedLocation == .local(source))
+
+            try await openLink(file)
+            let editor = files.activeEditor
+            defer { editor.close(.local(file)) }
+
+            // ABL-F-008：所属先のないファイルはセッションのHostのBasePathに紐づくタブで開く。
+            #expect(files.explorer.selectedLocation == .local(base))
+            #expect(editor !== sourceEditor)
+            #expect(editor.tabs == [.local(file)])
+            #expect(editor.selectedTab == .local(file))
+            #expect(sourceEditor.tabs.isEmpty)
+        }
+    }
+
+    @Test func keepsCurrentEditorWhenLocalHostIsUnregistered() async throws {
+        let directory = testDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("a.swift")
+        try Data("let value = 4".utf8).write(to: file)
+        let container = try AgentBookTestHelpers.workspaceContainer()
+        let remote = try HostStore(context: container.mainContext).addRemote(
+            name: "remote", basePath: "/workspace", hostname: "unused", user: "test", identityFile: ""
+        )
+        let files = FilesStore()
+        let selected = FileLocation.remote(hostID: remote.persistentModelID, path: remote.basePath)
+        files.explorer.selectedLocation = selected
+        let editor = files.activeEditor
+        defer { editor.close(.local(file)) }
+        let connections = RemoteConnectionStore()
+        let servers = RemoteServerStore(connections: connections)
+
+        try await withLinkHandler(host: nil, directory: directory, context: container.mainContext,
+                                  workspace: (files, connections, servers)) { openLink in
+            try await openLink(file)
+        }
+
+        // ABL-F-012：ローカルHost未登録時は選択中のExplorerとEditorを維持してリンク先を開く。
+        #expect(files.explorer.selectedLocation == selected)
+        #expect(files.activeEditor === editor)
+        #expect(editor.selectedTab == .local(file))
+    }
+
+    private func testDirectory() -> URL {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DerivedData/AgentBookFileLinkTests/" + UUID().uuidString, isDirectory: true)
+    }
+
     private func withProjects(
         worktreeIssue: Int? = nil,
+        prepare: (URL, ProjectStore, LocalHost) throws -> Void = { _, _, _ in },
         _ exercise: (FilesStore, URL, URL, URL, (URL) async throws -> EditContentStore, (URL) async throws -> Void)
             async throws -> Void
     ) async throws {
-        let base = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("DerivedData/AgentBookFileLinkTests/" + UUID().uuidString)
+        let base = testDirectory()
         defer { try? FileManager.default.removeItem(at: base) }
         let container = try AgentBookTestHelpers.workspaceContainer(localBasePath: base.path)
         let context = container.mainContext
         let localHost = try #require(try HostStore(context: context).fetchHosts().first as? LocalHost)
-        let projects = try ["a", "b"].map { try ProjectStore(context: context).add(name: $0, gitURL: nil, host: localHost) }
+        let projectStore = ProjectStore(context: context)
+        let projects = try ["a", "b"].map { try projectStore.add(name: $0, gitURL: nil, host: localHost) }
+        try prepare(base, projectStore, localHost)
         let source = URL(fileURLWithPath: projects[0].path, isDirectory: true)
         let destination = URL(fileURLWithPath: projects[1].path, isDirectory: true)
         let file = destination.appendingPathComponent("src/main.swift")
@@ -147,30 +211,41 @@ struct AgentBookFileLinkTests {
         explorer.startWatching()
         defer { explorer.stopWatching() }
         explorer.selectedLocation = .local(source)
-        await explorer.update(projects: projects, hosts: [localHost], connections: connections,
+        await explorer.update(projects: try projectStore.fetchProjects(), hosts: [localHost], connections: connections,
                               servers: servers, refreshID: 0, context: context)
         try #require(explorer.locations.contains(.local(destination)))
 
+        try await withLinkHandler(host: localHost, directory: destination, context: context,
+                                  workspace: (files, connections, servers)) { openLink in
+            try await exercise(files, source, destination, file, { url in
+                let location = FileLocation.local(url)
+                let editor = files.activeEditor
+                files.open(location, hosts: [localHost], connections: connections, servers: servers)
+                try await waitUntil { editor.local.fileStores[location]?.isLoading == false }
+                return try #require(editor.file(for: location))
+            }, openLink)
+        }
+    }
+
+    private func withLinkHandler(
+        host: LocalHost?, directory: URL, context: ModelContext,
+        workspace: (files: FilesStore, connections: RemoteConnectionStore, servers: RemoteServerStore),
+        _ exercise: (@escaping (URL) async throws -> Void) async throws -> Void
+    ) async throws {
         let session = AgentStore(kind: .codex, target: .local(
-            host: localHost, runtime: AgentRuntime(makeAdapter: { _ in TestAgentSession() })
+            host: host, runtime: AgentRuntime(makeAdapter: { _ in TestAgentSession() })
         ))
         defer { session.disconnect() }
-        await session.connect(directory: destination.path)
-        try #require(session.directory == destination.path)
+        await session.connect(directory: directory.path)
+        try #require(session.directory == directory.path)
         let focus = AgentBookFocus()
         let hostingView = NSHostingView(rootView: AgentBookExchangeView(
             store: session, agentName: "Codex", spread: .constant(0), pageCountChanged: { _ in }, focus: focus
-        ).environmentObject(files).environmentObject(connections).environmentObject(servers)
-            .environmentObject(FeaturePageStore()).modelContainer(container))
-        try await exercise(files, source, destination, file, { url in
-            let location = FileLocation.local(url)
-            let editor = files.activeEditor
-            files.open(location, hosts: [localHost], connections: connections, servers: servers)
-            try await waitUntil { editor.local.fileStores[location]?.isLoading == false }
-            return try #require(editor.file(for: location))
-        }, { link in
+        ).environmentObject(workspace.files).environmentObject(workspace.connections).environmentObject(workspace.servers)
+            .environmentObject(FeaturePageStore()).environment(\.modelContext, context))
+        try await exercise { link in
             try await click(link, in: hostingView, focus: focus)
-        })
+        }
     }
 
     private func click(_ link: URL, in hostingView: NSView, focus: AgentBookFocus) async throws {
