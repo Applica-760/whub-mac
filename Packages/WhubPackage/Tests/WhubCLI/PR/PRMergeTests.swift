@@ -25,11 +25,8 @@ private struct PRMergeStubConfig {
     // - 操作：`gh pr merge <PR番号> --repo <対象リポジトリ> --merge --match-head-commit <確認したheadRefOid>`
     // PR-F-033：PR の `MERGED` と Issue の `CLOSED` を確認した後に、親リポジトリで `git pull --ff-only origin main` を実行し、`HEAD` と `origin/main` が一致することを確認できなければ、エラー。
     @Test func mergesOpenPRVerifiesClosedIssueAndFastForwardsProjectMain() async throws {
-        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+        let (fixture, initialMain, worktree) = try await makeMergeFixture()
         defer { fixture.cleanup() }
-
-        let initialMain = try fixture.revParse("main", at: fixture.projectURL)
-        let worktree = try fixture.addPushedWorktree(issueNumber: 182)
         let worktreeHead = worktree.head
 
         var ghCalls: [[String]] = []
@@ -100,11 +97,8 @@ private struct PRMergeStubConfig {
 
     // PR-F-025：マージまたは前後の確認に失敗したら、worktree とブランチを保持してエラー。
     @Test func preservesWorktreeAndBranchesWhenMergeCommandFails() async throws {
-        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+        let (fixture, initialMain, worktree) = try await makeMergeFixture()
         defer { fixture.cleanup() }
-
-        let initialMain = try fixture.revParse("main", at: fixture.projectURL)
-        let worktree = try fixture.addPushedWorktree(issueNumber: 182)
         let worktreeHead = worktree.head
 
         let config = PRMergeStubConfig(mergeStatus: 1, mergeError: "GraphQL: Head branch was modified.")
@@ -127,11 +121,8 @@ private struct PRMergeStubConfig {
     // PR-F-022：マージ実行後に PR が `MERGED` になったことを確認できなければ、その状態を示してエラー。
     @Test(arguments: ["OPEN", "CLOSED"])
     func rejectsWhenPRStateIsNotMergedAfterMerge(_ postState: String) async throws {
-        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+        let (fixture, initialMain, worktree) = try await makeMergeFixture()
         defer { fixture.cleanup() }
-
-        let initialMain = try fixture.revParse("main", at: fixture.projectURL)
-        let worktree = try fixture.addPushedWorktree(issueNumber: 182)
         let worktreeHead = worktree.head
 
         let config = PRMergeStubConfig(postMergePRState: postState)
@@ -158,11 +149,8 @@ private struct PRMergeStubConfig {
         (#"{"number":182,"title":"CLI：whub pr merge を実装する","state":"CLOSED","closedByPullRequestsReferences":[{"number":210,"repository":{"name":"other-repo","owner":{"login":"other-owner"}},"url":"https://github.com/other-owner/other-repo/pull/210"}]}"#, "CLOSED"),
     ])
     func rejectsWhenIssueIsNotClosedByMergedPR(_ postIssueJSON: String, expectedState: String) async throws {
-        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+        let (fixture, initialMain, worktree) = try await makeMergeFixture()
         defer { fixture.cleanup() }
-
-        let initialMain = try fixture.revParse("main", at: fixture.projectURL)
-        let worktree = try fixture.addPushedWorktree(issueNumber: 182)
         let worktreeHead = worktree.head
 
         let config = PRMergeStubConfig(postMergeIssueJSON: postIssueJSON)
@@ -181,11 +169,8 @@ private struct PRMergeStubConfig {
     }
 
     @Test func rejectsWhenPullWouldOverwriteAnUntrackedFileAfterMerge() async throws {
-        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+        let (fixture, initialMain, worktree) = try await makeMergeFixture()
         defer { fixture.cleanup() }
-
-        let initialMain = try fixture.revParse("main", at: fixture.projectURL)
-        let worktree = try fixture.addPushedWorktree(issueNumber: 182)
         let worktreeHead = worktree.head
         let untrackedFile = fixture.projectURL.appendingPathComponent("feature.txt")
         let localContent = Data("local draft".utf8)
@@ -212,11 +197,8 @@ private struct PRMergeStubConfig {
     }
 
     @Test func rejectsWhenSuccessfulPullLeavesOriginMainOutOfSync() async throws {
-        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+        let (fixture, initialMain, worktree) = try await makeMergeFixture()
         defer { fixture.cleanup() }
-
-        let initialMain = try fixture.revParse("main", at: fixture.projectURL)
-        let worktree = try fixture.addPushedWorktree(issueNumber: 182)
         let worktreeHead = worktree.head
         try GitCommand.run(
             ["config", "--replace-all", "remote.origin.fetch", "+refs/heads/issue/*:refs/remotes/origin/issue/*"],
@@ -242,6 +224,20 @@ private struct PRMergeStubConfig {
         #expect(try fixture.revParse("HEAD", at: worktree.url) == worktreeHead)
         #expect(try GitCommand.refExists("refs/heads/\(worktree.branch)", at: fixture.projectURL.path))
         #expect(fixture.remoteBranchExists(worktree.branch))
+    }
+
+    private func makeMergeFixture() async throws -> (
+        fixture: ProjectRepositoryFixture, initialMain: String, worktree: (url: URL, branch: String, head: String)
+    ) {
+        let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
+        do {
+            let initialMain = try fixture.revParse("main", at: fixture.projectURL)
+            let worktree = try fixture.addPushedWorktree(issueNumber: 182)
+            return (fixture, initialMain, worktree)
+        } catch {
+            fixture.cleanup()
+            throw error
+        }
     }
 
     private func stubPRMergeGH(

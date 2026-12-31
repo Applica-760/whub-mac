@@ -348,44 +348,12 @@ struct AntigravityRequestTests {
 
     private func runApprovalResponse(rpcID: Any, allow: Bool) async throws -> ApprovalResponseResult {
         let sessionID = "approval-response-session"
-        let promptStarted = AsyncStream<Void>.makeStream()
-        let releasePrompt = AsyncStream<Void>.makeStream()
+        let prompt = RequestPrompt()
         var written: [[String: Any]] = []
-        let client = AntigravityClient(request: { method, _, _ in
-            switch method {
-            case "initialize":
-                return ["protocolVersion": 1]
-            case "session/new":
-                return ["sessionId": sessionID]
-            case "session/prompt":
-                promptStarted.continuation.yield(())
-                var signals = releasePrompt.stream.makeAsyncIterator()
-                guard await signals.next() != nil else { throw CancellationError() }
-                return ["stopReason": "end_turn"]
-            default:
-                throw AgentError(.unsupported, "想定外のACPメッセージを受け取った。\(method)")
-            }
-        }, write: { message in
-            written.append(message)
-        })
+        let client = prompt.makeClient(sessionID: sessionID, write: { written.append($0) })
         let adapter = AntigravityAdapter(client: client)
-        let timeout = Task {
-            do { try await Task.sleep(for: .seconds(10)) } catch { return }
-            releasePrompt.continuation.finish()
-            adapter.close()
-        }
-        defer {
-            timeout.cancel()
-            promptStarted.continuation.finish()
-            releasePrompt.continuation.finish()
-            adapter.close()
-        }
-
-        try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
-        try await adapter.send([.text("確認コマンドを実行して")])
-
-        var started = promptStarted.stream.makeAsyncIterator()
-        try #require(await started.next() != nil)
+        defer { prompt.close(adapter) }
+        try await prompt.start(adapter, text: "確認コマンドを実行して")
 
         try client.receive(try permissionRequestLine(id: rpcID, sessionID: sessionID, command: "echo check"))
 
@@ -404,7 +372,7 @@ struct AntigravityRequestTests {
                 } catch let error as AgentError {
                     retryErrorCode = error.code
                 }
-                releasePrompt.continuation.yield(())
+                prompt.release()
             case .output(.request(let request)) where request.outcome != nil:
                 resolvedRequest = request
             case .completed:
@@ -462,47 +430,17 @@ struct AntigravityRequestTests {
         onRequest: @MainActor (AntigravityAdapter, AgentRequest) async throws -> Void
     ) async throws -> ElicitationRunResult {
         let sessionID = "elicitation-session"
-        let promptStarted = AsyncStream<Void>.makeStream()
-        let releasePrompt = AsyncStream<Void>.makeStream()
+        let prompt = RequestPrompt()
         var initializeParams: [String: Any]?
         var written: [[String: Any]] = []
-        let client = AntigravityClient(request: { method, params, _ in
-            switch method {
-            case "initialize":
-                initializeParams = params
-                return ["protocolVersion": 1]
-            case "session/new":
-                return ["sessionId": sessionID]
-            case "session/prompt":
-                promptStarted.continuation.yield(())
-                var signals = releasePrompt.stream.makeAsyncIterator()
-                guard await signals.next() != nil else { throw CancellationError() }
-                return ["stopReason": "end_turn"]
-            default:
-                throw AgentError(.unsupported, "想定外のACPメッセージを受け取った。\(method)")
-            }
-        }, write: { written.append($0) })
+        let client = prompt.makeClient(sessionID: sessionID, onInitialize: { initializeParams = $0 },
+                                       write: { written.append($0) })
         let adapter = AntigravityAdapter(client: client)
-        let timeout = Task {
-            do { try await Task.sleep(for: .seconds(10)) } catch { return }
-            releasePrompt.continuation.finish()
-            adapter.close()
-        }
-        defer {
-            timeout.cancel()
-            promptStarted.continuation.finish()
-            releasePrompt.continuation.finish()
-            adapter.close()
-        }
-
-        try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
-        try await adapter.send([.text("設計方針を相談して")])
-
-        var started = promptStarted.stream.makeAsyncIterator()
-        try #require(await started.next() != nil)
+        defer { prompt.close(adapter) }
+        try await prompt.start(adapter, text: "設計方針を相談して")
 
         try client.receive(try elicitationRequestLine(id: rpcID, sessionID: sessionID))
-        if written.contains(where: { $0["error"] != nil }) { releasePrompt.continuation.yield(()) }
+        if written.contains(where: { $0["error"] != nil }) { prompt.release() }
 
         var requestID: String?
         var resolvedRequest: AgentRequest?
@@ -511,7 +449,7 @@ struct AntigravityRequestTests {
             case .output(.request(let request)) where request.outcome == nil:
                 requestID = request.id
                 try await onRequest(adapter, request)
-                releasePrompt.continuation.yield(())
+                prompt.release()
             case .output(.request(let request)) where request.outcome != nil:
                 resolvedRequest = request
             case .completed:
@@ -581,5 +519,60 @@ struct AntigravityRequestTests {
 
     private func jsonLine(_ object: [String: Any]) throws -> Data {
         try JSONSerialization.data(withJSONObject: object)
+    }
+}
+
+@MainActor
+private final class RequestPrompt {
+    private let started = AsyncStream<Void>.makeStream()
+    private let released = AsyncStream<Void>.makeStream()
+    private var timeout: Task<Void, Never>?
+
+    func makeClient(
+        sessionID: String,
+        onInitialize: @escaping @MainActor ([String: Any]) -> Void = { _ in },
+        write: @escaping @MainActor ([String: Any]) -> Void
+    ) -> AntigravityClient {
+        AntigravityClient(request: { [started, released] method, params, _ in
+            switch method {
+            case "initialize":
+                onInitialize(params)
+                return ["protocolVersion": 1]
+            case "session/new":
+                return ["sessionId": sessionID]
+            case "session/prompt":
+                started.continuation.yield(())
+                var signals = released.stream.makeAsyncIterator()
+                guard await signals.next() != nil else { throw CancellationError() }
+                return ["stopReason": "end_turn"]
+            default:
+                throw AgentError(.unsupported, "想定外のACPメッセージを受け取った。\(method)")
+            }
+        }, write: write)
+    }
+
+    func start(_ adapter: AntigravityAdapter, text: String) async throws {
+        timeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            self?.close(adapter)
+        }
+        try await adapter.connect(directory: FileManager.default.currentDirectoryPath)
+        try await adapter.send([.text(text)])
+
+        var signals = started.stream.makeAsyncIterator()
+        try #require(await signals.next() != nil, "プロンプト開始の通知が届かなかった")
+    }
+
+    func release() {
+        released.continuation.yield(())
+    }
+
+    func close(_ adapter: AntigravityAdapter) {
+        guard let timeout else { return }
+        self.timeout = nil
+        timeout.cancel()
+        started.continuation.finish()
+        released.continuation.finish()
+        adapter.close()
     }
 }

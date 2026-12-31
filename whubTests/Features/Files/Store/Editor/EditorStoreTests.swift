@@ -760,9 +760,7 @@ struct EditorStoreTests {
     let first: RemoteHost
     let second: RemoteHost
     init() throws {
-        container = try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
-                                       configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-        container.mainContext.autosaveEnabled = false
+        container = try testModelContainer()
         let hosts = HostStore(context: container.mainContext)
         first = try hosts.addRemote(name: "one", basePath: "/same", hostname: "unused", user: "test", identityFile: "")
         second = try hosts.addRemote(name: "two", basePath: "/same", hostname: "unused", user: "test", identityFile: "")
