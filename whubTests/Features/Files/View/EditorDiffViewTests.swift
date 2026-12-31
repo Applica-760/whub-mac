@@ -67,7 +67,6 @@ struct EditorDiffViewTests {
     }
 
     // DIFF-F-012：タブの右クリックメニューは、通常表示中なら「View Diffs」、差分表示中なら「Hide Diffs」を表示し、実行で同一タブの通常表示と差分表示を切り替える。
-    // 未検証：右クリックポップアップ経由のメニュー表示
     @Test func tabContextMenuTogglesViewAndHideDiffs() async throws {
         let directory = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

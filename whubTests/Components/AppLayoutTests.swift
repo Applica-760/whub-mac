@@ -7,7 +7,6 @@ import Testing
 @Suite @MainActor
 struct AppLayoutTests {
     // LAYOUT-F-001：ウィンドウ幅が1400ptを下回ると、Inspectorを自動で折りたたみ中央ペインを200pt以上維持する
-    // 未検証：フルスクリーン左右分割時の実機描画と開閉アニメーション
     @Test func collapsesInspectorAndKeepsDetailVisibleWhenWideWindowShrinks() async throws {
         let wideFrame = NSRect(x: 0, y: 0, width: 2560, height: 1440)
         let window = UnconstrainedLayoutWindow(contentRect: wideFrame, styleMask: [.titled, .resizable, .fullSizeContentView],

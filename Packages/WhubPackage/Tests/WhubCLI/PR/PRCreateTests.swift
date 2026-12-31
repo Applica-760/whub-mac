@@ -164,7 +164,6 @@ import Testing
 
     // PR-F-010：マージコンフリクトの警告（`warning:`）を標準エラーに、PR の URL を標準出力に出して `exit 0`。
     // - 前提：PR 作成・更新直後に取得した GitHub の `mergeable` が `CONFLICTING` である。
-    // 未検証：標準エラー・標準出力への振り分けと `exit 0`（WhubCLIIntegrationTests で検証）。
     @Test(arguments: [false, true])
     func returnsConflictWarningAndURLWhenPRIsConflicting(_ updatingExistingPR: Bool) async throws {
         let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)

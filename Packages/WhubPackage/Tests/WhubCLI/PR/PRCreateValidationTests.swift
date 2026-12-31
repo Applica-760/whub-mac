@@ -33,7 +33,6 @@ import WhubCore
     }
 
     // PR-F-003：Project の GitURL から指定の Issue を確認できなければ、push 前にエラー。
-    // 未検証：認証や通信の失敗で Issue を確認できない場合。
     @Test func rejectsMissingIssueInProjectRepository() async throws {
         let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }

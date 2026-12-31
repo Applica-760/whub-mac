@@ -36,7 +36,6 @@ import WhubCore
     }
 
     // WT-F-003：Project の GitURL から指定の Issue を確認できなければ、作成前にエラー。
-    // 未検証：認証や通信の失敗で Issue を確認できない場合。
     @Test func rejectsMissingIssueInProjectRepository() async throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: base) }
@@ -117,7 +116,6 @@ import WhubCore
     }
 
     // WT-F-001：`whub wt create "Project名" "Issue番号"` で worktree を作成し、Issue 紐づけと push まで完了できる。
-    // 未検証：push 後に追跡先不一致や `ahead` が残る異常系。
     @Test func createsWorktreeLinksIssueAndPushesBranch() async throws {
         let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }

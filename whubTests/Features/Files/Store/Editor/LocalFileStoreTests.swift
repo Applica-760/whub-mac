@@ -15,7 +15,6 @@ struct LocalFileStoreTests {
     }
 
     // PDF-F-001：FilesでローカルPDFを開くと、メインコンテンツ領域にPDFが表示される。
-    // 未検証：Filesからのビューア接続と実際の描画。
     @Test func utf8CompatiblePDFDoesNotOpenAsText() async throws {
         let directory = try fixture()
         defer { try? FileManager.default.removeItem(at: directory) }

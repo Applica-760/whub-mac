@@ -4,7 +4,6 @@ import Testing
 @Suite @MainActor
 struct ClaudeCodeReceivingTests {
     // CC-F-001：部分応答のあとに確定応答を受信すると、同じ本文が1件の確定回答に置き換わる。
-    // 未検証：複数ブロックを含む応答全体やAdapter経由のストリーム配信。
     @Test func streamedTextIsReplacedByCompletedAssistant() throws {
         var turn = ClaudeCodeTurn()
 

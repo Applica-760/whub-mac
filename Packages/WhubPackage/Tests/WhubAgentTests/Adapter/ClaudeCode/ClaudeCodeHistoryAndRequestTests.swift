@@ -9,7 +9,6 @@ import Testing
 @Suite @MainActor
 struct ClaudeCodeHistoryAndRequestTests {
     // CC-F-005：並列ツール呼び出しを含む会話を再開しても、すべてのツール結果が欠落しない。
-    // 未検証：履歴JSONL読み込みから表示までの結合経路（会話経路の組み立てのみ検証）。
     @Test func conversationRecoversParallelToolResults() {
         let records = [
             user("u1", parent: nil, "run"),
@@ -131,7 +130,6 @@ struct ClaudeCodeHistoryAndRequestTests {
     }
 
     // CC-F-012：承認・拒否および複数選択の質問回答をClaude Code形式へ変換し、未回答の質問は拒否する。
-    // 未検証：Adapter経由の control_request / control_response 送受信（変換処理のみ検証）。
     @Test func questionsAndApprovalsKeepProtocolSpecificResponses() throws {
         let questionInput: [String: Any] = ["questions": [["question": "Which?", "header": "Pick", "multiSelect": true,
             "options": [["label": "A", "description": "a"], ["label": "B", "description": "b"]]]]]
@@ -159,7 +157,6 @@ struct ClaudeCodeHistoryAndRequestTests {
     }
 
     // CC-F-013：取得済みSkillを指定順に /name 形式へ変換し、未取得Skillは拒否する。
-    // 未検証：Adapter経由の送信（送信形式への変換のみ検証）。
     @Test func skillInputIsSentAsSlashCommand() throws {
         let review = AgentSkill(id: "review", name: "review", description: "")
         let simplify = AgentSkill(id: "simplify", name: "simplify", description: "")

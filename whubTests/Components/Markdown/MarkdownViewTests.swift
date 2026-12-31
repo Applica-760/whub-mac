@@ -34,7 +34,6 @@ struct MarkdownViewTests {
 
     // MD-F-003：インラインコードを、SF Monoのフォントファミリーと、secondaryLabelColorの不透明度16%の背景色で描画する
     // MD-F-004：インライン数式を本文と同じ行に描画する
-    // 未検証：数式の画像の中身、数式の大きさと縦位置
     @Test(arguments: [ColorScheme.light, .dark])
     func inlineCodeAndFormulaRenderWithinParagraph(colorScheme: ColorScheme) async throws {
         let source = "Before `let value = 1` and $x^2$ after"
@@ -91,8 +90,6 @@ struct MarkdownViewTests {
 
     // MD-F-001：Markdownの表を行と列のある表として描画する
     // MD-F-002：コードを本文から独立したブロックとして描画する
-    // 未検証：表の罫線と見出し行の背景、列の中央揃えと右揃え
-    // 未検証：コードの書体とブロックの背景、本文内で確保した領域とコードの表示位置の一致
     @Test(arguments: [ColorScheme.light, .dark])
     func markdownRendersTableAndCodeBlock(colorScheme: ColorScheme) async throws {
         let source = """

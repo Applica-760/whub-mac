@@ -7,11 +7,9 @@ import WhubCore
 @testable import WhubAgent
 @testable import whub
 
-// #### TAB-F-011：AgentBookの最後のタブを新規タブに置き換える
-// - 前提：AgentBookタブが1枚ある
-// - 操作：CmdWを押す
-// - 期待結果：元のタブが閉じ、新しい会話のタブ1枚に置き換わる。新規タブの入力欄へフォーカスが移る
-// - 対応テスト：`AgentBookViewTests.commandWConfirmsCloseAndFocusesRemainingAgentTab()`、`AgentBookStoreTests.newConversationReplacesOnlyItsOwnStateAndLastTabRemains()`（CmdW後の既存確認ダイアログを承認し、新規会話1枚への置換・入力欄フォーカス・文字入力を検証。Store単独でも最後のタブの置換を検証。接続はテスト用Adapter）
+// TAB-F-011：最後のタブでCmd＋Wを押して閉じる操作を承認すると、新しい会話が1枚開き、入力欄にフォーカスが移る。
+// - 対応テスト：commandWConfirmsCloseAndFocusesRemainingAgentTab、AgentBookStoreTests.newConversationReplacesOnlyItsOwnStateAndLastTabRemains
+// - 接続にはテスト用Adapterを使う。
 @Suite(.serialized) @MainActor
 struct AgentBookViewTests {
     @Test func textLinkUsesAgentBookHandler() throws {
@@ -46,11 +44,6 @@ struct AgentBookViewTests {
         #expect(label("Claude Sonnet") == "Claude Sonnet")
     }
 
-    // #### TAB-F-005：AgentBookの切替先の入力欄へフォーカスを移す
-    // - 前提：複数のAgentBookタブがある
-    // - 操作：別のタブを選択する
-    // - 期待結果：切替先の入力欄へフォーカスが移り、文字を入力できる
-    // - 対応テスト：`AgentBookViewTests.numberShortcutsSwitchInputAndRetainAgentSessions()`（切替先の入力欄へのフォーカスと文字入力を検証。接続はテスト用Adapter）
     @Test func numberShortcutsSwitchInputAndRetainAgentSessions() async throws {
         let database = try AgentBookTestHelpers.workspaceContainer()
         var backends: [TestAgentSession] = []
@@ -94,6 +87,7 @@ struct AgentBookViewTests {
                 timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: key,
                 charactersIgnoringModifiers: key, isARepeat: false, keyCode: UInt16(keyCode)))
             #expect(host.performKeyEquivalent(with: event))
+            // TAB-F-005：切替先のAgentBookの入力欄にフォーカスが移り、文字を入力できる。
             try await waitUntil {
                 host.layoutSubtreeIfNeeded()
                 return book.selectedTab === tabs[index] && tabs[index].store.isConnected

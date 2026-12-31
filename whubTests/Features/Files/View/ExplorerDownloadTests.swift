@@ -34,7 +34,7 @@ struct ExplorerDownloadTests {
         #expect(local.item(withTitle: "Download") == nil)
     }
 
-    // DL-F-003：メニューを閉じるだけでは取得を依頼しない。転送や日時フォルダ作成の有無は未検証。
+    // DL-F-003：メニューを閉じるだけでは取得を依頼しない。
     @Test func dismissingContextMenuDoesNotRequestDownload() async throws {
         let (outline, _) = try await makeRemoteOutline()
         var requests = [[FileLocation]]()

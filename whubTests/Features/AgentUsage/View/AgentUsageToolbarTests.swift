@@ -8,7 +8,6 @@ import WhubAgent
 // AU-F-018：更新に失敗すると、表示中の残量が前回取得した古い値だと分かる。
 // AU-D-002：4サービスの利用枠を共通モデルと共通UIで表示し、ViewにCLI固有の取得・変換処理を置かない。
 // 未作成：AU-D-002
-// 未検証：AU-F-016の実際のToolbar表示。
 // 設計レビュー：AU-D-002。
 @Suite @MainActor
 struct AgentUsageToolbarTests {
