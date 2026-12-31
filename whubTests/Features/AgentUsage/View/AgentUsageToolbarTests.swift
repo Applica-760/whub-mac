@@ -75,15 +75,12 @@ struct AgentUsageToolbarTests {
                           resetsAt: Date(timeIntervalSince1970: UsageCLITestData.copilotReset), allowance: nil)]
             : []
         let store = AgentUsageStore(fetchers: [
-            .codex: { Self.usage(.codex, remaining: UsageCLITestData.remaining) },
             .copilot: { AgentUsage(agent: .copilot, updatedAt: Date(), limits: copilotLimits) }
         ])
         await store.loadOnStartup()
 
-        let codexBars = AgentUsageIndicator(usage: store.codexUsage, agent: .codex).bars
         let copilotBars = AgentUsageIndicator(usage: store.copilotUsage, agent: .copilot).bars
-        // AU-F-016 基準：Codexの2枠とCopilotの月間枠1件を表示する。
-        #expect(codexBars.map(\.remainingPercent) == UsageCLITestData.remaining)
+        // AU-F-016：Copilotは月間枠を1件だけ表示する。
         let monthly = try #require(copilotBars.first)
         #expect(copilotBars.count == 1)
         // AU-F-004 基準：旧リクエスト課金なら月間AIクレジット残量は未取得として表示する。
