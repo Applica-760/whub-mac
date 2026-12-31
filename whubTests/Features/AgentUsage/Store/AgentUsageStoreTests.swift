@@ -91,7 +91,7 @@ struct AgentUsageStoreTests {
             sleepUntil: clock.sleep
         )
         await store.loadOnStartup()
-        try #require(AgentUsageIndicator(usage: store.codexUsage).bars.map(\.remainingPercent) == UsageCLITestData.remaining)
+        try #require(Self.codexRemaining(store.codexUsage) == UsageCLITestData.remaining)
 
         // AU-F-014 基準：5分経過しても、取得は起動時の1回ずつに留まる。
         try #require(await testEventually { clock.nextWake == reset })
@@ -102,7 +102,7 @@ struct AgentUsageStoreTests {
         // AU-F-012 基準：リセット時刻にCodexだけを再取得し、残量が100%に戻る。
         clock.advance(to: reset)
         try #require(await testEventually {
-            AgentUsageIndicator(usage: store.codexUsage).bars.map(\.remainingPercent) == [100, 60]
+            Self.codexRemaining(store.codexUsage) == [100, 60]
         })
         #expect(codexRequests == 2)
         #expect(claudeRequests == 1)
@@ -141,10 +141,10 @@ struct AgentUsageStoreTests {
             case .failed: backend.emit(.failed("fixture failure"))
             case .running: Issue.record("Expected a terminal state")
             }
-            // AU-F-008・010・011 基準：各終了後に1回取得し、表示する残量が更新される。
+            // AU-F-008・010・011：各終了後に1回取得し、5時間枠と週間枠の残量が更新される。
             try #require(await testEventually { usage.codexUsage != previous })
             #expect(requests == expectedCount)
-            #expect(AgentUsageIndicator(usage: usage.codexUsage).bars.map(\.remainingPercent) == UsageCLITestData.remaining)
+            #expect(Self.codexRemaining(usage.codexUsage) == UsageCLITestData.remaining)
         }
     }
 
@@ -206,6 +206,12 @@ struct AgentUsageStoreTests {
         backend.emit(.completed)
         try #require(await testEventually { tab.store.exchanges.last?.status == .completed })
         try #require(await testEventually { !usage.isCodexUsageStale })
+    }
+
+    private static func codexRemaining(_ usage: AgentUsage?) -> [Double?] {
+        [UsageLimit.Period.fiveHours, .weekly].map { period in
+            usage?.limits.first { $0.period == period }?.remainingPercent
+        }
     }
 
     private static func usage(
