@@ -8,29 +8,15 @@ import WhubClient
 @testable import WhubAgent
 @testable import whub
 
-// ## 機能要件
-//
-// ### 選択とフォーカス
-//
-// #### TAB-F-001：Cmd＋数字でタブを選択する
-// - 前提：対象Featureがアクティブで、指定番号のタブがある
-// - 操作：Cmd＋1〜9のいずれかを押す
-// - 期待結果：表示順で該当する番号のタブが選択される
-// - 対応テスト：`EditorViewTests.tabShortcutsPreserveEditorStateAndCloseSelectedTabs()`、`TerminalViewTests.numberKeysSwitchTerminalFocusAndRetainSessions()`、`AgentBookViewTests.numberShortcutsSwitchInputAndRetainAgentSessions()`（各FeatureのCmd＋1〜9と表示順に対応する選択を検証。AgentBookは実際のメニュー内容Viewへキーイベントを送り、アプリ全体のメニューバーへの接続は含めない）
-//
-// ### CmdWで閉じる
-//
-// #### TAB-F-007：複数あるタブから選択中のタブを閉じる
-// - 前提：対象Featureにタブが2枚以上あり、そのうち1枚を選択している
-// - 操作：CmdWを押す
-// - 期待結果：選択中のタブが閉じ、残ったタブが選択される。他のタブの状態は保持する
-// - 対応テスト：`EditorViewTests.tabShortcutsPreserveEditorStateAndCloseSelectedTabs()`、`TerminalViewTests.commandWClosesSelectedTerminalTabAndFocusesReplacement()`、`AgentBookViewTests.commandWConfirmsCloseAndFocusesRemainingAgentTab()`（各FeatureでCmdWによる選択中タブの除去、残ったタブの選択と状態保持を検証。AgentBookでは既存の確認ダイアログを承認する。FileEditorは閉じる対象に未保存変更がない場合）
-//
-// #### TAB-F-008：FileEditorの最後のタブを閉じる
-// - 前提：FileEditorタブが1枚ある
-// - 操作：CmdWを押す
-// - 期待結果：そのタブが閉じ、FileEditorのタブが0枚になる
-// - 対応テスト：`EditorViewTests.tabShortcutsPreserveEditorStateAndCloseSelectedTabs()`、`EditorStoreTests.localEditingAndTabs()`（ViewのCmdWとStoreのcloseそれぞれで最後のタブが0枚になることを検証。保存済みファイルを使用し、未保存変更の確認ダイアログは含まない）
+// TAB-F-001：Cmd＋1〜9で、アクティブなペインの表示順に対応するタブを選択できる。
+// - 対応テスト：tabShortcutsPreserveEditorStateAndCloseSelectedTabs、TerminalViewTests.numberKeysSwitchTerminalFocusAndRetainSessions、
+//   AgentBookViewTests.numberShortcutsSwitchInputAndRetainAgentSessions
+// TAB-F-007：複数タブでCmd＋Wを押すと選択中のタブだけが閉じ、残ったタブは状態を保って選択される。
+// - 前提：FileEditorは保存済みのファイルを閉じ、AgentBookは確認ダイアログで承認する。
+// - 対応テスト：tabShortcutsPreserveEditorStateAndCloseSelectedTabs、TerminalViewTests.commandWClosesSelectedTerminalTabAndFocusesReplacement、
+//   AgentBookViewTests.commandWConfirmsCloseAndFocusesRemainingAgentTab
+// TAB-F-008：FileEditorで最後の保存済みタブをCmd＋Wで閉じると、タブが0枚になる。
+// - 対応テスト：tabShortcutsPreserveEditorStateAndCloseSelectedTabs、EditorStoreTests.localEditingAndTabs
 @Suite @MainActor
 struct EditorViewTests {
     @Test func workspaceEditorFollowsFileSelectionAfterProjectSwitch() async throws {
@@ -89,11 +75,6 @@ struct EditorViewTests {
         withExtendedLifetime(host) {}
     }
 
-    // #### TAB-F-002：FileEditorの切替先へ入力フォーカスを移す
-    // - 前提：複数のFileEditorタブがあり、切替先に編集可能な本文がある
-    // - 操作：別のタブを選択する
-    // - 期待結果：切替先の本文に入力フォーカスが移り、そのカーソル位置から編集できる
-    // - 対応テスト：`EditorViewTests.tabShortcutsPreserveEditorStateAndCloseSelectedTabs()`（同一FileEditor内のタブをキー操作で切り替え、切替先の入力フォーカス・カーソル位置・文字入力を検証）
     @Test func tabShortcutsPreserveEditorStateAndCloseSelectedTabs() async throws {
         let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -127,6 +108,7 @@ struct EditorViewTests {
 
         for (index, keyCode) in [18, 19, 20, 21, 23, 22, 26, 28, 25].enumerated() {
             try sendCommandKey(String(index + 1), code: UInt16(keyCode), to: window)
+            // TAB-F-002：切替先の本文にフォーカスが移り、保持したカーソル位置から編集できる。
             try await waitUntil {
                 host.layoutSubtreeIfNeeded()
                 return store.selectedTab == locations[index]

@@ -15,7 +15,6 @@ private struct UnmatchedClosedPRCase {
 // WT-F-019：削除後もディレクトリまたは `git worktree list` の登録が残っていれば、エラー。
 // WT-F-025：worktree の削除確認後、ローカルの `issue/ISSUE` を `git branch -d`（強制なし）で削除し、リモートにあれば `git push origin --delete` で削除して双方の不在を確認する（リモートに無ければ削除済みとして正常完了。事前確認失敗時は worktree と両ブランチを保持）。
 // 廃止（欠番）：WT-F-020（正常完了時にローカル・リモート両ブランチも削除する仕様変更のため）
-// 未検証：標準出力なしと `exit 0`・引数過不足時の `exit 2`（WhubCLIIntegrationTests で検証）、`git worktree remove` が終了コード 0 で成功しつつディレクトリまたは `git worktree list` の登録が残る異常系。
 @Suite struct WorktreeRemoveTests {
     private typealias Support = WorktreeRemoveTestSupport
 

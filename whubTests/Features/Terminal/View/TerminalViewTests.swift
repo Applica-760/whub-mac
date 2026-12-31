@@ -103,11 +103,6 @@ struct TerminalViewTests {
         #expect(window.firstResponder === other)
     }
 
-    // #### TAB-F-003：Terminalの切替先へ入力フォーカスを移す
-    // - 前提：複数のTerminalタブがある
-    // - 操作：別のタブを選択する
-    // - 期待結果：切替先のTerminalへ入力フォーカスが移り、文字を入力できる
-    // - 対応テスト：`TerminalViewTests.numberKeysSwitchTerminalFocusAndRetainSessions()`（同一Terminal内でタブを切り替え、切替先の入力フォーカスと文字入力を検証。子プロセスを起動しないTerminalを使用）
     @Test func numberKeysSwitchTerminalFocusAndRetainSessions() async throws {
         let database = try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
@@ -133,6 +128,7 @@ struct TerminalViewTests {
 
         for (index, keyCode) in [18, 19, 20, 21, 23, 22, 26, 28, 25].enumerated() {
             try sendCommandKey(String(index + 1), code: UInt16(keyCode), to: window)
+            // TAB-F-003：切替先のTerminalにフォーカスが移り、文字を入力できる。
             try await waitUntil {
                 host.layoutSubtreeIfNeeded()
                 return store.selectedSession === sessions[index] && window.firstResponder === sessions[index].terminal
@@ -161,11 +157,6 @@ struct TerminalViewTests {
         #expect((sessions[8].terminal as? TerminalInputProbe)?.received == "8")
     }
 
-    // #### TAB-F-010：Terminalの最後のタブを新規タブに置き換える
-    // - 前提：Terminalタブが1枚ある
-    // - 操作：CmdWを押す
-    // - 期待結果：元のタブが閉じ、新しいTerminalセッションのタブ1枚に置き換わる。新規タブへ入力フォーカスが移る
-    // - 対応テスト：`TerminalViewTests.commandWClosesSelectedTerminalTabAndFocusesReplacement()`（表示ViewへCmdWを送信し、元のタブの除去、新しいセッション・Terminal Viewを持つ1枚への置換、入力フォーカスと文字入力を検証。テストでは子プロセスを起動しないTerminalを注入するため、実シェルの起動・終了と実行中コマンドの終了確認ダイアログは未検証）
     @Test(arguments: [1, 2])
     func commandWClosesSelectedTerminalTabAndFocusesReplacement(tabCount: Int) async throws {
         let database = try ModelContainer(for: Host.self, LocalHost.self, RemoteHost.self, Project.self,
@@ -202,6 +193,7 @@ struct TerminalViewTests {
         let selected = try #require(store.selectedSession)
         let input = try #require(selected.terminal as? TerminalInputProbe)
         if tabCount == 1 {
+            // TAB-F-010：最後のタブをCmd＋Wで閉じると、新しいセッションのタブが1枚開き、すぐに入力できる。
             #expect(created.count == 2)
             #expect(input !== closing.terminal && input.received.isEmpty)
         } else {

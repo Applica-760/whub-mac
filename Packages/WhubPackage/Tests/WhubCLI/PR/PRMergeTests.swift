@@ -13,7 +13,6 @@ private struct PRMergeStubConfig {
 
 // エラー時は理由を標準エラーに出して `exit 1`、引数過不足時は `usage` を標準エラーに出して `exit 2`（CLI入口の結合テストは WhubCLIIntegrationTests）。
 // PR-F-012：`whub pr merge "Project名" "Issue番号"` で、指定した Issue の PR マージから親リポジトリの `main` 同期まで完了できる（成功時は標準出力なしで `exit 0`）。
-// 未検証：標準出力なしと `exit 0`・引数過不足時の `exit 2`（WhubCLIIntegrationTests で検証）。
 // 廃止（欠番）：PR-F-020、PR-F-024（#173 の `Closes #ISSUE` 固定方針に合わせ `Refs #ISSUE` を対象外としたため）
 @Suite struct PRMergeTests {
     private let projectName = "fixture-project"

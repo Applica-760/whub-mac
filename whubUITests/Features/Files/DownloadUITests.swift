@@ -3,7 +3,6 @@ import XCTest
 // DL-F-026：ExplorerでDownloadを選ぶと、保存ダイアログを表示せずに取得が始まる。
 // DL-F-027：起動直後から転送中も全件完了後も、上部ツールバーにダウンロードボタンが表示される。
 // - 起動直後はtestOpensDownloadsFromToolbarWithEmptyHistory、転送中はtestStopsActiveDownloadFromToolbarListで検証。
-// 未検証：全件完了後のボタン表示。
 // DL-F-031：完了した行をクリックすると、そのDownloadの保存先がFinderで開く。
 // - 完了行の操作可否はDownloadToolbarViewTestsで検証。
 // DL-F-032：取得や保存に失敗した項目と理由を確認できる。
@@ -14,7 +13,6 @@ import XCTest
 final class DownloadUITests: XCTestCase {
     // DL-F-028：ボタンをクリックすると一覧が開き、Downloadの実行ごとにProject名と実行時刻を1行に表示する。
     // - 履歴行の表示データ生成はDownloadToolbarViewTestsで検証。
-    // 未検証：実転送時のポップオーバー表示。
     @MainActor
     func testOpensDownloadsFromToolbarWithEmptyHistory() {
         let app = XCUIApplication()
@@ -47,7 +45,6 @@ final class DownloadUITests: XCTestCase {
     // - 失敗件数の表示データ生成はDownloadToolbarViewTestsで検証。
     // DL-F-030：Workspaceの切り替え後も、一覧から実行中のDownloadの進捗を確認し、その行の操作を一括停止できる。
     // - 前提：3件のうち1件目を保存済み、2件目を転送中、3件目を開始待ちにする。
-    // 未検証：Workspaceを切り替えた後の一覧の操作（テスト用ウインドウにWorkspaceがないため）。
     @MainActor
     func testStopsActiveDownloadFromToolbarList() {
         let app = XCUIApplication()

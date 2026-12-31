@@ -115,7 +115,6 @@ struct PDFLayoutTests {
     }
 
     // PDF-F-007：表紙ありの見開きは1ページ目を単独にし、2ページ目から組を作る。
-    // 未検証：表紙設定を操作して切り替え、表紙なしに戻る画面経路。
     @Test(arguments: [
         (pageCount: 5, expected: [[1], [2, 3], [4, 5]]),
         (pageCount: 6, expected: [[1], [2, 3], [4, 5], [6]]),

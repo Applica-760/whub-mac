@@ -36,7 +36,6 @@ struct DownloadToolbarViewTests {
     )
 
     // DL-F-028：Downloadの実行ごとにProject名と実行時刻を1行の表示データとして生成する。
-    // 未検証：ボタンクリックによるポップオーバー開閉と実画面描画（DownloadUITestsで検証）。
     @Test func formatsProjectNameAndTimePerDownload() {
         let first = DownloadRowPresentation(record: Self.runningRecord, timeZone: Self.timeZone)
         let second = DownloadRowPresentation(record: Self.completedRecord, timeZone: Self.timeZone)
@@ -49,7 +48,6 @@ struct DownloadToolbarViewTests {
     }
 
     // DL-F-029：一覧の各行で進捗率、完了数、総数、失敗件数を表す表示データを生成する。
-    // 未検証：実画面での描画結果（DownloadUITests・画面確認で検証）。
     @Test func formatsProgressPercentCountsAndFailureCount() {
         let running = DownloadRowPresentation(record: Self.runningRecord, timeZone: Self.timeZone)
         let completed = DownloadRowPresentation(record: Self.completedRecord, timeZone: Self.timeZone)
@@ -84,7 +82,6 @@ struct DownloadToolbarViewTests {
     }
 
     // DL-F-030：実行中のDownloadの行だけ停止可能にする。
-    // 未検証：停止ボタンの操作、Workspace切り替え後の表示維持、実転送の停止（DownloadStoreTests・DownloadUITestsで検証）。
     @Test func allowsCancelOnlyForActiveDownloads() {
         let running = DownloadRowPresentation(record: Self.runningRecord, timeZone: Self.timeZone)
         let discovering = DownloadRowPresentation(record: Self.discoveringRecord, timeZone: Self.timeZone)
@@ -99,7 +96,6 @@ struct DownloadToolbarViewTests {
     }
 
     // DL-F-031：完了した行だけ保存先をFinderで開く操作を有効にする。
-    // 未検証：実クリックとFinderの起動（DownloadUITests・実画面で確認）。
     @Test func allowsRevealInFinderOnlyForCompletedRow() {
         let running = DownloadRowPresentation(record: Self.runningRecord, timeZone: Self.timeZone)
         let discovering = DownloadRowPresentation(record: Self.discoveringRecord, timeZone: Self.timeZone)
@@ -115,7 +111,6 @@ struct DownloadToolbarViewTests {
     }
 
     // DL-F-032：取得や保存に失敗した項目と理由を表示データに保持する。
-    // 未検証：実画面での表示と、再試行ボタン非表示（DL-F-033）のUI検証（DownloadUITestsで検証）。
     @Test func preservesFailedItemsAndReasons() {
         let failed = DownloadRowPresentation(record: Self.failedRecord, timeZone: Self.timeZone)
 

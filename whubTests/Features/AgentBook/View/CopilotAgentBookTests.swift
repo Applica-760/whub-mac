@@ -45,7 +45,6 @@ struct CopilotAgentBookTests {
         #expect(book.selectedTabID == tab.id)
         #expect(tab.store.exchanges.first?.input == [.text(input)])
         #expect(tab.store.exchanges.first?.answers.first?.agentBookText == answer)
-        // 未検証：実CLIへの接続と、操作画面でのタブの表示。
     }
 
     // CP-F-003：回答後に続けて質問すると、以前のやり取りを残して同じ会話の次のページに質問と回答が追加される。

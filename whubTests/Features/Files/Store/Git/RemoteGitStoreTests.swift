@@ -7,7 +7,6 @@ import WhubGit
 @testable import WhubCore
 @testable import whub
 
-// # リモートGit Storeの要求仕様
 @Suite(.serialized) @MainActor
 struct RemoteGitStoreTests {
     @Test(arguments: [false, true])
@@ -86,6 +85,7 @@ struct RemoteGitStoreTests {
         try await eventually { fixture.store.diffs["file.txt"] != nil && fixture.store.changes.first != nil && GitProtocol.state.waitCount > 0 }
         fixture.store.setUsage(id: list, listVisible: false, visibleDiffPaths: [])
         GitProtocol.state.change(to: "after")
+        // RGITSTORE-F-001：変更通知が届くと、変更一覧と表示中のファイル差分が最新の内容に更新される。
         try await eventually { fixture.store.diffs["file.txt"]?.content.after == "after" }
         #expect(GitProtocol.state.startCount == 1)
         fixture.store.setUsage(id: diff, listVisible: false, visibleDiffPaths: [])
@@ -93,11 +93,6 @@ struct RemoteGitStoreTests {
         await fixture.close()
     }
 
-    // ## RGITSTORE-F-001：通知を受けて表示中の差分を更新する
-    // - 前提：Hostが接続され、変更一覧とファイル差分を表示している。
-    // - 操作：リモートから変更通知が届く。
-    // - 期待結果：変更一覧と表示中の差分を再取得し、最新の結果を保持する。
-    // - 対応テスト：`RemoteGitStoreTests.refreshesChangesAndVisibleDiffOnNotification()`
     @Test func refreshesChangesAndVisibleDiffOnNotification() async throws {
         let fixture = try RemoteGitFixture()
         defer { fixture.store.stop() }
@@ -112,11 +107,6 @@ struct RemoteGitStoreTests {
         await fixture.close()
     }
 
-    // ## RGITSTORE-F-002：Host切断中は監視を停止し再接続時に再取得する
-    // - 前提：Hostが接続され、リモートGitを監視している。
-    // - 操作：Hostを切断し、再び接続する。
-    // - 期待結果：切断中は監視と取得を行わず、再接続後に監視を開始して差分を再取得する。
-    // - 対応テスト：`RemoteGitStoreTests.stopsWhileDisconnectedAndReloadsOnReconnect()`
     @Test func stopsWhileDisconnectedAndReloadsOnReconnect() async throws {
         let fixture = try RemoteGitFixture()
         defer { fixture.store.stop() }
@@ -128,6 +118,7 @@ struct RemoteGitStoreTests {
         let count = GitProtocol.state.startCount
         fixture.store.retry()
         try await Task.sleep(for: .milliseconds(100))
+        // RGITSTORE-F-002：ホスト切断中は監視と取得を止め、再接続時に監視を再開して変更一覧を取り直す。
         #expect(GitProtocol.state.startCount == count)
 
         GitProtocol.state.setValue("after")
@@ -137,11 +128,6 @@ struct RemoteGitStoreTests {
         await fixture.close()
     }
 
-    // ## RGITSTORE-F-003：古い接続の取得結果を反映しない
-    // - 前提：差分取得が進行中である。
-    // - 操作：Hostを切断して再接続した後、古い取得を完了させる。
-    // - 期待結果：古い結果を破棄し、現在の接続で取得した結果だけを保持する。
-    // - 対応テスト：`RemoteGitStoreTests.discardsResultFromPreviousConnection()`
     @Test func discardsResultFromPreviousConnection() async throws {
         let fixture = try RemoteGitFixture()
         defer { fixture.store.stop() }
@@ -157,15 +143,11 @@ struct RemoteGitStoreTests {
         try await eventually { fixture.store.changes.first?.path == "after.txt" }
         GitProtocol.state.releaseHeldChanges()
         try await Task.sleep(for: .milliseconds(100))
+        // RGITSTORE-F-003：再接続後に前の接続の応答が届いても、現在の変更一覧を上書きしない。
         #expect(fixture.store.changes.first?.path == "after.txt")
         await fixture.close()
     }
 
-    // ## RGITSTORE-F-004：Server停止後に監視を再開する
-    // - 前提：Hostが接続され、リモートGitを監視している。
-    // - 操作：Serverが停止し、その後復帰する。
-    // - 期待結果：10秒間隔で再試行し、復帰後に監視と取得を再開する。Host切断後は再試行を停止する。
-    // - 対応テスト：`RemoteGitStoreTests.retriesServerFailureOnlyWhileConnected()`
     @Test func retriesServerFailureOnlyWhileConnected() async throws {
         let fixture = try RemoteGitFixture(retryInterval: .milliseconds(100))
         defer { fixture.store.stop() }
@@ -173,6 +155,8 @@ struct RemoteGitStoreTests {
         fixture.store.setUsage(listVisible: true, visibleDiffPaths: [])
         try await eventually { fixture.store.changes.first?.path == "before.txt" && GitProtocol.state.waitCount > 0 }
         GitProtocol.state.setUnavailable(true)
+        // RGITSTORE-F-004：ホスト接続中だけ再試行し、サーバー復帰後に監視と取得を再開する。
+        // - 再試行間隔は通常の10秒からテスト用に100ミリ秒に短縮する。
         try await eventually { fixture.store.watchError != nil && GitProtocol.state.startCount >= 2 }
         GitProtocol.state.setValue("after")
         GitProtocol.state.setUnavailable(false)
@@ -187,11 +171,6 @@ struct RemoteGitStoreTests {
         await fixture.close()
     }
 
-    // ## RGITSTORE-F-005：監視枠不足は手動で再試行する
-    // - 前提：監視の開始時または実行中に、Serverが監視枠不足を返す。
-    // - 操作：エラーの解消後、手動で再試行する。
-    // - 期待結果：自動再試行は行わず、手動再試行で監視と取得を再開する。
-    // - 対応テスト：`RemoteGitStoreTests.watchLimitRequiresManualRetry()`
     @Test func watchLimitRequiresManualRetry() async throws {
         let fixture = try RemoteGitFixture(retryInterval: .milliseconds(100))
         defer { fixture.store.stop() }
@@ -200,6 +179,7 @@ struct RemoteGitStoreTests {
         fixture.store.setUsage(listVisible: true, visibleDiffPaths: [])
         try await eventually { fixture.store.watchError != nil }
         try await Task.sleep(for: .milliseconds(250))
+        // RGITSTORE-F-005：監視枠が足りないときは自動で再試行せず、枠が空いた後の手動再試行で監視と取得を再開する。
         #expect(GitProtocol.state.startCount == 1)
         GitProtocol.state.setLimitReached(false)
         fixture.store.retry()

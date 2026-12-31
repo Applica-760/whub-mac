@@ -12,14 +12,9 @@ import Glibc
 import Darwin
 #endif
 
-// # リモート Git 差分取得
-//
-// WhubServer は WhubGit を利用し、HEAD と保存済み作業ツリーを比較する。
-//
-// ## GITWATCH-F-005：Gitの無視対象を監視から除外する
-// - Gitのignore設定で無視され、追跡済みファイルを含まないディレクトリは監視しない。
-// - Gitの管理ディレクトリ直下のobjectsを除き、管理情報とindexまたはHEADにあるファイルの監視を維持する。
-// - 対応テスト：GitAPITests.ignoresUntrackedDirectoriesButWatchesTrackedFiles()、GitAPITests.batchesIgnoreRules()
+// GITWATCH-F-005：Gitの無視対象でもindexかHEADにあるファイルは監視し、追跡ファイルのない無視対象ディレクトリは除く。
+// - Git管理ディレクトリでは直下のobjectsを除いて管理情報を監視する。
+// - 対応テスト：ignoresUntrackedDirectoriesButWatchesTrackedFiles、batchesIgnoreRules
 @Suite struct GitAPITests {
     @Test func clientReportsWatchFailure() async throws {
         let router = Router<BasicRequestContext>()
@@ -113,11 +108,6 @@ import Darwin
         }
     }
 
-    // ## GITWATCH-F-007：監視エラーを通知する
-    // - inotifyの監視登録がENOSPCで失敗した場合は、開始時・監視中とも503と`watch_limit_reached`を返す。
-    // - その他の監視失敗は503と`watch_failed`、期限切れの監視IDは410と`watch_expired`を返す。
-    // - 応答本文は共通の`error.code`と`error.message`を持つJSONとする。
-    // - 対応テスト：GitAPITests.reportsWatchErrors()
     @Test func reportsWatchErrors() async throws {
         let limit = LinuxFileWatcher.SystemError(operation: "inotify_add_watch", code: ENOSPC)
         let failure = LinuxFileWatcher.SystemError(operation: "poll", code: EIO)
@@ -129,6 +119,7 @@ import Darwin
             defer { fixture.remove() }
             try await fixture.app.test(.router) { client in
                 let response = try await client.execute(uri: fixture.uri("watches"), method: .post)
+                // GITWATCH-F-007：監視枠不足は開始時も監視中も503とwatch_limit_reached、その他の監視失敗は503とwatch_failedを返す。
                 #expect(response.status == .serviceUnavailable)
                 let body = try JSONDecoder().decode([String: [String: String]].self, from: Data(response.body.readableBytesView))
                 #expect(body["error"]?["code"] == expected)
@@ -149,6 +140,7 @@ import Darwin
             #expect(body["error"]?["code"] == "watch_limit_reached")
             _ = try await client.execute(uri: "/git/watches/\(watch.id)", method: .delete)
             let expired = try await client.execute(uri: "/git/watches/\(watch.id)?after=0", method: .get)
+            // GITWATCH-F-007：無効になった監視IDには410とwatch_expiredを返す。
             #expect(expired.status == .gone)
             let expiredBody = try JSONDecoder().decode([String: [String: String]].self, from: Data(expired.body.readableBytesView))
             #expect(expiredBody["error"]?["code"] == "watch_expired")
@@ -174,7 +166,6 @@ import Darwin
     }
 
     // GITWATCH-F-008：コミット後も同じ監視IDで次の編集が通知される。
-    // 未検証：Mac側で更新中もExplorerのファイル一覧が表示され続けること。
     @Test func watchSurvivesCommitsAndReportsNextEdit() async throws {
         let fixture = try await GitFixture()
         defer { fixture.remove() }
@@ -262,9 +253,6 @@ import Darwin
         }
     }
 
-    // ## GITWATCH-F-006：ignore設定の変更を反映する
-    // - `.gitignore`、Gitのindex、HEAD、設定、info/excludeの変更時に監視を再構築する。
-    // - 対応テスト：GitAPITests.rechecksIgnoreRules()
     @Test func rechecksIgnoreRules() async throws {
         let fixture = try await GitFixture()
         defer { fixture.remove() }
@@ -278,16 +266,11 @@ import Darwin
         #expect(updated != nil)
         try fixture.write("ignored/file", "after")
         let changed = try await store.wait(id: watch.id, after: try #require(updated), timeout: .seconds(3))
+        // GITWATCH-F-006：.gitignoreから除外設定を削除すると、それまで無視されていたファイルの変更が通知される。
         #expect(changed != nil)
         await store.shutdown()
     }
 
-    // ## GITWATCH-F-004：HTTPで変更を待機し監視を解除する
-    // - POST `/git/watches?root=<absolute path>` は監視IDと更新番号を返す。
-    // - GET `/git/watches/<id>?after=<revision>` は更新番号が進むと番号を返し、5秒間変更がなければ204を返す。
-    // - DELETE `/git/watches/<id>` は購読を解除する。存在しない監視IDは410を返す。
-    // - 同じrootの購読は監視を共有する。60秒間利用されない購読は期限切れとなる。
-    // - 対応テスト：GitAPITests.notifiesAndReleasesWatch()
     @Test func notifiesAndReleasesWatch() async throws {
         let fixture = try await GitFixture()
         defer { fixture.remove() }
@@ -296,6 +279,7 @@ import Darwin
             #expect(start.status == .ok)
             let watch = try JSONDecoder().decode(WatchResponse.self, from: Data(start.body.readableBytesView))
             let unchanged = try await client.execute(uri: "/git/watches/\(watch.id)?after=\(watch.revision)", method: .get)
+            // GITWATCH-F-004：5秒間変更がなければ204、変更があれば新しい更新番号を返す。解除後の監視IDには410を返す。
             #expect(unchanged.status == .noContent)
             let writer = Task {
                 try await Task.sleep(for: .milliseconds(200))
@@ -313,11 +297,6 @@ import Darwin
         }
     }
     #endif
-    // ## GITAPI-F-001：変更ファイル一覧を取得する
-    // - 前提：Git リポジトリに保存済みの変更ファイルと未追跡ファイルがある
-    // - 操作：変更ファイル一覧を要求する
-    // - 期待結果：変更ファイルの相対パスと変更種別が返り、保存済みの内容が HEAD と同じファイルは含まれない
-    // - 対応テスト：GitAPITests.listsSavedChangesAgainstHEAD()
     @Test func listsSavedChangesAgainstHEAD() async throws {
         let fixture = try await GitFixture()
         defer { fixture.remove() }
@@ -335,16 +314,12 @@ import Darwin
             let response = try await client.execute(uri: fixture.uri("changes"), method: .get)
             #expect(response.status == .ok)
             let result = try JSONDecoder().decode([[String: String]].self, from: Data(response.body.readableBytesView))
+            // GITAPI-F-001：HEADと異なる保存済みファイルと未追跡ファイルだけを、相対パスと変更種別で返す。
             #expect(result == [["path": "changed.txt", "change": "modified"],
                                ["path": "new + 日本語.txt", "change": "added"]])
         }
     }
 
-    // ## GITAPI-F-002：ファイルの変更前後を取得する
-    // - 前提：HEAD から内容が変更または削除されたテキストファイルがある
-    // - 操作：ファイルの差分を要求する
-    // - 期待結果：変更種別と HEAD の内容、保存済みの内容が返る。削除後の内容は空文字になる
-    // - 対応テスト：GitAPITests.returnsBeforeAndAfterForChangedAndDeletedFiles()
     @Test func returnsBeforeAndAfterForChangedAndDeletedFiles() async throws {
         let fixture = try await GitFixture()
         defer { fixture.remove() }
@@ -361,6 +336,7 @@ import Darwin
                 let response = try await client.execute(uri: fixture.uri("diff", path: path), method: .get)
                 #expect(response.status == .ok)
                 let result = try JSONDecoder().decode(DiffResponse.self, from: Data(response.body.readableBytesView))
+                // GITAPI-F-002：変更種別とHEAD・保存後の本文を返し、削除したファイルの本文は空文字にする。
                 #expect(result.path == path)
                 #expect(result.change == change)
                 #expect(result.content.type == "text")
@@ -370,11 +346,6 @@ import Darwin
         }
     }
 
-    // ## GITAPI-F-003：非対応のファイル形式を通知する
-    // - 前提：未追跡のバイナリファイルがある
-    // - 操作：ファイルの差分を要求する
-    // - 期待結果：変更種別とバイナリが非対応である理由が返る
-    // - 対応テスト：GitAPITests.reportsUnsupportedBinaryContent()
     @Test func reportsUnsupportedBinaryContent() async throws {
         let fixture = try await GitFixture()
         defer { fixture.remove() }
@@ -384,17 +355,13 @@ import Darwin
             let response = try await client.execute(uri: fixture.uri("diff", path: "binary"), method: .get)
             #expect(response.status == .ok)
             let result = try JSONDecoder().decode(DiffResponse.self, from: Data(response.body.readableBytesView))
+            // GITAPI-F-003：未追跡のバイナリは追加扱いとし、差分を表示できない理由にbinaryを返す。
             #expect(result.change == "added")
             #expect(result.content.type == "unsupported")
             #expect(result.content.reason == "binary")
         }
     }
 
-    // ## GITAPI-F-004：不正なパスを拒否する
-    // - 前提：相対パスがルート外を指す、または要求のパスが不正である
-    // - 操作：変更一覧またはファイル差分を要求する
-    // - 期待結果：要求は不正なリクエストとして拒否される
-    // - 対応テスト：GitAPITests.rejectsInvalidPaths()
     @Test func rejectsInvalidPaths() async throws {
         let fixture = try await GitFixture()
         defer { fixture.remove() }
@@ -403,16 +370,12 @@ import Darwin
             for uri in [fixture.uri("diff", path: "../outside"), fixture.uri("diff", path: "/absolute"),
                         fixture.uri("diff"), fixture.uri("changes") + "&root=/", "/git/changes?root=relative"] {
                 let response = try await client.execute(uri: uri, method: .get)
+                // GITAPI-F-004：ルート外を指すパスや不正なパスで一覧・差分を要求すると400を返す。
                 #expect(response.status == .badRequest)
             }
         }
     }
 
-    // ## GITAPI-F-005：リポジトリ以外のルートを通知する
-    // - 前提：指定したディレクトリが Git リポジトリ内にない
-    // - 操作：変更ファイル一覧を要求する
-    // - 期待結果：リポジトリでないことを示すエラーが返る
-    // - 対応テスト：GitAPITests.reportsNonRepository()
     @Test func reportsNonRepository() async throws {
         let fixture = try await GitFixture()
         defer { fixture.remove() }
@@ -427,6 +390,7 @@ import Darwin
 
         try await fixture.app.test(.router) { client in
             let response = try await client.execute(uri: fixture.uri("changes", root: nonRepository), method: .get)
+            // GITAPI-F-005：Gitリポジトリ外で変更一覧を要求すると422とnot_repositoryを返す。
             #expect(response.status == .unprocessableContent)
             let body = try JSONDecoder().decode([String: [String: String]].self, from: Data(response.body.readableBytesView))
             #expect(body["error"]?["code"] == "not_repository")

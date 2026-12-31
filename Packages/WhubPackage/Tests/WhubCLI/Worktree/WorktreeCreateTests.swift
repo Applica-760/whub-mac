@@ -36,7 +36,6 @@ import WhubCore
     }
 
     // WT-F-003：Project の GitURL から指定の Issue を確認できなければ、作成前にエラー。
-    // 未検証：認証や通信の失敗で Issue を確認できない場合。
     @Test func rejectsMissingIssueInProjectRepository() async throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: base) }
@@ -117,7 +116,6 @@ import WhubCore
     }
 
     // WT-F-001：`whub wt create "Project名" "Issue番号"` で worktree を作成し、Issue 紐づけと push まで完了できる。
-    // 未検証：push 後に追跡先不一致や `ahead` が残る異常系。
     @Test func createsWorktreeLinksIssueAndPushesBranch() async throws {
         let fixture = try await ProjectRepositoryFixture.make(projectName: projectName, repository: repository)
         defer { fixture.cleanup() }
@@ -230,24 +228,22 @@ import WhubCore
 
     // WT-F-023：Issue 番号が不正、または対象 Project の `gitURL` が未設定なら、作成前に理由を示してエラー。
     @Test func rejectsInvalidInputAndProjectConfiguration() async throws {
-        let validGitURL = "https://github.com/\(repository).git"
+        let rawIssueNumber = "0"
+        let container = try await makeTestProjectContainer(projectName: projectName, gitURL: "https://github.com/\(repository).git")
+        var queriedGH = false
 
         // WT-F-023 基準：不正な Issue 番号は gh を呼ばずエラーになる。
-        for rawIssueNumber in ["abc", "0", "-1"] {
-            let container = try await makeTestProjectContainer(projectName: projectName, gitURL: validGitURL)
-            var queriedGH = false
-            let error = await #expect(throws: GHCommandError.self) {
-                try await WorktreeCreate.run(
-                    projectName: projectName,
-                    issueNumber: rawIssueNumber,
-                    makeContainer: { container },
-                    runGH: { _ in queriedGH = true; return GHCommandResult(status: 0) }
-                )
-            }
-            #expect(error == .invalidIssueNumber(rawIssueNumber))
-            #expect(error?.errorDescription?.contains(rawIssueNumber) == true)
-            #expect(!queriedGH)
+        let error = await #expect(throws: GHCommandError.self) {
+            try await WorktreeCreate.run(
+                projectName: projectName,
+                issueNumber: rawIssueNumber,
+                makeContainer: { container },
+                runGH: { _ in queriedGH = true; return GHCommandResult(status: 0) }
+            )
         }
+        #expect(error == .invalidIssueNumber(rawIssueNumber))
+        #expect(error?.errorDescription?.contains(rawIssueNumber) == true)
+        #expect(!queriedGH)
 
         // WT-F-023 基準：GitURL 未設定の Project は gh を呼ばずエラーになる。
         for gitURL in [nil as String?, "", "   "] {

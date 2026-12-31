@@ -3,13 +3,7 @@ import Foundation
 import Testing
 @testable import WhubServer
 
-// # Linux の Git 変更監視
 @Suite struct LinuxFileWatcherTests {
-    // ## GITWATCH-F-001：監視対象のファイル変更を通知する
-    // - 前提：作業ツリーと Git 管理ディレクトリを監視している
-    // - 操作：監視対象でファイルを作成・変更・削除する
-    // - 期待結果：変更が通知される
-    // - 対応テスト：LinuxFileWatcherTests.detectsFileChangesInAllRoots()（それぞれのディレクトリで検証）
     @Test func detectsFileChangesInAllRoots() throws {
         let fixture = try WatchFixture()
         defer { fixture.remove() }
@@ -22,6 +16,7 @@ import Testing
         for root in [worktree, git] {
             let file = root.appendingPathComponent("file")
             try Data("created".utf8).write(to: file)
+            // GITWATCH-F-001：作業ツリーとGit管理ディレクトリのどちらでも、ファイルの作成・変更・削除が通知される。
             #expect(try watcher.nextEvent(timeoutMilliseconds: 2_000) == .changed)
             try drain(watcher)
             try Data("modified".utf8).write(to: file)
@@ -33,11 +28,6 @@ import Testing
         }
     }
 
-    // ## GITWATCH-F-002：追加されたディレクトリを監視する
-    // - 前提：作業ツリーを監視している
-    // - 操作：ディレクトリを追加し、その中にファイルを作成する
-    // - 期待結果：追加されたディレクトリとファイルの変更が通知される
-    // - 対応テスト：LinuxFileWatcherTests.detectsChangesInNewDirectories()
     @Test func detectsChangesInNewDirectories() throws {
         let fixture = try WatchFixture()
         defer { fixture.remove() }
@@ -45,17 +35,13 @@ import Testing
         let child = fixture.directory.appendingPathComponent("new")
 
         try FileManager.default.createDirectory(at: child, withIntermediateDirectories: false)
+        // GITWATCH-F-002：ディレクトリの追加と、その中でのファイル作成がそれぞれ通知される。
         #expect(try watcher.nextEvent(timeoutMilliseconds: 2_000) == .changed)
         try drain(watcher)
         try Data("new".utf8).write(to: child.appendingPathComponent("file"))
         #expect(try watcher.nextEvent(timeoutMilliseconds: 2_000) == .changed)
     }
 
-    // ## GITWATCH-F-003：ファイルの読み取りでは通知しない
-    // - 前提：ファイルのあるディレクトリを監視している
-    // - 操作：ファイルを読み取る
-    // - 期待結果：変更は通知されない
-    // - 対応テスト：LinuxFileWatcherTests.doesNotReportFileReads()
     @Test func doesNotReportFileReads() throws {
         let fixture = try WatchFixture()
         defer { fixture.remove() }
@@ -64,6 +50,7 @@ import Testing
         let watcher = try LinuxFileWatcher(roots: [fixture.directory])
 
         _ = try Data(contentsOf: file)
+        // GITWATCH-F-003：ファイルを読み取るだけでは変更が通知されない。
         #expect(try watcher.nextEvent(timeoutMilliseconds: 100) == nil)
     }
 

@@ -8,10 +8,7 @@ import WhubCore
 
 @Suite @MainActor
 struct TabBarTests {
-    // TAB-F-012：EditorとBrowserで、名前の長さにかかわらずタブ全体が120ptになる。
-    // TAB-F-013：長いタイトルだけを1行で末尾省略し、Diffの末尾も特別扱いしない。
-    @Test(arguments: ["a", "VeryLongFileNameForTabLayout.swift"])
-    func editorTabWidths(name: String) async throws {
+    private func checkFileTabs(_ files: FilesStore, root: FileLocation, name: String, truncated: Bool) async throws -> Data? {
         let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("DerivedData/EditorTabTests/" + UUID().uuidString)
@@ -19,39 +16,29 @@ struct TabBarTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent(name)
         try Data().write(to: url)
-        let files = FilesStore()
         let editor = files.activeEditor
         editor.local.load(.local(url))
         editor.open(.local(url))
         try await waitUntil { editor.file(for: .local(url)) != nil }
 
-        // TAB-F-012 基準：ローカル、リモート、Diffのそれぞれで120pt。
+        // TAB-F-012：ローカルとリモートのタブは名前の長さにかかわらず幅120ptになる。
         let fileTitle: Data? = try await checkEditor(files) { bar in
             #expect(bar.tabWidth == 120, "ローカル \(name)")
-            try bar.checkTitle(truncated: name != "a")
-            return name == "a" ? nil : try bar.title()
+            // TAB-F-013：長い名前だけを1行で末尾省略する。
+            try bar.checkTitle(truncated: truncated)
+            return truncated ? try bar.title() : nil
         }
         editor.close(.local(url))
-        let root = try remoteRoot()
         let location = root.appending(name)
         editor.remote.load(location, root: root, write: { _, _, _, text in text }) { _, _, _ in "saved" }
         editor.open(location)
         try await waitUntil { editor.file(for: location) != nil }
         try await checkEditor(files) { bar in
             #expect(bar.tabWidth == 120, "リモート \(name)")
-            try bar.checkTitle(truncated: name != "a")
+            try bar.checkTitle(truncated: truncated)
         }
         editor.close(location)
-        files.openDiff(location)
-        try await checkEditor(files) { bar in
-            #expect(bar.tabWidth == 120, "Diff \(name)")
-            try bar.checkTitle(truncated: name != "a")
-            // TAB-F-013・017 基準：同じ長い名前なら「 · Diff」が省略され、通常タブと同じ先頭部分が残る。
-            if let fileTitle {
-                let diffTitle = try bar.title()
-                #expect(diffTitle == fileTitle)
-            }
-        }
+        return fileTitle
     }
 
     @Test(arguments: ["New", "A very long page title that will not fit"])
@@ -68,11 +55,8 @@ struct TabBarTests {
         }
     }
 
-    // TAB-F-016：長いタイトルでもアイコンと閉じるボタンが欠けない。
-    // TAB-F-017：Diffはarrow.left.arrow.rightを表示し、収まるときは「 · Diff」まで見える。
-    @Test func diffPresentation() async throws {
+    @Test func editorTabWidthsAndDiffPresentation() async throws {
         let root = try remoteRoot()
-        let files = FilesStore()
         let reference = TabBarContainer(ids: [1], selection: 1, select: { _ in }, close: { _ in },
                                         canClose: { _ in true }, move: { _, _ in }, isShortcutTarget: { _ in false }) { _, _, _ in
             TabBar(title: "i · Diff", icon: Image(systemName: "arrow.left.arrow.right"),
@@ -82,16 +66,26 @@ struct TabBarTests {
         let expected = try await checkBar(reference, width: 400) { bar in
             try (icon: bar.icon(), title: bar.title(width: 42), close: bar.closeButton())
         }
-        for name in ["i", "VeryLongFileNameForTabLayout.swift"] {
+        for (name, truncated) in [("i", false), ("VeryLongFileNameForTabLayout.swift", true)] {
+            let files = FilesStore()
+            let fileTitle = try await checkFileTabs(files, root: root, name: name, truncated: truncated)
             files.openDiff(root.appending(name))
             try await checkEditor(files) { bar in
-                // TAB-F-016・017 基準：長短どちらでも同じ矢印と閉じるボタンが見える。
+                // TAB-F-012・013：Diffタブも幅120ptで、長い名前だけを1行で末尾省略する。
+                #expect(bar.tabWidth == 120, "Diff \(name)")
+                try bar.checkTitle(truncated: truncated)
+                // TAB-F-016：長い名前でも矢印と閉じるボタンが欠けない。
                 let icon = try bar.icon()
                 let close = try bar.closeButton()
+                // TAB-F-017：Diffタブにはarrow.left.arrow.rightを表示する。
                 #expect(icon == expected.icon)
                 #expect(close == expected.close)
-                if name == "i" {
-                    // TAB-F-017 基準：短い名前には「 · Diff」が続く。
+                if let fileTitle {
+                    // TAB-F-013・017：長い名前では「 · Diff」が省略され、通常タブと同じ先頭部分が残る。
+                    let title = try bar.title()
+                    #expect(title == fileTitle)
+                } else {
+                    // TAB-F-017：短い名前には「 · Diff」が続く。
                     let title = try bar.title(width: 42)
                     #expect(title == expected.title)
                 }
