@@ -119,8 +119,6 @@ struct RetainedPageContainerTests {
     @Test func workspaceSectionsCycleAndRetainEachPage() throws {
         let sections: [FeaturePage] = [.editor, .browser, .overview]
         #expect(FeaturePage.allCases == sections)
-        #expect(FeaturePage.editor.moved(by: -1) == .overview)
-        #expect(FeaturePage.overview.moved(by: 1) == .editor)
         for (index, section) in sections.enumerated() {
             #expect(section.moved(by: 1) == sections[(index + 1) % sections.count])
             #expect(section.moved(by: 1).moved(by: -1) == section)

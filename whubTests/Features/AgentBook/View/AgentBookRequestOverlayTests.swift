@@ -135,7 +135,6 @@ struct AgentBookRequestOverlayTests {
 
         // APPR-N-001 基準：吹き出しと入力欄が重ならず、吹き出しが入力欄より上側に配置される。
         #expect(!bubbleRect.isEmpty && !inputRect.isEmpty)
-        #expect(!bubbleRect.intersects(inputRect))
         #expect(bubbleRect.minY > inputRect.maxY)
     }
 
