@@ -63,10 +63,13 @@ final class ExplorerStore: ObservableObject {
         var parent = (location.path as NSString).deletingLastPathComponent
         var expanded = expandedLocations[root] ?? []
         while parent != root.path && parent.hasPrefix(prefix) {
+            let directory: FileLocation
             switch root {
-            case .local: expanded.insert(.local(URL(fileURLWithPath: parent)))
-            case let .remote(hostID, _): expanded.insert(.remote(hostID: hostID, path: parent))
+            case .local: directory = .local(URL(fileURLWithPath: parent, isDirectory: true))
+            case let .remote(hostID, _): directory = .remote(hostID: hostID, path: parent)
             }
+            guard !isUnavailableDirectory(directory) else { return }
+            expanded.insert(directory)
             parent = (parent as NSString).deletingLastPathComponent
         }
         expandedLocations[root] = expanded
@@ -295,14 +298,18 @@ final class ExplorerStore: ObservableObject {
     }
 
     func isUnavailable(_ item: ExplorerItem) -> Bool {
+        item.isDirectory && isUnavailableDirectory(item.location)
+    }
+
+    private func isUnavailableDirectory(_ location: FileLocation) -> Bool {
         if case .remote = selectedLocation {
-            return item.isDirectory && remoteSources.contains { source in
+            return remoteSources.contains { source in
                 selectedLocation == source.baseLocation
-                    && ["projects", "worktrees"].contains { item.location == source.baseLocation.appending($0) }
+                    && ["projects", "worktrees"].contains { location == source.baseLocation.appending($0) }
             }
         }
         guard let basePathURL, selectedRootURL?.standardizedFileURL == basePathURL,
-              item.isDirectory, let url = item.location.localURL?.standardizedFileURL else { return false }
+              let url = location.localURL?.standardizedFileURL else { return false }
         return url.deletingLastPathComponent().path == basePathURL.path
             && ["projects", "worktrees"].contains(url.lastPathComponent)
     }

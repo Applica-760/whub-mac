@@ -67,6 +67,33 @@ final class FilesStore: ObservableObject {
         activeEditor.open(location, hosts: hosts, connections: connections, servers: servers, root: root ?? explorer.treeLocation)
     }
 
+    func openLocalLink(_ url: URL, host: LocalHost?, connections: RemoteConnectionStore, servers: RemoteServerStore) {
+        if let host {
+            let project = explorer.projects.first {
+                $0.host.persistentModelID == host.persistentModelID && url.path.hasPrefix($0.path + "/")
+            }
+            let root = project.map { URL(fileURLWithPath: $0.path, isDirectory: true) }
+                ?? explorer.worktreeURLs.first { url.path.hasPrefix($0.path + "/") }
+                ?? URL(fileURLWithPath: host.basePath, isDirectory: true)
+            explorer.selectedLocation = .local(root)
+        }
+        let location = FileLocation.local(url)
+        open(location, hosts: [], connections: connections, servers: servers)
+        explorer.revealInTree(location)
+    }
+
+    func openRemoteLink(_ path: String, host: RemoteHost, connections: RemoteConnectionStore, servers: RemoteServerStore) {
+        let hostID = host.persistentModelID
+        let location = FileLocation.remote(hostID: hostID, path: path)
+        let workspace = explorer.locations.filter { candidate in
+            guard case let .remote(candidateHostID, root) = candidate, candidateHostID == hostID else { return false }
+            return path.hasPrefix(root == "/" ? "/" : root + "/")
+        }.max { $0.path.count < $1.path.count }
+        explorer.selectedLocation = workspace ?? .remote(hostID: hostID, path: host.basePath)
+        open(location, hosts: [host], connections: connections, servers: servers, root: location.parent)
+        explorer.revealInTree(location)
+    }
+
     func openDiff(_ location: FileLocation, temporary: Bool = false) {
         guard !isInRemoteFileOperation(location) else { return }
         activeEditor.openDiff(location, temporary: temporary)
