@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import Testing
 @testable import WhubCLI
 import WhubCore
 
@@ -185,12 +186,24 @@ struct ProjectRepositoryFixture: Sendable {
     }
 
     func revParse(_ ref: String, at directory: URL) throws -> String {
-        try GitCommand.run(["rev-parse", "--verify", ref], at: directory.path)
+        let options = directory == originURL ? ["--git-dir=."] : []
+        return try GitCommand.run(options + ["rev-parse", "--verify", ref], at: directory.path)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func remoteBranchExists(_ branchName: String) -> Bool {
-        (try? GitCommand.refExists("refs/heads/\(branchName)", at: originURL.path)) ?? false
+        do {
+            return try Self.remoteBranchExists(branchName, at: originURL)
+        } catch {
+            Issue.record(error)
+            return false
+        }
+    }
+
+    static func remoteBranchExists(_ branchName: String, at originURL: URL) throws -> Bool {
+        let ref = "refs/heads/\(branchName)"
+        let refs = try GitCommand.run(["--git-dir=.", "for-each-ref", "--format=%(refname)", ref], at: originURL.path)
+        return refs.split(separator: "\n").contains { $0 == ref }
     }
 
     func mergeOriginBranchIntoMain(_ branchName: String, message: String) throws {

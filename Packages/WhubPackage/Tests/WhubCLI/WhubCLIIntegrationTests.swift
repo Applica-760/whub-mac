@@ -152,7 +152,7 @@ import WhubCore
         let resolvedWorktreePath = URL(fileURLWithPath: paths.worktreePath).resolvingSymlinksInPath().standardizedFileURL.path
         #expect(!worktreeList.contains("worktree \(resolvedWorktreePath)"))
         #expect(try !GitCommand.refExists("refs/heads/issue/191", at: paths.projectPath))
-        #expect(try !GitCommand.refExists("refs/heads/issue/191", at: home.appendingPathComponent("origin.git").path))
+        #expect(try !ProjectRepositoryFixture.remoteBranchExists("issue/191", at: home.appendingPathComponent("origin.git")))
     }
 
     // WT-F-010・WT-F-012：処理失敗時は標準出力を出さず、理由を標準エラーへ出して exit 1。
