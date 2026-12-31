@@ -90,22 +90,27 @@ struct ProjectRepositoryFixture: Sendable {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
 
-        let registration = try await registerProject(projectName: projectName, repository: repository, basePath: base.path)
-        let projectURL = URL(fileURLWithPath: registration.projectPath)
-        let originURL = base.appendingPathComponent("origin.git")
-        let seedURL = base.appendingPathComponent("seed")
+        do {
+            let registration = try await registerProject(projectName: projectName, repository: repository, basePath: base.path)
+            let projectURL = URL(fileURLWithPath: registration.projectPath)
+            let originURL = base.appendingPathComponent("origin.git")
+            let seedURL = base.appendingPathComponent("seed")
 
-        try copyInitialRepositories(originURL: originURL, projectURL: projectURL)
+            try copyInitialRepositories(originURL: originURL, projectURL: projectURL)
 
-        return ProjectRepositoryFixture(
-            container: registration.container,
-            base: base,
-            projectName: projectName,
-            originURL: originURL,
-            projectURL: projectURL,
-            worktreesDirectory: URL(fileURLWithPath: registration.worktreesPath),
-            seedURLStorage: seedURL
-        )
+            return ProjectRepositoryFixture(
+                container: registration.container,
+                base: base,
+                projectName: projectName,
+                originURL: originURL,
+                projectURL: projectURL,
+                worktreesDirectory: URL(fileURLWithPath: registration.worktreesPath),
+                seedURLStorage: seedURL
+            )
+        } catch {
+            Self.cleanup(base)
+            throw error
+        }
     }
 
     static func copyInitialRepositories(originURL: URL, projectURL: URL) throws {
@@ -216,7 +221,15 @@ struct ProjectRepositoryFixture: Sendable {
     }
 
     func cleanup() {
-        try? FileManager.default.removeItem(at: base)
+        Self.cleanup(base)
+    }
+
+    private static func cleanup(_ base: URL) {
+        do {
+            try FileManager.default.removeItem(at: base)
+        } catch {
+            Issue.record(error)
+        }
     }
 
     @MainActor
