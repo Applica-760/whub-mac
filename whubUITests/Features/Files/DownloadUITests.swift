@@ -14,19 +14,8 @@ final class DownloadUITests: XCTestCase {
     // DL-F-028：ボタンをクリックすると一覧が開き、Downloadの実行ごとにProject名と実行時刻を1行に表示する。
     // - 履歴行の表示データ生成はDownloadToolbarViewTestsで検証。
     @MainActor
-    func testOpensDownloadsFromToolbarWithEmptyHistory() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
-        app.launchEnvironment["WHUB_UI_TEST"] = "download"
-        app.launch()
-        addTeardownBlock { () async throws in await app.terminate() }
-
-        let toolbar = app.windows["Download UI Test"].toolbars.firstMatch
-        guard toolbar.waitForExistence(timeout: 5) else {
-            XCTFail("テスト用ウインドウのツールバーが表示されません")
-            return
-        }
-        let button = toolbar.buttons["downloads.toolbar"]
+    func testOpensDownloadsFromToolbarWithEmptyHistory() throws {
+        let (app, button) = try launchDownload(activeDownload: false)
         let title = app.popovers.staticTexts["Downloads"]
 
         // DL-F-027 基準：履歴が空の起動直後でも、ツールバーのボタンをクリックできる。
@@ -46,20 +35,8 @@ final class DownloadUITests: XCTestCase {
     // DL-F-030：Workspaceの切り替え後も、一覧から実行中のDownloadの進捗を確認し、その行の操作を一括停止できる。
     // - 前提：3件のうち1件目を保存済み、2件目を転送中、3件目を開始待ちにする。
     @MainActor
-    func testStopsActiveDownloadFromToolbarList() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
-        app.launchEnvironment["WHUB_UI_TEST"] = "download"
-        app.launchEnvironment["WHUB_UI_TEST_ACTIVE_DOWNLOAD"] = "1"
-        app.launch()
-        addTeardownBlock { () async throws in await app.terminate() }
-
-        let toolbar = app.windows["Download UI Test"].toolbars.firstMatch
-        guard toolbar.waitForExistence(timeout: 5) else {
-            XCTFail("テスト用ウインドウのツールバーが表示されません")
-            return
-        }
-        let button = toolbar.buttons["downloads.toolbar"]
+    func testStopsActiveDownloadFromToolbarList() throws {
+        let (app, button) = try launchDownload(activeDownload: true)
 
         // DL-F-027 基準：転送中も、ツールバーのボタンをクリックできる。
         guard button.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
@@ -85,20 +62,8 @@ final class DownloadUITests: XCTestCase {
 
     // DL-F-034：転送中にアプリを終了しようとすると、終了確認にダウンロード中である旨が表示される。
     @MainActor
-    func testWarnsAboutActiveDownloadWhenQuitting() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
-        app.launchEnvironment["WHUB_UI_TEST"] = "download"
-        app.launchEnvironment["WHUB_UI_TEST_ACTIVE_DOWNLOAD"] = "1"
-        app.launch()
-        addTeardownBlock { () async throws in await app.terminate() }
-
-        let toolbar = app.windows["Download UI Test"].toolbars.firstMatch
-        guard toolbar.waitForExistence(timeout: 5) else {
-            XCTFail("テスト用ウインドウのツールバーが表示されません")
-            return
-        }
-        let button = toolbar.buttons["downloads.toolbar"]
+    func testWarnsAboutActiveDownloadWhenQuitting() throws {
+        let (app, button) = try launchDownload(activeDownload: true)
         guard button.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
             XCTFail("ツールバーのダウンロードボタンを操作できません")
             return
@@ -120,5 +85,23 @@ final class DownloadUITests: XCTestCase {
         app.buttons["キャンセル"].click()
         XCTAssertTrue(warning.waitForNonExistence(timeout: 5))
         XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    @MainActor
+    private func launchDownload(activeDownload: Bool, file: StaticString = #filePath,
+                                line: UInt = #line) throws -> (app: XCUIApplication, button: XCUIElement) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
+        app.launchEnvironment["WHUB_UI_TEST"] = "download"
+        if activeDownload {
+            app.launchEnvironment["WHUB_UI_TEST_ACTIVE_DOWNLOAD"] = "1"
+        }
+        app.launch()
+        addTeardownBlock { () async throws in await app.terminate() }
+
+        let toolbar = app.windows["Download UI Test"].toolbars.firstMatch
+        _ = try XCTUnwrap(toolbar.waitForExistence(timeout: 5) ? toolbar : nil,
+                          "テスト用ウインドウのツールバーが表示されません", file: file, line: line)
+        return (app, toolbar.buttons["downloads.toolbar"])
     }
 }
